@@ -17,6 +17,7 @@
 - [conventions/sqlite-migrations](docs/agents/conventions/sqlite-migrations.md) — DB 스키마를 바꾸는 규칙. 표나 열을 바꿀 때
 - [conventions/i18n](docs/agents/conventions/i18n.md) — 화면과 트레이·메뉴 문구 규칙. 문구를 더하거나 바꿀 때
 - [conventions/events](docs/agents/conventions/events.md) — Rust 이벤트로 창 사이 상태를 맞추는 규칙. 여러 창이 같은 값을 써야 할 때
+- [conventions/media-protocol](docs/agents/conventions/media-protocol.md) — 화면이 작업 폴더의 이미지를 읽는 규칙. 화면에 이미지·동영상을 보이거나 미디어 프로토콜을 고칠 때
 - [lib/tauri](docs/agents/lib/tauri.md) — Tauri 2와 플러그인 사용 규칙. 창·트레이·플러그인을 다룰 때
 - [lib/react-query](docs/agents/lib/react-query.md) — React Query 사용 규칙. Rust에서 읽는 값을 화면에 쓸 때
 - [lib/zustand](docs/agents/lib/zustand.md) — zustand 저장소와 슬라이스 규칙. 화면 전역 상태를 더할 때

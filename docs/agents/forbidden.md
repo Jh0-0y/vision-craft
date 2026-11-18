@@ -11,4 +11,5 @@ description: 하면 안 되는 것. 작업을 시작하기 전에, 커밋·PR을
 - 화면 코드에서 Tauri `invoke`를 직접 부르지 않는다. `@/shared/api`의 `call()`만 쓴다([tauri-commands](conventions/tauri-commands.md)).
 - 배포된 마이그레이션 파일을 고치지 않는다. 새 파일을 뒤에 더한다([sqlite-migrations](conventions/sqlite-migrations.md)).
 - 서명 키, 암호, 인증서, API 키를 커밋하지 않는다([configuration](configuration.md)).
+- 화면이 파일을 경로로 읽게 하지 않는다. 작업 폴더 파일은 `vcmedia`의 ID 주소로만 보인다. asset 프로토콜을 켜지 않는다([media-protocol](conventions/media-protocol.md)).
 - 화면에 플러그인 권한을 열지 않는다(`capabilities/default.json`은 `core:default`만).

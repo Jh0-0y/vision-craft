@@ -21,10 +21,19 @@ description: 폴더별 역할. 파일을 어디에 둘지 정할 때
 | `src/utils/` | 순수 함수와 그 테스트(`*.test.ts`) |
 | `src-tauri/src/app/` | 앱 껍데기: `window.rs`, `tray.rs`, `menu.rs`, `autostart.rs`, `updater.rs`, `i18n.rs`(트레이·메뉴 문구), `state.rs` |
 | `src-tauri/src/domain/<이름>/` | `commands.rs`(Tauri 명령), `mod.rs`(로직), `model.rs`, `repository.rs`(SQL) |
-| `src-tauri/src/shared/` | `db.rs`(연결·마이그레이션), `migrations/`, `error.rs` |
+| `src-tauri/src/shared/` | `db.rs`(연결·마이그레이션), `migrations/app/`(앱 DB), `migrations/workspace/`(작업 폴더 DB), `error.rs` |
+| `src-tauri/src/domain/media/` | 미디어 프로토콜 `vcmedia` |
 | `src-tauri/capabilities/` | 창별 권한 |
 | `src-tauri/icons/` | 앱·트레이 아이콘 |
 | `scripts/` | 릴리스 스크립트와 그 테스트 |
 | `docs/agents/` | 이 지침 |
 
 `@/`는 `src/`를 가리킨다(`tsconfig.json`, `vite.config.ts`).
+
+## 작업 폴더 안
+
+| 경로 | 역할 |
+|---|---|
+| `visioncraft.db` | 작업 폴더 DB |
+| `media/` | 넣은 이미지 원본(복사본). DB의 `images.file`은 작업 폴더 기준 상대 경로 |
+| `cache/thumbs/` | 썸네일. 지워도 다시 만든다 |

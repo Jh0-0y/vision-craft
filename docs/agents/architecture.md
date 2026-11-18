@@ -11,8 +11,9 @@ description: 프로젝트 전체 구조. 전체 구조를 알아야 할 때
 React 화면 (src/)
   └─ call("명령", 인자)  ── Tauri invoke ──▶  Rust 명령 (src-tauri/src/domain/<이름>/commands.rs)
                                                └─ 도메인 로직 (domain/<이름>/mod.rs)
-                                                    └─ SQL (domain/<이름>/repository.rs) ─▶ SQLite app.db
+                                                    └─ SQL (domain/<이름>/repository.rs) ─▶ app.db / 작업 폴더 visioncraft.db
   ◀─ 이벤트 (<영역>://<이름>) ── app.emit ───  Rust
+  <img src="vcmedia://…"> ── 미디어 프로토콜 ──▶  Rust (domain/media) ─▶ 작업 폴더 media/
 ```
 
 - 화면은 Rust 명령으로만 데이터를 읽고 쓴다. 화면에는 시스템 권한(`core:default` 밖)을 열지 않는다.
@@ -20,7 +21,10 @@ React 화면 (src/)
 - 프런트도 같은 이름으로 나눈다: `src/domain/<이름>/`이 Rust의 `domain/<이름>/`과 짝이다.
 - 창은 `main`과 `settings` 두 개가 `tauri.conf.json`에 있다. 두 창 모두 `src/app/App.tsx`를 불러오고, 창 이름(`settings`)을 보고 설정 화면 또는 메인 화면을 고른다. 창마다 JS 실행 환경이 따로라, 창 사이 상태는 Rust 이벤트로 맞춘다([events](conventions/events.md)).
 - 창을 닫으면 숨기고 트레이에 남는다. 앱은 하나만 뜬다(두 번째 실행은 기존 창을 앞으로).
-- 앱 데이터는 OS의 앱 데이터 폴더(식별자 `com.ooy.visioncraft` 기준)의 `app.db`에 있다.
+- DB는 둘이다. 앱 DB `app.db`는 OS의 앱 데이터 폴더(식별자 `com.ooy.visioncraft` 기준)에 있고 앱 설정과 마지막 작업 폴더 경로를 담는다. 작업 폴더 DB `visioncraft.db`는 사용자가 고른 작업 폴더 안에 있고 데이터셋·이미지·라벨을 담는다.
+- `AppState`는 앱 DB 연결(`db`)과 열린 작업 폴더(`workspace`, 없으면 `None`)를 갖는다. 작업 폴더를 바꾸면 이전 것은 닫히고 `workspace://changed`가 모든 창에 간다.
+- 메인 창은 작업 폴더가 열리기 전에는 처음 고르기 또는 다시 연결 화면을 보인다.
+- 화면은 작업 폴더의 파일을 미디어 프로토콜 `vcmedia`로만 읽는다([media-protocol](conventions/media-protocol.md)).
 - 자동 업데이트는 GitHub Releases의 `latest.json`을 확인한다([versioning](version/versioning.md)).
 
 ## 그 밖의 영역
