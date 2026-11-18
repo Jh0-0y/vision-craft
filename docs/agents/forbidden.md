@@ -13,3 +13,5 @@ description: 하면 안 되는 것. 작업을 시작하기 전에, 커밋·PR을
 - 서명 키, 암호, 인증서, API 키를 커밋하지 않는다([configuration](configuration.md)).
 - 화면이 파일을 경로로 읽게 하지 않는다. 작업 폴더 파일은 `vcmedia`의 ID 주소로만 보인다. asset 프로토콜을 켜지 않는다([media-protocol](conventions/media-protocol.md)).
 - 화면에 플러그인 권한을 열지 않는다(`capabilities/default.json`은 `core:default`만).
+- 가져온 YOLO 데이터셋의 YAML을 Ultralytics에 넘기거나 그 경로를 따라가지 않는다. `names`만 읽는다([labels](conventions/labels.md)).
+- 라벨 행을 고치거나 지우지 않는다. 새 리비전을 더한다([labels](conventions/labels.md)).

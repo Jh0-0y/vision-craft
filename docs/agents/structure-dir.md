@@ -11,7 +11,7 @@ description: 폴더별 역할. 파일을 어디에 둘지 정할 때
 | `src/domain/<이름>/apis/` | Rust 명령을 부르는 함수(`<이름>.ts`)와 주고받는 타입(`<이름>.dto.ts`) |
 | `src/domain/<이름>/queries/` | React Query 훅(`<이름>.tsx`) |
 | `src/domain/<이름>/components/` | 그 기능의 화면 조각 |
-| `src/domain/<이름>/store/` | 그 기능의 zustand 슬라이스 자리(지금은 비어 있음) |
+| `src/domain/<이름>/store/` | 그 기능의 zustand 슬라이스(`labeling`의 라벨 편집 기록). 없는 기능은 비어 있음 |
 | `src/shared/api/` | Rust 호출 창구 `call()`과 `AppError` 타입 |
 | `src/shared/providers/` | 테마(`theme/`), 언어(`i18n/`) 공급자 |
 | `src/shared/i18n/` | 화면 문구 사전(`en.ts`, `ko.ts`)과 언어 결정(`locale.ts`) |
