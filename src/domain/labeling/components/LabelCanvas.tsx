@@ -1,9 +1,11 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { type CSSProperties, useLayoutEffect, useRef, useState } from "react";
 
 import type { Shape } from "@/domain/labeling/apis/labeling.dto";
 import styles from "@/domain/labeling/components/Labeling.module.css";
 import {
   type Corner,
+  MAX_ZOOM,
+  MIN_ZOOM,
   type Point,
   type Rect,
   moveRect,
@@ -11,17 +13,29 @@ import {
   resizeRect,
 } from "@/utils/labelEdit";
 
-export type Tool = "select" | "box";
+export type Tool = "select" | "box" | "hand";
+
+/** `scale` is screen pixels per image pixel; `null` fits the image in the stage. `pan` moves the
+ * image center away from the stage center, in screen pixels. */
+export interface View {
+  scale: number | null;
+  pan: Point;
+}
+
+export const FIT_VIEW: View = { scale: null, pan: { x: 0, y: 0 } };
 
 type Drag =
   | { kind: "draw"; start: Point; cur: Point }
   | { kind: "move"; i: number; start: Point; cur: Point }
-  | { kind: "resize"; i: number; corner: Corner; cur: Point };
+  | { kind: "resize"; i: number; corner: Corner; cur: Point }
+  | { kind: "pan"; from: Point; pan: Point };
 
 const CORNERS: Corner[] = ["nw", "ne", "sw", "se"];
 /** Handle and label sizes in screen pixels. */
 const HANDLE_PX = 8;
 const LABEL_PX = 12;
+/** Room kept around the fitted image. */
+const FIT_MARGIN = 24;
 
 /** The image with its boxes drawn over it, in image pixel coordinates. Edits are reported
  * only when a drag ends, so one drag is one undo step. */
@@ -32,8 +46,12 @@ export default function LabelCanvas({
   height,
   shapes,
   names,
+  colors,
   selected,
   tool,
+  view,
+  onView,
+  onFit,
   onSelect,
   onAdd,
   onChange,
@@ -45,17 +63,27 @@ export default function LabelCanvas({
   height: number;
   shapes: Shape[];
   names: Map<string, string>;
+  /** Class ID → palette slot (1–8). */
+  colors: Map<string, number>;
   selected: number | null;
   tool: Tool;
+  view: View;
+  onView: (v: View) => void;
+  /** The fitted scale, so the zoom steps and the percentage start from it. */
+  onFit: (scale: number) => void;
   onSelect: (i: number | null) => void;
   onAdd: (r: Rect) => void;
   onChange: (i: number, r: Rect) => void;
   onImageError: () => void;
 }>) {
   // hooks
+  const stageRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
-  const unit = useImagePixelsPerScreenPixel(svgRef, width, height);
+  const fit = useFitScale(stageRef, width, height, onFit);
+
+  const scale = view.scale ?? fit;
+  const unit = 1 / scale;
 
   const toImage = (e: React.PointerEvent): Point => {
     const m = svgRef.current?.getScreenCTM();
@@ -98,7 +126,7 @@ export default function LabelCanvas({
       if (r) {
         onAdd(r);
       }
-    } else if (drag) {
+    } else if (drag && drag.kind !== "pan") {
       const before = shapes[drag.i];
       const r = shown(drag.i);
       if (
@@ -118,112 +146,169 @@ export default function LabelCanvas({
       ? rectFrom(drag.start, drag.cur, width, height)
       : null;
 
-  return (
-    <div className={styles.stage}>
-      <img src={src} alt={alt} draggable={false} onError={onImageError} />
-      <svg
-        ref={svgRef}
-        viewBox={`0 0 ${width} ${height}`}
-        className={tool === "box" ? styles.drawing : undefined}
-        onPointerDown={(e) => {
-          if (e.button !== 0) {
-            return;
-          }
-          if (tool === "box") {
-            const p = toImage(e);
-            begin(e, { kind: "draw", start: p, cur: p });
-          } else {
-            onSelect(null);
-          }
-        }}
-        onPointerMove={(e) => {
-          if (drag) {
-            setDrag({ ...drag, cur: toImage(e) });
-          }
-        }}
-        onPointerUp={finish}
-        onPointerCancel={() => setDrag(null)}
-      >
-        {shapes.map((s, i) => {
-          const r = shown(i);
+  const box: CSSProperties = {
+    width: width * scale,
+    height: height * scale,
+    transform: `translate(-50%, -50%) translate(${view.pan.x}px, ${view.pan.y}px)`,
+  };
 
-          return (
-            // Boxes have no ID; the index is the box.
-            <g key={i} className={i === selected ? styles.selectedBox : ""}>
-              <rect
-                x={r.x}
-                y={r.y}
-                width={r.w}
-                height={r.h}
-                className={styles.box}
-                onPointerDown={(e) => {
-                  if (tool !== "select" || e.button !== 0) {
-                    return;
-                  }
-                  onSelect(i);
-                  const p = toImage(e);
-                  begin(e, { kind: "move", i, start: p, cur: p });
-                }}
-              />
-              <text
-                x={r.x}
-                y={r.y}
-                dy={-LABEL_PX * unit * 0.3}
-                fontSize={LABEL_PX * unit}
-              >
-                {names.get(s.classId) ?? "?"}
-              </text>
-              {i === selected &&
-                tool === "select" &&
-                CORNERS.map((c) => (
-                  <rect
-                    key={c}
-                    className={styles.handle}
-                    x={
-                      (c.endsWith("w") ? r.x : r.x + r.w) -
-                      (HANDLE_PX * unit) / 2
-                    }
-                    y={
-                      (c.startsWith("n") ? r.y : r.y + r.h) -
-                      (HANDLE_PX * unit) / 2
-                    }
-                    width={HANDLE_PX * unit}
-                    height={HANDLE_PX * unit}
-                    onPointerDown={(e) =>
-                      begin(e, {
-                        kind: "resize",
-                        i,
-                        corner: c,
-                        cur: toImage(e),
-                      })
-                    }
-                  />
-                ))}
-            </g>
+  return (
+    <div
+      ref={stageRef}
+      className={`${styles.stage} ${styles[`${tool}Tool`] ?? ""} ${drag?.kind === "pan" ? styles.panning : ""}`}
+      onWheel={(e) => {
+        // Pinch (and ⌘/Ctrl + wheel) zooms; two-finger scroll pans.
+        if (e.ctrlKey || e.metaKey) {
+          const next = Math.min(
+            MAX_ZOOM,
+            Math.max(MIN_ZOOM, scale * Math.exp(-e.deltaY / 100)),
           );
-        })}
-        {draft && (
-          <rect
-            x={draft.x}
-            y={draft.y}
-            width={draft.w}
-            height={draft.h}
-            className={styles.box}
-          />
-        )}
-      </svg>
+          const k = next / scale;
+          onView({
+            scale: next,
+            pan: { x: view.pan.x * k, y: view.pan.y * k },
+          });
+        } else {
+          onView({
+            ...view,
+            pan: { x: view.pan.x - e.deltaX, y: view.pan.y - e.deltaY },
+          });
+        }
+      }}
+    >
+      <div className={styles.content} style={box}>
+        <img src={src} alt={alt} draggable={false} onError={onImageError} />
+        <svg
+          ref={svgRef}
+          viewBox={`0 0 ${width} ${height}`}
+          onPointerDown={(e) => {
+            if (e.button !== 0 && e.button !== 1) {
+              return;
+            }
+            if (tool === "hand" || e.button === 1) {
+              begin(e, {
+                kind: "pan",
+                from: { x: e.clientX, y: e.clientY },
+                pan: view.pan,
+              });
+            } else if (tool === "box") {
+              const p = toImage(e);
+              begin(e, { kind: "draw", start: p, cur: p });
+            } else {
+              onSelect(null);
+            }
+          }}
+          onPointerMove={(e) => {
+            if (drag?.kind === "pan") {
+              onView({
+                ...view,
+                pan: {
+                  x: drag.pan.x + e.clientX - drag.from.x,
+                  y: drag.pan.y + e.clientY - drag.from.y,
+                },
+              });
+            } else if (drag) {
+              setDrag({ ...drag, cur: toImage(e) });
+            }
+          }}
+          onPointerUp={finish}
+          onPointerCancel={() => setDrag(null)}
+        >
+          {shapes.map((s, i) => {
+            const r = shown(i);
+            const color = {
+              "--c": `var(--category-${colors.get(s.classId) ?? 1})`,
+            } as CSSProperties;
+
+            return (
+              // Boxes have no ID; the index is the box.
+              <g
+                key={i}
+                style={color}
+                className={i === selected ? styles.selectedBox : undefined}
+              >
+                <rect
+                  x={r.x}
+                  y={r.y}
+                  width={r.w}
+                  height={r.h}
+                  className={styles.box}
+                  onPointerDown={(e) => {
+                    if (tool !== "select" || e.button !== 0) {
+                      return;
+                    }
+                    onSelect(i);
+                    const p = toImage(e);
+                    begin(e, { kind: "move", i, start: p, cur: p });
+                  }}
+                />
+                <text
+                  x={r.x}
+                  y={r.y}
+                  dy={-LABEL_PX * unit * 0.4}
+                  fontSize={LABEL_PX * unit}
+                  strokeWidth={3 * unit}
+                >
+                  {names.get(s.classId) ?? "?"}
+                </text>
+                {i === selected &&
+                  tool === "select" &&
+                  CORNERS.map((c) => (
+                    <rect
+                      key={c}
+                      className={`${styles.handle} ${styles[c]}`}
+                      x={
+                        (c.endsWith("w") ? r.x : r.x + r.w) -
+                        (HANDLE_PX * unit) / 2
+                      }
+                      y={
+                        (c.startsWith("n") ? r.y : r.y + r.h) -
+                        (HANDLE_PX * unit) / 2
+                      }
+                      rx={2 * unit}
+                      width={HANDLE_PX * unit}
+                      height={HANDLE_PX * unit}
+                      onPointerDown={(e) =>
+                        begin(e, {
+                          kind: "resize",
+                          i,
+                          corner: c,
+                          cur: toImage(e),
+                        })
+                      }
+                    />
+                  ))}
+              </g>
+            );
+          })}
+          {draft && (
+            <rect
+              x={draft.x}
+              y={draft.y}
+              width={draft.w}
+              height={draft.h}
+              className={`${styles.box} ${styles.draft}`}
+            />
+          )}
+        </svg>
+      </div>
     </div>
   );
 }
 
-/** Image pixels per screen pixel, so handles and labels keep their size at any window size.
- * The SVG letterboxes like `object-fit: contain`, so the larger ratio wins. */
-function useImagePixelsPerScreenPixel(
-  ref: React.RefObject<SVGSVGElement | null>,
+/** Screen pixels per image pixel that fit the whole image in the stage, kept up to date. */
+function useFitScale(
+  ref: React.RefObject<HTMLDivElement | null>,
   width: number,
   height: number,
+  onFit: (scale: number) => void,
 ) {
-  const [unit, setUnit] = useState(1);
+  const [fit, setFit] = useState(1);
+  const report = useRef(onFit);
+
+  useLayoutEffect(() => {
+    report.current = onFit;
+  });
 
   useLayoutEffect(() => {
     const el = ref.current;
@@ -232,8 +317,13 @@ function useImagePixelsPerScreenPixel(
     }
     const measure = () => {
       const r = el.getBoundingClientRect();
-      if (r.width > 0 && r.height > 0) {
-        setUnit(Math.max(width / r.width, height / r.height));
+      const s = Math.min(
+        (r.width - FIT_MARGIN * 2) / width,
+        (r.height - FIT_MARGIN * 2) / height,
+      );
+      if (s > 0) {
+        setFit(s);
+        report.current(s);
       }
     };
     measure();
@@ -243,5 +333,5 @@ function useImagePixelsPerScreenPixel(
     return () => ro.disconnect();
   }, [ref, width, height]);
 
-  return unit;
+  return fit;
 }

@@ -1,42 +1,128 @@
-/* Layout only: colors and sizes come with the designer's tokens later. */
+/* S06: label bar, stage and inspector. */
 .screen {
   display: flex;
-  height: 100%;
-  min-height: 0;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.body {
-  display: grid;
-  min-height: 0;
   flex: 1;
-  grid-template-columns: 1fr 288px;
-  gap: 12px;
+  flex-direction: column;
+  min-height: 0;
 }
 
-.canvasWrap {
+.bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  height: 44px;
+  padding: 0 var(--space-3);
+  border-bottom: var(--border-width) solid var(--border);
+  background: var(--surface);
+}
+
+.sep {
+  flex: none;
+  width: var(--border-width);
+  height: 20px;
+  background: var(--border);
+}
+
+.spacer {
+  flex: 1;
+}
+
+.group {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.fileName {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.fileName b {
+  overflow: hidden;
+  font-weight: var(--type-body-strong-weight);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fileName span,
+.saved {
+  color: var(--text-muted);
+  font-size: var(--type-caption-size);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.saved,
+.failed {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.failed {
+  color: var(--danger);
+  font-size: var(--type-caption-size);
+  font-weight: var(--type-label-weight);
+  white-space: nowrap;
+}
+
+.inlineButton {
+  height: 20px;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-sm);
+  font-size: var(--type-caption-size);
+  font-weight: var(--type-label-weight);
+}
+
+.zoom {
+  min-width: 44px;
+  color: var(--text-muted);
+  font-size: var(--type-caption-size);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+/* Stage and inspector. */
+.work {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.stageWrap {
   position: relative;
   display: flex;
-  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--canvas);
 }
 
 .stage {
   position: relative;
   flex: 1;
   min-height: 0;
+  overflow: hidden;
+  touch-action: none;
 }
 
-/* Image and SVG both letterbox the same W:H box, so they line up exactly. */
-.stage img,
-.stage svg {
+/* Image and SVG share one box sized to the zoom, centered and moved by the pan. */
+.content {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+}
+
+.content img,
+.content svg {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -44,82 +130,360 @@
   user-select: none;
 }
 
-.stage img {
-  object-fit: contain;
+.content img {
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
 }
 
-.stage svg {
-  touch-action: none;
+.content svg {
+  overflow: visible;
 }
 
-.drawing {
-  cursor: crosshair;
-}
-
-.drawing .box {
-  pointer-events: none;
+.box.draft {
+  stroke: var(--accent);
 }
 
 .box {
   fill: transparent;
-  stroke: currentColor;
+  stroke: var(--c, var(--accent));
   stroke-width: 2px;
   vector-effect: non-scaling-stroke;
   cursor: move;
 }
 
 .selectedBox .box {
-  stroke-width: 3px;
-  stroke-dasharray: 6 3;
+  fill: color-mix(in srgb, var(--c) 12%, transparent);
 }
 
 .handle {
-  fill: Canvas;
-  stroke: currentColor;
+  fill: var(--surface);
+  stroke: var(--c);
+  stroke-width: 2px;
   vector-effect: non-scaling-stroke;
+}
+
+.nw,
+.se {
   cursor: nwse-resize;
 }
 
-.stage text {
-  fill: currentColor;
+.ne,
+.sw {
+  cursor: nesw-resize;
+}
+
+/* Class name above the box, outlined so it reads over any photo. */
+.content text {
+  fill: var(--c);
+  stroke: var(--surface);
+  paint-order: stroke;
+  font-weight: var(--type-label-weight);
   pointer-events: none;
 }
 
-.badge {
+/* Tool cursors; while drawing, boxes let clicks through to the stage. */
+.boxTool {
+  cursor: crosshair;
+}
+
+.boxTool .box {
+  pointer-events: none;
+}
+
+.handTool,
+.handTool .box {
+  cursor: grab;
+}
+
+.handTool .box,
+.handTool .handle {
+  pointer-events: none;
+}
+
+.panning,
+.panning .box {
+  cursor: grabbing;
+}
+
+.negativeBadge {
   position: absolute;
   z-index: 1;
-  top: 8px;
-  right: 8px;
-  padding: 2px 6px;
-  border: 1px solid currentColor;
-  background: Canvas;
+  top: var(--space-3);
+  right: var(--space-3);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: var(--type-caption-size);
+  font-weight: var(--type-label-weight);
+  line-height: 20px;
 }
 
-.panel {
+.status {
   display: flex;
-  min-height: 0;
+  flex: none;
+  align-items: center;
+  gap: var(--space-3);
+  height: 32px;
+  padding: 0 var(--space-4);
+  border-top: var(--border-width) solid var(--border);
+  background: var(--surface-sunken);
+  color: var(--text-muted);
+  font-size: var(--type-caption-size);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.inspector {
+  display: flex;
+  flex: none;
   flex-direction: column;
-  gap: 16px;
+  width: 288px;
   overflow-y: auto;
+  border-left: var(--border-width) solid var(--border);
+  background: var(--surface);
 }
 
-.panelSection h2 {
-  margin: 0 0 8px;
-  font-size: inherit;
-}
-
-.boxList,
-.classList {
+.section {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: var(--border-width) solid var(--border);
 }
 
-.classActions {
+.section:last-child {
+  border-bottom: 0;
+}
+
+.sectionHead {
   display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--text-muted);
+  font-size: var(--type-label-size);
+  line-height: var(--type-label-line-height);
+  font-weight: var(--type-label-weight);
+}
+
+.sectionHead kbd {
+  font-family: var(--font-mono);
+  font-size: var(--type-caption-size);
+}
+
+.muted {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--type-caption-size);
+}
+
+.rows {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  height: var(--row-height);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--text);
+}
+
+.row:hover {
+  background: var(--surface-hover);
+}
+
+.row[aria-checked="true"],
+.row[aria-pressed="true"] {
+  background: var(--accent-soft);
+}
+
+.label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.count {
+  color: var(--text-muted);
+  font-size: var(--type-caption-size);
+  font-variant-numeric: tabular-nums;
+}
+
+.key {
+  min-width: 1ch;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--type-caption-size);
+}
+
+.swatch {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background: var(--c);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.field > span {
+  color: var(--text-muted);
+  font-size: var(--type-caption-size);
+}
+
+.rect {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.number {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: var(--control-height);
+  padding: 0 var(--space-2);
+  border: var(--border-width) solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+.number:focus-within {
+  outline: var(--focus-width) solid var(--focus);
+}
+
+.number i {
+  color: var(--text-muted);
+  font-size: var(--type-caption-size);
+  font-style: normal;
+}
+
+.number input {
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  appearance: textfield;
+}
+
+.number input::-webkit-inner-spin-button {
+  appearance: none;
+}
+
+.pair {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.pair > * {
+  flex: 1;
+}
+
+/* S07: class management sheet. */
+.table {
+  display: flex;
+  flex-direction: column;
+}
+
+.tr {
+  display: grid;
+  grid-template-columns: 40px 1fr 64px auto;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 36px;
+  border-bottom: var(--border-width) solid var(--border);
+}
+
+.th {
+  min-height: 28px;
+  color: var(--text-muted);
+  font-size: var(--type-label-size);
+  font-weight: var(--type-label-weight);
+}
+
+.tr > :nth-child(3) {
+  text-align: end;
+}
+
+.swatchButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+}
+
+.swatchButton:hover {
+  background: var(--surface-hover);
+}
+
+.swatchButton .swatch {
+  width: 14px;
+  height: 14px;
+  border-radius: var(--radius-sm);
+}
+
+.nameInput {
+  min-width: 0;
+  height: var(--control-height);
+  padding: 0 var(--space-2);
+  border: var(--border-width) solid transparent;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--text);
+}
+
+.nameInput:hover,
+.addRow .nameInput {
+  border-color: var(--border-strong);
+}
+
+.nameInput:focus {
+  border-color: var(--border-strong);
+  outline: var(--focus-width) solid var(--focus);
+  background: var(--surface);
+}
+
+.rowActions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.addRow {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.addRow .nameInput {
+  flex: 1;
+}
+
+/* Narrow windows: the previous and next buttons show only their arrows. */
+@media (width < 1280px) {
+  .navLabel {
+    display: none;
+  }
 }

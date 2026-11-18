@@ -2,11 +2,14 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  MAX_ZOOM,
   addShape,
+  duplicateShape,
   moveRect,
   rectFrom,
   resizeRect,
   stepIndex,
+  zoomStep,
 } from "./labelEdit.ts";
 
 void test("rectFrom", () => {
@@ -89,4 +92,18 @@ void test("stepIndex", () => {
   assert.equal(stepIndex(s, 1, 1, true), 3);
   assert.equal(stepIndex(s, 3, 1, true), null);
   assert.equal(stepIndex(s, 3, -1), 2);
+});
+
+void test("zoomStep", () => {
+  assert.equal(zoomStep(1, 1), 1.25);
+  assert.equal(zoomStep(1.25, -1), 1);
+  assert.equal(zoomStep(MAX_ZOOM, 1), MAX_ZOOM);
+});
+
+void test("duplicateShape", () => {
+  const box = { classId: "c", kind: "box" as const, x: 85, y: 0, w: 10, h: 10 };
+  const doc = duplicateShape({ shapes: [box], negative: false }, 0, 100, 50);
+  assert.equal(doc.shapes.length, 2);
+  // Pushed back inside the 100-wide image.
+  assert.deepEqual(doc.shapes[1], { ...box, x: 90, y: 10 });
 });

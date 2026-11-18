@@ -103,3 +103,25 @@ export function stepIndex(
 
   return null;
 }
+
+/** Zoom limits, as screen pixels per image pixel. */
+export const MIN_ZOOM = 0.05;
+export const MAX_ZOOM = 8;
+
+/** One ⌘+ (`dir` 1) or ⌘− (-1) step from `scale`, 1.25× at a time, kept within the limits. */
+export function zoomStep(scale: number, dir: 1 | -1): number {
+  return clamp(dir > 0 ? scale * 1.25 : scale / 1.25, MIN_ZOOM, MAX_ZOOM);
+}
+
+/** ⌘D: a copy of box `i` placed 10 px down-right (kept inside the image), added at the end. */
+export function duplicateShape(
+  doc: LabelDoc,
+  i: number,
+  width: number,
+  height: number,
+): LabelDoc {
+  const s = doc.shapes[i];
+  const copy = { ...s, ...moveRect(s, 10, 10, width, height) };
+
+  return { ...doc, shapes: [...doc.shapes, copy] };
+}
