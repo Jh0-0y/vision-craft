@@ -3,7 +3,7 @@ import type { Dict } from "@/shared/i18n/en";
 export const ko: Dict = {
   settings: {
     title: "설정",
-    tabs: { general: "일반", updates: "업데이트" },
+    tabs: { general: "일반", workspace: "작업 폴더", updates: "업데이트" },
     theme: "테마",
     language: "언어",
     launchAtLogin: "로그인 시 자동 실행",
@@ -22,6 +22,19 @@ export const ko: Dict = {
     upToDate: "최신 버전",
     ready: (v: string) => `버전 ${v} 준비됨`,
     failed: "업데이트 확인 실패",
+  },
+  workspace: {
+    firstRunTitle: "작업 폴더를 골라 주세요",
+    firstRunBody: "VisionCraft는 데이터셋, 라벨, 모델을 한 폴더에 모아 둡니다.",
+    defaultLocation: "문서 › VisionCraft",
+    createHere: "이 위치에 만들기",
+    pickOther: "다른 폴더 고르기…",
+    unavailableTitle: "작업 폴더를 찾을 수 없어요",
+    retry: "다시 찾기",
+    current: "작업 폴더",
+    notChosen: "고르지 않음",
+    change: "작업 폴더 바꾸기…",
+    changing: "바꾸는 중…",
   },
   errors: {
     INVALID_INPUT: "허용되지 않는 값이에요.",

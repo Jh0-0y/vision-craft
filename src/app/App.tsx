@@ -1,6 +1,7 @@
 import styles from "@/app/App.module.css";
 import Greeting from "@/domain/settings/components/Greeting";
 import SettingsScreen from "@/domain/settings/components/SettingsScreen";
+import WorkspaceGate from "@/domain/workspace/components/WorkspaceGate";
 
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 
@@ -13,8 +14,10 @@ export default function App() {
   }
 
   return (
-    <main className={styles.hello}>
-      <Greeting />
-    </main>
+    <WorkspaceGate>
+      <main className={styles.hello}>
+        <Greeting />
+      </main>
+    </WorkspaceGate>
   );
 }

@@ -2,7 +2,7 @@
 export const en = {
   settings: {
     title: "Settings",
-    tabs: { general: "General", updates: "Updates" },
+    tabs: { general: "General", workspace: "Workspace", updates: "Updates" },
     theme: "Theme",
     language: "Language",
     launchAtLogin: "Launch at login",
@@ -21,6 +21,20 @@ export const en = {
     upToDate: "Up to date",
     ready: (v: string) => `Version ${v} is ready`,
     failed: "Update check failed",
+  },
+  workspace: {
+    firstRunTitle: "Choose a workspace folder",
+    firstRunBody:
+      "VisionCraft keeps your datasets, labels and models in one folder.",
+    defaultLocation: "Documents › VisionCraft",
+    createHere: "Create Here",
+    pickOther: "Choose Another Folder…",
+    unavailableTitle: "Workspace folder not found",
+    retry: "Look Again",
+    current: "Workspace folder",
+    notChosen: "Not chosen",
+    change: "Change Workspace Folder…",
+    changing: "Changing…",
   },
   /** Keyed by `AppError.code` (src-tauri/src/shared/error.rs). */
   errors: {

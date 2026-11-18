@@ -3,14 +3,15 @@ import { useEffect, useState } from "react";
 import styles from "@/domain/settings/components/SettingsScreen.module.css";
 import GeneralTab from "@/domain/settings/components/GeneralTab";
 import UpdatesTab from "@/domain/updater/components/UpdatesTab";
+import WorkspaceTab from "@/domain/workspace/components/WorkspaceTab";
 import ErrorAlert from "@/shared/components/error/ErrorAlert";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 
 import { listen } from "@tauri-apps/api/event";
 
-type Tab = "general" | "updates";
+type Tab = "general" | "workspace" | "updates";
 
-const TABS: Tab[] = ["general", "updates"];
+const TABS: Tab[] = ["general", "workspace", "updates"];
 
 export default function SettingsScreen() {
   // hooks
@@ -53,7 +54,9 @@ export default function SettingsScreen() {
         aria-labelledby={`tab-${tab}`}
         className={styles.panel}
       >
-        {tab === "general" ? <GeneralTab /> : <UpdatesTab />}
+        {tab === "general" && <GeneralTab />}
+        {tab === "workspace" && <WorkspaceTab />}
+        {tab === "updates" && <UpdatesTab />}
       </section>
     </main>
   );
