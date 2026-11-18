@@ -77,6 +77,7 @@ pub fn run() {
             dataset::commands::import_dropped,
             dataset::commands::cancel_import,
             dataset::commands::hide_images,
+            dataset::commands::list_images,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

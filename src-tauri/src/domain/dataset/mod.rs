@@ -6,7 +6,7 @@ pub mod inspect;
 mod model;
 mod repository;
 
-pub use model::Dataset;
+pub use model::{Dataset, ImageItem};
 
 use crate::shared::error::{AppError, AppResult};
 use rusqlite::Connection;
@@ -56,6 +56,13 @@ pub fn rename(conn: &Connection, id: &str, name: &str) -> AppResult<()> {
 
 pub fn list(conn: &Connection) -> AppResult<Vec<Dataset>> {
     repository::list_datasets(conn)
+}
+
+// shortcut: returns the whole list (a few hundred KB at 10k images); page it if datasets grow
+// past ~50k images.
+pub fn images(conn: &Connection, dataset_id: &str, search: &str) -> AppResult<Vec<ImageItem>> {
+    let search = search.trim();
+    repository::list_images(conn, dataset_id, (!search.is_empty()).then_some(search))
 }
 
 /// Hides images from lists and training. Files and labels stay so it can be undone later.
@@ -123,5 +130,40 @@ mod tests {
             .query_row("SELECT change_no FROM datasets", [], |r| r.get(0))
             .unwrap();
         assert_eq!(change_no, 1);
+    }
+
+    #[test]
+    fn images_lists_visible_in_order_with_search() {
+        let mut conn = ws_db();
+        let ds = create(&conn, "d").unwrap().id;
+        let other = create(&conn, "o").unwrap().id;
+        for (id, d, name, at) in [
+            ("b", &ds, "Cat_2.png", 2),
+            ("a", &ds, "cat_1.png", 1),
+            ("c", &ds, "dog%.png", 3),
+            ("x", &other, "cat_9.png", 0),
+        ] {
+            conn.execute(
+                "INSERT INTO images (id, dataset_id, file, original_name, format, width, height,
+                                     bytes, imported_at, source)
+                 VALUES (?1, ?2, 'f', ?3, 'png', 10, 10, 1, ?4, 'files')",
+                rusqlite::params![id, d, name, at],
+            )
+            .unwrap();
+        }
+        let ids = |s: &str, c: &Connection| -> Vec<String> {
+            images(c, &ds, s)
+                .unwrap()
+                .into_iter()
+                .map(|i| i.id)
+                .collect()
+        };
+        assert_eq!(ids("", &conn), ["a", "b", "c"]);
+        assert_eq!(ids(" CAT ", &conn), ["a", "b"]);
+        // `%` and `_` are plain characters, not patterns.
+        assert_eq!(ids("%", &conn), ["c"]);
+        assert_eq!(ids("t_1", &conn), ["a"]);
+        hide(&mut conn, &ds, &["a".to_string()]).unwrap();
+        assert_eq!(ids("cat", &conn), ["b"]);
     }
 }

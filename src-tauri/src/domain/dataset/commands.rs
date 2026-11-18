@@ -1,7 +1,7 @@
 //! Thin Tauri adapters over the dataset domain API.
 
-use super::Dataset;
 use super::import::{self, Progress, Rejected};
+use super::{Dataset, ImageItem};
 use crate::app::state::AppState;
 use crate::domain::workspace;
 use crate::shared::error::{AppError, AppResult};
@@ -27,6 +27,17 @@ pub fn create_dataset(state: State<AppState>, name: String) -> AppResult<Dataset
 #[tauri::command]
 pub fn rename_dataset(state: State<AppState>, id: String, name: String) -> AppResult<()> {
     workspace::with_conn(&state.workspace, |_, c| super::rename(c, &id, &name))
+}
+
+#[tauri::command]
+pub fn list_images(
+    state: State<AppState>,
+    dataset_id: String,
+    search: String,
+) -> AppResult<Vec<ImageItem>> {
+    workspace::with_conn(&state.workspace, |_, c| {
+        super::images(c, &dataset_id, &search)
+    })
 }
 
 /// Progress of the running import, sent to every window.

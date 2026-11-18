@@ -1,7 +1,7 @@
 //! SQL for `datasets` and `images` only.
 
 use super::inspect::Inspected;
-use super::model::Dataset;
+use super::model::{Dataset, ImageItem};
 use crate::shared::error::AppResult;
 use rusqlite::{Connection, params};
 
@@ -96,4 +96,29 @@ pub fn hide_image(
              WHERE id = ?2 AND dataset_id = ?1 AND hidden_at IS NULL",
         )?
         .execute(params![dataset_id, image_id, now])?)
+}
+
+/// Visible images in import order. `search` matches part of the original name (ASCII case
+/// ignored).
+pub fn list_images(
+    conn: &Connection,
+    dataset_id: &str,
+    search: Option<&str>,
+) -> AppResult<Vec<ImageItem>> {
+    let mut st = conn.prepare_cached(
+        "SELECT id, original_name, width, height, imported_at FROM images
+         WHERE dataset_id = ?1 AND hidden_at IS NULL
+           AND (?2 IS NULL OR instr(lower(original_name), lower(?2)) > 0)
+         ORDER BY imported_at, rowid",
+    )?;
+    let rows = st.query_map(params![dataset_id, search], |r| {
+        Ok(ImageItem {
+            id: r.get(0)?,
+            original_name: r.get(1)?,
+            width: r.get(2)?,
+            height: r.get(3)?,
+            imported_at: r.get(4)?,
+        })
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
 }

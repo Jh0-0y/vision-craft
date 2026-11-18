@@ -2,11 +2,13 @@
 //! security opinion 4-1 supplement). Custom protocols bypass capabilities, so the checks here
 //! are the access control.
 //!
-//! URL: `vcmedia://localhost/<session>/<image>` (Windows: `http://vcmedia.localhost/...`).
+//! URL: `vcmedia://localhost/<session>/<image>` (Windows: `http://vcmedia.localhost/...`);
+//! `…/<image>/thumb` is the display thumbnail.
 //! No paths in URLs: Rust looks the image up in the open workspace DB on every request, and a
 //! closed or switched workspace has a new session, so old URLs stop working.
 
 mod repository;
+mod thumbs;
 
 use crate::app::state::AppState;
 use crate::domain::workspace::{self, MEDIA_DIR, Slot};
@@ -85,17 +87,22 @@ pub fn respond(slot: &Slot, req: &Request<Vec<u8>>) -> Response<Vec<u8>> {
     }
 }
 
-/// Finds the file for `/<session>/<image>` in the open workspace.
+/// Finds the file for `/<session>/<image>` (or `/<session>/<image>/thumb`) in the open workspace.
 fn locate(slot: &Slot, url_path: &str) -> AppResult<(PathBuf, &'static str)> {
     let refused = || AppError::InvalidInput("not a media URL".into());
     let mut parts = url_path.strip_prefix('/').ok_or_else(refused)?.split('/');
-    let (Some(session), Some(image), None) = (parts.next(), parts.next(), parts.next()) else {
+    let (Some(session), Some(image), thumb) = (parts.next(), parts.next(), parts.next()) else {
         return Err(refused());
     };
-    if !is_id(session) || !is_id(image) {
+    let thumb = match thumb {
+        None => false,
+        Some("thumb") => true,
+        Some(_) => return Err(refused()),
+    };
+    if parts.next().is_some() || !is_id(session) || !is_id(image) {
         return Err(refused());
     }
-    workspace::with_conn(slot, |ws, conn| {
+    let (root, path, format, ctype) = workspace::with_conn(slot, |ws, conn| {
         if ws.session_id != session {
             return Err(refused());
         }
@@ -104,8 +111,14 @@ fn locate(slot: &Slot, url_path: &str) -> AppResult<(PathBuf, &'static str)> {
         if !Path::new(&file).starts_with(MEDIA_DIR) {
             return Err(refused());
         }
-        Ok((workspace::resolve_inside(&ws.root, &file)?, ctype))
-    })
+        let path = workspace::resolve_inside(&ws.root, &file)?;
+        Ok((ws.root.clone(), path, format, ctype))
+    })?;
+    if !thumb {
+        return Ok((path, ctype));
+    }
+    // Made outside the DB lock: decoding a large image takes a while.
+    Ok((thumbs::ensure(&root, image, &path, &format)?, "image/jpeg"))
 }
 
 /// IDs are UUID v4 in simple form; anything else (dots, slashes, `%`) is refused outright.
@@ -341,6 +354,33 @@ mod tests {
     }
 
     #[test]
+    fn serves_thumbnail_as_jpeg() {
+        use crate::domain::dataset::inspect::{Format, tests::encode};
+        let dir = tempfile::tempdir().unwrap();
+        let slot = setup(dir.path());
+        let id = "5".repeat(32);
+        std::fs::write(
+            dir.path().join(format!("media/d/{id}.png")),
+            encode(Format::Png, 640, 480),
+        )
+        .unwrap();
+        add_image(
+            slot.read().unwrap().as_ref().unwrap(),
+            &id,
+            &format!("media/d/{id}.png"),
+            "png",
+        );
+        let res = get(&slot, &format!("{}/thumb", url(&slot, &id)), None);
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(res.headers()[header::CONTENT_TYPE], "image/jpeg");
+        let img = image::load_from_memory(res.body()).unwrap();
+        assert_eq!((img.width(), img.height()), (320, 240));
+        // A broken original gives 404, like any refused request.
+        let res = get(&slot, &format!("{}/thumb", url(&slot, IMG)), None);
+        assert_eq!(res.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[test]
     fn refuses_paths_and_malformed_ids() {
         let dir = tempfile::tempdir().unwrap();
         let slot = setup(dir.path());
@@ -351,7 +391,8 @@ mod tests {
             format!("{base}%2e%2e"),
             format!("{base}media%2Fd%2F{IMG}.jpg"),
             format!("{base}{}", IMG.to_uppercase()),
-            format!("{good}/thumb"),
+            format!("{good}/thumbs"),
+            format!("{good}/thumb/x"),
             format!("{base}/etc/passwd"),
             "vcmedia://localhost/etc/passwd".into(),
             "vcmedia://localhost/".into(),
