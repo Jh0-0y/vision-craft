@@ -19,6 +19,8 @@ const MAX_CLASS_NAME_CHARS: usize = 100;
 
 pub const REASON_EDIT: &str = "edit";
 pub const REASON_NEGATIVE: &str = "negative";
+pub const REASON_CLASS_DELETE: &str = "class_delete";
+pub const REASON_CLASS_MERGE: &str = "class_merge";
 
 fn bad(msg: impl Into<String>) -> AppError {
     AppError::InvalidInput(msg.into())
@@ -160,19 +162,41 @@ pub fn classes(conn: &Connection, dataset_id: &str) -> AppResult<Vec<Class>> {
     repository::list_classes(conn, dataset_id)
 }
 
-pub fn create_class(conn: &Connection, dataset_id: &str, name: &str) -> AppResult<Class> {
+fn clean_class_name(name: &str) -> AppResult<&str> {
     let name = name.trim();
     if name.is_empty() || name.chars().count() > MAX_CLASS_NAME_CHARS {
         return Err(bad(format!(
             "class name must be 1-{MAX_CLASS_NAME_CHARS} characters"
         )));
     }
+    Ok(name)
+}
+
+/// `except_id` lets a class keep its own name.
+fn check_name_free(
+    conn: &Connection,
+    dataset_id: &str,
+    name: &str,
+    except_id: &str,
+) -> AppResult<()> {
+    if repository::class_name_taken(conn, dataset_id, name, except_id)? {
+        return Err(bad(format!("class name already used: {name}")));
+    }
+    Ok(())
+}
+
+/// Dataset of a live class, or an error for unknown and deleted classes.
+fn live_class(conn: &Connection, class_id: &str) -> AppResult<String> {
+    repository::live_class_dataset(conn, class_id)?
+        .ok_or_else(|| bad(format!("unknown class: {class_id}")))
+}
+
+pub fn create_class(conn: &Connection, dataset_id: &str, name: &str) -> AppResult<Class> {
+    let name = clean_class_name(name)?;
     if !dataset::exists(conn, dataset_id)? {
         return Err(bad(format!("unknown dataset: {dataset_id}")));
     }
-    if repository::class_name_taken(conn, dataset_id, name)? {
-        return Err(bad(format!("class name already used: {name}")));
-    }
+    check_name_free(conn, dataset_id, name, "")?;
     let id = new_id();
     let color = repository::class_count(conn, dataset_id)?;
     repository::insert_class(conn, &id, dataset_id, name, color, now_ms())?;
@@ -182,6 +206,87 @@ pub fn create_class(conn: &Connection, dataset_id: &str, name: &str) -> AppResul
         color,
         image_count: 0,
     })
+}
+
+/// Names reach exported datasets, so a rename counts as a dataset change.
+pub fn rename_class(conn: &mut Connection, class_id: &str, name: &str) -> AppResult<()> {
+    let name = clean_class_name(name)?;
+    let tx = conn.transaction()?;
+    let ds = live_class(&tx, class_id)?;
+    check_name_free(&tx, &ds, name, class_id)?;
+    if repository::rename_class(&tx, class_id, name)? > 0 {
+        dataset::bump_change_no(&tx, &ds)?;
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+/// Display only: training never sees colors.
+pub fn set_class_color(conn: &Connection, class_id: &str, color: i64) -> AppResult<()> {
+    if color < 0 {
+        return Err(bad(format!("bad color slot: {color}")));
+    }
+    live_class(conn, class_id)?;
+    repository::set_class_color(conn, class_id, color)
+}
+
+/// Deletes a class: every image using it gets a new revision without those shapes.
+/// Returns how many images changed.
+pub fn delete_class(conn: &mut Connection, class_id: &str) -> AppResult<usize> {
+    let tx = conn.transaction()?;
+    let ds = live_class(&tx, class_id)?;
+    let n = rewrite_class(&tx, class_id, None, REASON_CLASS_DELETE)?;
+    repository::mark_class_deleted(&tx, class_id, now_ms())?;
+    dataset::bump_change_no(&tx, &ds)?;
+    tx.commit()?;
+    Ok(n)
+}
+
+/// Moves every shape of `from` to `into` (new revisions) and deletes `from`.
+/// Returns how many images changed.
+pub fn merge_class(conn: &mut Connection, from: &str, into: &str) -> AppResult<usize> {
+    if from == into {
+        return Err(bad("cannot merge a class into itself"));
+    }
+    let tx = conn.transaction()?;
+    let ds = live_class(&tx, from)?;
+    if live_class(&tx, into)? != ds {
+        return Err(bad("classes are in different datasets"));
+    }
+    let n = rewrite_class(&tx, from, Some(into), REASON_CLASS_MERGE)?;
+    repository::mark_class_deleted(&tx, from, now_ms())?;
+    dataset::bump_change_no(&tx, &ds)?;
+    tx.commit()?;
+    Ok(n)
+}
+
+/// Writes a new revision for each image using `class_id`, with its shapes moved to
+/// `into` or dropped when `into` is `None`. The caller owns the transaction.
+fn rewrite_class(
+    conn: &Connection,
+    class_id: &str,
+    into: Option<&str>,
+    reason: &str,
+) -> AppResult<usize> {
+    let ids = repository::images_with_class(conn, class_id)?;
+    for id in &ids {
+        let img = image(conn, id)?;
+        let Some(rev) = img.current_rev else {
+            continue;
+        };
+        let shapes: Vec<Shape> = repository::shapes(conn, id, rev)?
+            .into_iter()
+            .filter_map(|mut s| {
+                if s.class_id != class_id {
+                    return Some(s);
+                }
+                s.class_id = into?.to_owned();
+                Some(s)
+            })
+            .collect();
+        write_revision(conn, id, &img, &shapes, false, reason)?;
+    }
+    Ok(ids.len())
 }
 
 #[cfg(test)]
@@ -395,6 +500,150 @@ mod tests {
         assert_eq!(counts, [("car".into(), 0), ("person".into(), 1)]);
         dataset::hide(&mut e.conn, &e.ds, &["a".into()]).unwrap();
         assert_eq!(classes(&e.conn, &e.ds).unwrap()[1].image_count, 0);
+    }
+
+    fn revs(conn: &Connection, id: &str) -> Vec<String> {
+        conn.prepare("SELECT reason FROM label_revisions WHERE image_id = ?1 ORDER BY rev")
+            .unwrap()
+            .query_map([id], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    }
+
+    #[test]
+    fn class_rename_and_color() {
+        let mut e = env();
+        let person = create_class(&e.conn, &e.ds, "person").unwrap().id;
+        let before = change_no(&e.conn);
+        assert!(rename_class(&mut e.conn, &person, "car").is_err());
+        assert!(rename_class(&mut e.conn, &person, " ").is_err());
+        rename_class(&mut e.conn, &e.cls, "car").unwrap();
+        assert_eq!(change_no(&e.conn), before, "same name is a no-op");
+        rename_class(&mut e.conn, &e.cls, " truck ").unwrap();
+        assert_eq!(change_no(&e.conn), before + 1);
+        set_class_color(&e.conn, &e.cls, 7).unwrap();
+        assert!(set_class_color(&e.conn, &e.cls, -1).is_err());
+        assert_eq!(change_no(&e.conn), before + 1, "color is display only");
+        let c = &classes(&e.conn, &e.ds).unwrap()[0];
+        assert_eq!((c.name.as_str(), c.color), ("truck", 7));
+        // The old name is free again.
+        rename_class(&mut e.conn, &person, "car").unwrap();
+    }
+
+    #[test]
+    fn class_delete_rewrites_only_users() {
+        let mut e = env();
+        let person = create_class(&e.conn, &e.ds, "person").unwrap().id;
+        let car = e.cls.clone();
+        save(
+            &mut e.conn,
+            "a",
+            None,
+            &[
+                bx(&car, 0.0, 0.0, 5.0, 5.0),
+                bx(&person, 1.0, 1.0, 5.0, 5.0),
+            ],
+            false,
+        )
+        .unwrap();
+        save(
+            &mut e.conn,
+            "b",
+            None,
+            &[bx(&car, 0.0, 0.0, 5.0, 5.0)],
+            false,
+        )
+        .unwrap();
+        save(
+            &mut e.conn,
+            "c",
+            None,
+            &[bx(&person, 0.0, 0.0, 5.0, 5.0)],
+            false,
+        )
+        .unwrap();
+        dataset::hide(&mut e.conn, &e.ds, &["b".into()]).unwrap();
+
+        assert_eq!(delete_class(&mut e.conn, &car).unwrap(), 2);
+        assert_eq!(revs(&e.conn, "a"), ["edit", "class_delete"]);
+        assert_eq!(revs(&e.conn, "c"), ["edit"]);
+        assert_eq!(
+            get(&e.conn, "a").unwrap().shapes,
+            [bx(&person, 1.0, 1.0, 5.0, 5.0)]
+        );
+        // Hidden images follow too; losing every box means "not labeled", not negative.
+        assert_eq!(state(&e.conn, "b"), "none");
+        assert!(image_classes(&e.conn, "b").is_empty());
+        let names: Vec<_> = classes(&e.conn, &e.ds)
+            .unwrap()
+            .into_iter()
+            .map(|c| c.name)
+            .collect();
+        assert_eq!(names, ["person"]);
+        assert!(delete_class(&mut e.conn, &car).is_err());
+        assert!(
+            save(
+                &mut e.conn,
+                "c",
+                Some(1),
+                &[bx(&car, 0.0, 0.0, 5.0, 5.0)],
+                false
+            )
+            .is_err()
+        );
+        // The name can be used again.
+        create_class(&e.conn, &e.ds, "car").unwrap();
+    }
+
+    #[test]
+    fn class_merge_moves_shapes() {
+        let mut e = env();
+        let person = create_class(&e.conn, &e.ds, "person").unwrap().id;
+        let car = e.cls.clone();
+        save(
+            &mut e.conn,
+            "a",
+            None,
+            &[
+                bx(&car, 0.0, 0.0, 5.0, 5.0),
+                bx(&person, 1.0, 1.0, 5.0, 5.0),
+            ],
+            false,
+        )
+        .unwrap();
+        save(
+            &mut e.conn,
+            "b",
+            None,
+            &[bx(&person, 0.0, 0.0, 5.0, 5.0)],
+            false,
+        )
+        .unwrap();
+        let other_ds = dataset::create(&e.conn, "o").unwrap().id;
+        let foreign = create_class(&e.conn, &other_ds, "x").unwrap().id;
+        assert!(merge_class(&mut e.conn, &car, &car).is_err());
+        assert!(merge_class(&mut e.conn, &car, &foreign).is_err());
+        let before = change_no(&e.conn);
+
+        assert_eq!(merge_class(&mut e.conn, &car, &person).unwrap(), 1);
+        assert_eq!(
+            get(&e.conn, "a").unwrap().shapes,
+            [
+                bx(&person, 0.0, 0.0, 5.0, 5.0),
+                bx(&person, 1.0, 1.0, 5.0, 5.0)
+            ]
+        );
+        assert_eq!(revs(&e.conn, "a"), ["edit", "class_merge"]);
+        assert_eq!(revs(&e.conn, "b"), ["edit"]);
+        assert_eq!(image_classes(&e.conn, "a"), [person]);
+        assert!(change_no(&e.conn) > before);
+        let counts: Vec<_> = classes(&e.conn, &e.ds)
+            .unwrap()
+            .into_iter()
+            .map(|c| (c.name, c.image_count))
+            .collect();
+        assert_eq!(counts, [("person".into(), 2)]);
     }
 
     #[test]

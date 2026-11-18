@@ -47,3 +47,27 @@ pub fn create_class(state: State<AppState>, dataset_id: String, name: String) ->
         super::create_class(c, &dataset_id, &name)
     })
 }
+
+#[tauri::command]
+pub fn rename_class(state: State<AppState>, class_id: String, name: String) -> AppResult<()> {
+    with_conn_mut(&state.workspace, |_, c| {
+        super::rename_class(c, &class_id, &name)
+    })
+}
+
+#[tauri::command]
+pub fn set_class_color(state: State<AppState>, class_id: String, color: i64) -> AppResult<()> {
+    with_conn(&state.workspace, |_, c| {
+        super::set_class_color(c, &class_id, color)
+    })
+}
+
+#[tauri::command]
+pub fn delete_class(state: State<AppState>, class_id: String) -> AppResult<usize> {
+    with_conn_mut(&state.workspace, |_, c| super::delete_class(c, &class_id))
+}
+
+#[tauri::command]
+pub fn merge_class(state: State<AppState>, from: String, into: String) -> AppResult<usize> {
+    with_conn_mut(&state.workspace, |_, c| super::merge_class(c, &from, &into))
+}

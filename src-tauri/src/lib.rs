@@ -83,6 +83,10 @@ pub fn run() {
             labeling::commands::set_negative,
             labeling::commands::list_classes,
             labeling::commands::create_class,
+            labeling::commands::rename_class,
+            labeling::commands::set_class_color,
+            labeling::commands::delete_class,
+            labeling::commands::merge_class,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

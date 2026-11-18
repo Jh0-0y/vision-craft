@@ -122,12 +122,18 @@ pub fn live_class_ids(conn: &Connection, dataset_id: &str) -> AppResult<HashSet<
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-pub fn class_name_taken(conn: &Connection, dataset_id: &str, name: &str) -> AppResult<bool> {
+pub fn class_name_taken(
+    conn: &Connection,
+    dataset_id: &str,
+    name: &str,
+    except_id: &str,
+) -> AppResult<bool> {
     Ok(conn
         .prepare_cached(
-            "SELECT 1 FROM classes WHERE dataset_id = ?1 AND name = ?2 AND deleted_at IS NULL",
+            "SELECT 1 FROM classes
+             WHERE dataset_id = ?1 AND name = ?2 AND deleted_at IS NULL AND id <> ?3",
         )?
-        .exists([dataset_id, name])?)
+        .exists([dataset_id, name, except_id])?)
 }
 
 /// Classes ever made in the dataset (deleted too), so a new class gets the next palette slot.
@@ -170,5 +176,45 @@ pub fn list_classes(conn: &Connection, dataset_id: &str) -> AppResult<Vec<Class>
             image_count: r.get(3)?,
         })
     })?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// Dataset of a live (not deleted) class.
+pub fn live_class_dataset(conn: &Connection, class_id: &str) -> AppResult<Option<String>> {
+    Ok(conn
+        .prepare_cached("SELECT dataset_id FROM classes WHERE id = ?1 AND deleted_at IS NULL")?
+        .query_row([class_id], |r| r.get(0))
+        .optional()?)
+}
+
+/// Returns 0 when the name was already `name`.
+pub fn rename_class(conn: &Connection, class_id: &str, name: &str) -> AppResult<usize> {
+    Ok(conn.execute(
+        "UPDATE classes SET name = ?2 WHERE id = ?1 AND name <> ?2",
+        params![class_id, name],
+    )?)
+}
+
+pub fn set_class_color(conn: &Connection, class_id: &str, color: i64) -> AppResult<()> {
+    conn.execute(
+        "UPDATE classes SET color = ?2 WHERE id = ?1",
+        params![class_id, color],
+    )?;
+    Ok(())
+}
+
+pub fn mark_class_deleted(conn: &Connection, class_id: &str, now: i64) -> AppResult<()> {
+    conn.execute(
+        "UPDATE classes SET deleted_at = ?2 WHERE id = ?1",
+        params![class_id, now],
+    )?;
+    Ok(())
+}
+
+/// Images (hidden too) whose current revision uses the class.
+pub fn images_with_class(conn: &Connection, class_id: &str) -> AppResult<Vec<String>> {
+    let mut st =
+        conn.prepare_cached("SELECT image_id FROM image_classes WHERE class_id = ?1 ORDER BY 1")?;
+    let rows = st.query_map([class_id], |r| r.get(0))?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
