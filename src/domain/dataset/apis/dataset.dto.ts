@@ -13,7 +13,11 @@ export interface ImageItem {
   width: number;
   height: number;
   importedAt: number;
+  labelState: LabelState;
 }
+
+/** Mirrors `labeling::LabelState`. */
+export type LabelState = "none" | "labeled" | "negative";
 
 /** Mirrors `inspect::Reject`. */
 export type RejectCode =

@@ -106,7 +106,7 @@ pub fn list_images(
     search: Option<&str>,
 ) -> AppResult<Vec<ImageItem>> {
     let mut st = conn.prepare_cached(
-        "SELECT id, original_name, width, height, imported_at FROM images
+        "SELECT id, original_name, width, height, imported_at, label_state FROM images
          WHERE dataset_id = ?1 AND hidden_at IS NULL
            AND (?2 IS NULL OR instr(lower(original_name), lower(?2)) > 0)
          ORDER BY imported_at, rowid",
@@ -118,6 +118,7 @@ pub fn list_images(
             width: r.get(2)?,
             height: r.get(3)?,
             imported_at: r.get(4)?,
+            label_state: r.get(5)?,
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)

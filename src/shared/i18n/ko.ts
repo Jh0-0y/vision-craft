@@ -80,6 +80,8 @@ export const ko: Dict = {
     NO_WORKSPACE: "먼저 작업 폴더를 열어 주세요.",
     WORKSPACE_NOT_FOUND: "작업 폴더를 찾을 수 없어요.",
     NOT_A_WORKSPACE: "빈 폴더나 VisionCraft 작업 폴더를 골라 주세요.",
+    STALE_LABELS:
+      "다른 곳에서 라벨이 바뀌었어요. 다시 불러와 최신 라벨을 보세요.",
     UNKNOWN: "문제가 발생했어요.",
     dismiss: "닫기",
   },

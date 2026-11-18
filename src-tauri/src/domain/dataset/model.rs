@@ -10,7 +10,7 @@ pub struct Dataset {
     pub created_at: i64,
 }
 
-/// One row of the image list (S03). Label state and classes join in with labeling.
+/// One row of the image list (S03).
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ImageItem {
@@ -20,4 +20,6 @@ pub struct ImageItem {
     pub width: i64,
     pub height: i64,
     pub imported_at: i64,
+    /// `none`, `labeled` or `negative`.
+    pub label_state: String,
 }

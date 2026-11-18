@@ -139,6 +139,17 @@ pub fn with_conn<T>(
     f(ws, &conn)
 }
 
+/// Like [`with_conn`] for work that opens a transaction.
+pub fn with_conn_mut<T>(
+    slot: &Slot,
+    f: impl FnOnce(&Workspace, &mut Connection) -> AppResult<T>,
+) -> AppResult<T> {
+    let guard = slot.read().unwrap();
+    let ws = guard.as_ref().ok_or(AppError::NoWorkspace)?;
+    let mut conn = ws.conn.lock().unwrap();
+    f(ws, &mut conn)
+}
+
 /// Resolves a workspace-relative path (as stored in the DB) to a real file inside `root`.
 /// Never trust stored paths: the DB file lives in a user folder and can be edited.
 pub fn resolve_inside(root: &Path, rel: &str) -> AppResult<PathBuf> {

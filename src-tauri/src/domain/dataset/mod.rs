@@ -54,6 +54,15 @@ pub fn rename(conn: &Connection, id: &str, name: &str) -> AppResult<()> {
     Ok(())
 }
 
+/// Marks the dataset changed (training compares this number to spot stale models).
+pub fn bump_change_no(conn: &Connection, id: &str) -> AppResult<()> {
+    repository::bump_change_no(conn, id)
+}
+
+pub fn exists(conn: &Connection, id: &str) -> AppResult<bool> {
+    repository::dataset_exists(conn, id)
+}
+
 pub fn list(conn: &Connection) -> AppResult<Vec<Dataset>> {
     repository::list_datasets(conn)
 }

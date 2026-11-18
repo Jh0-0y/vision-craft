@@ -11,6 +11,7 @@ const errors = {
   NO_WORKSPACE: "no workspace",
   WORKSPACE_NOT_FOUND: "not found",
   NOT_A_WORKSPACE: "not a workspace",
+  STALE_LABELS: "stale",
   UNKNOWN: "unknown",
   dismiss: "dismiss",
 };

@@ -3,7 +3,7 @@ mod domain;
 mod shared;
 
 use app::state::AppState;
-use domain::{dataset, media, settings, workspace};
+use domain::{dataset, labeling, media, settings, workspace};
 use std::sync::{Mutex, RwLock};
 use tauri::Manager;
 
@@ -78,6 +78,11 @@ pub fn run() {
             dataset::commands::cancel_import,
             dataset::commands::hide_images,
             dataset::commands::list_images,
+            labeling::commands::get_labels,
+            labeling::commands::save_labels,
+            labeling::commands::set_negative,
+            labeling::commands::list_classes,
+            labeling::commands::create_class,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

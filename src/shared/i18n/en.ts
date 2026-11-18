@@ -82,6 +82,7 @@ export const en = {
     WORKSPACE_NOT_FOUND: "The workspace folder can't be found.",
     NOT_A_WORKSPACE:
       "Choose an empty folder or an existing VisionCraft workspace.",
+    STALE_LABELS: "These labels changed elsewhere. Reload to see the latest.",
     UNKNOWN: "Something went wrong.",
     dismiss: "Dismiss",
   },
