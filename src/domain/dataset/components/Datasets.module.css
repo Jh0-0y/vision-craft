@@ -106,3 +106,31 @@
   background: Canvas;
   border: 1px solid currentColor;
 }
+
+.sheet {
+  position: absolute;
+  z-index: 2;
+  inset: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+  overflow-y: auto;
+  border: 1px solid currentColor;
+  background: Canvas;
+}
+
+.mapping {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mapping li {
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+}

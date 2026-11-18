@@ -2,6 +2,7 @@ import { useDeferredValue, useEffect, useState } from "react";
 
 import type { Dataset, ImageItem } from "@/domain/dataset/apis/dataset.dto";
 import styles from "@/domain/dataset/components/Datasets.module.css";
+import YoloImport from "@/domain/dataset/components/YoloImport";
 import {
   useHideImages,
   useImages,
@@ -172,6 +173,7 @@ export default function ImageGrid({
         >
           {t.datasets.importImages}
         </button>
+        <YoloImport datasetId={dataset.id} classes={classes} />
         <input
           type="search"
           aria-label={t.datasets.search}

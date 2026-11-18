@@ -60,6 +60,38 @@ export const en = {
     importStopped: (n: number) => `Stopped. Imported ${n}.`,
     skipped: (n: number) => `Skipped ${n}:`,
     /** Keyed by `Reject` (src-tauri/src/domain/dataset/inspect.rs). */
+    yolo: {
+      open: "Import YOLO Dataset…",
+      reading: "Reading the folder…",
+      title: (folder: string) => `Import YOLO dataset “${folder}”`,
+      problems: {
+        NO_DATA_YAML:
+          "This folder has no data.yaml. Choose the folder that holds data.yaml, images and labels.",
+        BAD_DATA_YAML: "data.yaml has no class names that can be read.",
+        NO_IMAGES: "No images were found in an images folder.",
+      },
+      pickAnother: "Choose Another Folder…",
+      splitNote:
+        "The folder's train/val split isn't kept: everything goes into this dataset. You choose the split when you make training data.",
+      classesHeading: "Connect classes",
+      boxes: (n: number) => (n === 1 ? "1 box" : `${n} boxes`),
+      choose: "Choose…",
+      newClass: (name: string) => `New class “${name}”`,
+      images: (n: number) => (n === 1 ? "1 image" : `${n} images`),
+      withBoxes: (n: number) => `With boxes: ${n}`,
+      emptyLabels: (n: number) => `Empty label file → negative: ${n}`,
+      missingLabels: (n: number, negative: boolean) =>
+        `No label file → ${negative ? "negative" : "not labeled"}: ${n}`,
+      unusableLabels: (n: number) =>
+        `No usable box in the label file → not labeled: ${n}`,
+      skippedLines: (n: number) => `Skipped label lines: ${n}`,
+      otherShapes: (n: number) =>
+        `Skipped lines with other shapes (polygons, keypoints): ${n}`,
+      missingAsNegative: (n: number) =>
+        `Also import the ${n === 1 ? "image" : `${n} images`} without a label file as negative`,
+      import: "Import",
+      cancel: "Cancel",
+    },
     filter: {
       all: "All",
       labeled: "Labeled",

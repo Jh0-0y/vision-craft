@@ -1,4 +1,9 @@
-import type { Dataset, ImageItem } from "@/domain/dataset/apis/dataset.dto";
+import type {
+  ClassTarget,
+  Dataset,
+  ImageItem,
+  YoloPreview,
+} from "@/domain/dataset/apis/dataset.dto";
 import call from "@/shared/api";
 
 export async function listDatasets() {
@@ -45,4 +50,18 @@ export async function hideImages({
   imageIds: string[];
 }) {
   return call<number>("hide_images", { datasetId, imageIds });
+}
+
+/** Opens the folder picker and reads the folder. `null` when the user cancels. */
+export async function pickYoloFolder() {
+  return call<YoloPreview | null>("pick_yolo_folder");
+}
+
+/** Imports the folder this window read last. Resolves to the job ID. */
+export async function importYolo(args: {
+  datasetId: string;
+  targets: ClassTarget[];
+  negativeWhenMissing: boolean;
+}) {
+  return call<string>("import_yolo", args);
 }

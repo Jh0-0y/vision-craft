@@ -60,6 +60,38 @@ export const ko: Dict = {
     importDone: (n: number) => `${n}장을 가져왔어요.`,
     importStopped: (n: number) => `중지했어요. ${n}장을 가져왔어요.`,
     skipped: (n: number) => `${n}개는 건너뛰었어요:`,
+    yolo: {
+      open: "YOLO 데이터셋 가져오기…",
+      reading: "폴더를 읽는 중…",
+      title: (folder: string) => `YOLO 데이터셋 “${folder}” 가져오기`,
+      problems: {
+        NO_DATA_YAML:
+          "이 폴더에 data.yaml이 없어요. data.yaml, images, labels가 함께 있는 폴더를 고르세요.",
+        BAD_DATA_YAML: "data.yaml에서 클래스 이름을 읽을 수 없어요.",
+        NO_IMAGES: "images 폴더에서 이미지를 찾지 못했어요.",
+      },
+      pickAnother: "다른 폴더 고르기…",
+      splitNote:
+        "폴더의 train/val 나눔은 가져오지 않고 모두 이 데이터셋에 넣어요. 나눔은 학습 데이터를 만들 때 정해요.",
+      classesHeading: "클래스 연결",
+      boxes: (n: number) => `박스 ${n}개`,
+      choose: "고르세요",
+      newClass: (name: string) => `새 클래스 “${name}”`,
+      images: (n: number) => `이미지 ${n}장`,
+      withBoxes: (n: number) => `박스 있음 ${n}장`,
+      emptyLabels: (n: number) => `빈 라벨 파일 → 네거티브 ${n}장`,
+      missingLabels: (n: number, negative: boolean) =>
+        `라벨 파일 없음 → ${negative ? "네거티브로 넣음" : "라벨 없음"} ${n}장`,
+      unusableLabels: (n: number) =>
+        `쓸 수 있는 박스가 없는 라벨 파일 → 라벨 없음 ${n}장`,
+      skippedLines: (n: number) => `건너뛴 라벨 줄 ${n}개`,
+      otherShapes: (n: number) =>
+        `다른 모양(다각형, 키포인트)이라 건너뛴 줄 ${n}개`,
+      missingAsNegative: (n: number) =>
+        `라벨 파일이 없는 이미지 ${n}장도 네거티브로 넣기`,
+      import: "가져오기",
+      cancel: "취소",
+    },
     filter: {
       all: "전체",
       labeled: "라벨 있음",

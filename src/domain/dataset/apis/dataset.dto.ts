@@ -58,3 +58,35 @@ export interface ImportEvent {
 export const IMPORT_EVENT = "dataset://import";
 /** Files were dropped on this window; payload is the file count. */
 export const DROPPED_EVENT = "dataset://dropped";
+
+/** Mirrors `yolo::Problem`: why a folder can't be imported. */
+export type YoloProblem = "NO_DATA_YAML" | "BAD_DATA_YAML" | "NO_IMAGES";
+
+export interface YoloClass {
+  index: number;
+  name: string;
+  boxes: number;
+}
+
+/** Mirrors `yolo::Summary`. */
+export interface YoloSummary {
+  images: number;
+  withBoxes: number;
+  emptyLabels: number;
+  missingLabels: number;
+  unusableLabels: number;
+  skippedLines: number;
+  otherShapeLines: number;
+}
+
+/** Mirrors `YoloPreview` (dataset/commands.rs). The folder path stays in Rust. */
+export interface YoloPreview {
+  folderName: string;
+  problem: YoloProblem | null;
+  classes: YoloClass[];
+  summary: YoloSummary;
+}
+
+/** Mirrors `labeling::ClassTarget`. */
+export type ClassTarget =
+  { kind: "existing"; classId: string } | { kind: "new"; name: string };

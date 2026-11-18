@@ -7,15 +7,19 @@ import {
   createDataset,
   hideImages,
   importDropped,
+  importYolo,
   listDatasets,
   listImages,
   pickAndImport,
+  pickYoloFolder,
   renameDataset,
 } from "@/domain/dataset/apis/dataset";
 import type {
+  ClassTarget,
   Dataset,
   ImageItem,
   ImportEvent,
+  YoloPreview,
 } from "@/domain/dataset/apis/dataset.dto";
 import { IMPORT_EVENT } from "@/domain/dataset/apis/dataset.dto";
 import type { AppError } from "@/shared/api/common.dto";
@@ -109,6 +113,28 @@ export function useImportDropped() {
   return { importDropped: mutate };
 }
 
+export function usePickYoloFolder() {
+  const { mutate, isPending } = useMutation<YoloPreview | null, AppError>({
+    mutationKey: ["dataset", "pickYoloFolder"],
+    mutationFn: pickYoloFolder,
+  });
+
+  return { pickYoloFolder: mutate, isReading: isPending };
+}
+
+export function useImportYolo() {
+  const { mutate, isPending } = useMutation<
+    string,
+    AppError,
+    { datasetId: string; targets: ClassTarget[]; negativeWhenMissing: boolean }
+  >({
+    mutationKey: ["dataset", "importYolo"],
+    mutationFn: importYolo,
+  });
+
+  return { importYolo: mutate, isLoading: isPending };
+}
+
 export function useCancelImport() {
   const { mutate } = useMutation<null, AppError>({
     mutationKey: ["dataset", "cancelImport"],
@@ -128,6 +154,8 @@ export function useImportProgress(session: string) {
       setEvent(e.payload);
       if (e.payload.finished) {
         void queryClient.invalidateQueries({ queryKey: datasetKey(session) });
+        // A YOLO import adds classes and labels.
+        void queryClient.invalidateQueries({ queryKey: ["labeling", session] });
       }
     });
 
