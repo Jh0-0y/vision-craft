@@ -17,7 +17,12 @@ description: 폴더별 역할. 파일을 어디에 둘지 정할 때
 | `src/shared/i18n/` | 화면 문구 사전(`en.ts`, `ko.ts`)과 언어 결정(`locale.ts`) |
 | `src/shared/store/` | zustand 저장소(`rootStore.ts`)와 공용 슬라이스(`error/`) |
 | `src/shared/components/queries/` | React Query 공급자 |
-| `src/shared/queries/`, `src/shared/hooks/` | 공용 쿼리 타입, 공용 훅 |
+| `src/shared/components/ui/` | 공용 화면 부품(단추, 입력, 대화상자, 알림, 아이콘) |
+| `src/shared/components/error/` | 실패한 작업 알림(`ErrorAlert`) |
+| `src/shared/styles/` | 디자인 토큰 `tokens.css`(시안에서 복사, 고치지 않음) |
+| `src/assets/fonts/` | Pretendard 글꼴과 라이선스 |
+| `public/icons.svg` | 아이콘 스프라이트(`scripts/build-icon-sprite.mjs`로 만듦) |
+| `src/shared/queries/`, `src/shared/hooks/` | 공용 쿼리 타입, 공용 훅(`useMenuEvent`: 메뉴 명령 받기) |
 | `src/utils/` | 순수 함수와 그 테스트(`*.test.ts`) |
 | `src-tauri/src/app/` | 앱 껍데기: `window.rs`, `tray.rs`, `menu.rs`, `autostart.rs`, `updater.rs`, `i18n.rs`(트레이·메뉴 문구), `state.rs` |
 | `src-tauri/src/domain/<이름>/` | `commands.rs`(Tauri 명령), `mod.rs`(로직), `model.rs`, `repository.rs`(SQL) |
@@ -25,7 +30,7 @@ description: 폴더별 역할. 파일을 어디에 둘지 정할 때
 | `src-tauri/src/domain/media/` | 미디어 프로토콜 `vcmedia` |
 | `src-tauri/capabilities/` | 창별 권한 |
 | `src-tauri/icons/` | 앱·트레이 아이콘 |
-| `scripts/` | 릴리스 스크립트와 그 테스트 |
+| `scripts/` | 릴리스 스크립트, 아이콘 스프라이트 만들기, 색 값 검사와 그 테스트 |
 | `docs/agents/` | 이 지침 |
 
 `@/`는 `src/`를 가리킨다(`tsconfig.json`, `vite.config.ts`).
