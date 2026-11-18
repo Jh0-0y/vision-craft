@@ -55,11 +55,17 @@ pub fn open_or_create(dir: &Path) -> AppResult<Workspace> {
     connect(root)
 }
 
-fn connect(root: PathBuf) -> AppResult<Workspace> {
+/// Opens a connection to the workspace DB. Long jobs (imports) use their own one.
+pub fn open_conn(root: &Path) -> AppResult<Connection> {
     let conn = db::open(&root.join(DB_FILE), db::WORKSPACE)?;
     // WAL lets a long import write on its own connection while lists keep reading.
     conn.query_row("PRAGMA journal_mode=WAL", [], |_| Ok(()))?;
     conn.busy_timeout(std::time::Duration::from_secs(5))?;
+    Ok(conn)
+}
+
+fn connect(root: PathBuf) -> AppResult<Workspace> {
+    let conn = open_conn(&root)?;
     Ok(Workspace {
         root,
         conn: Mutex::new(conn),

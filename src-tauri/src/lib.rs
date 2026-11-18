@@ -26,6 +26,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .register_asynchronous_uri_scheme_protocol(media::SCHEME, media::protocol)
         .manage(app::updater::UpdateState::default())
+        .manage(dataset::commands::Imports::default())
         .setup(|app| {
             // A DB open failure aborts setup; add an error dialog (tauri-plugin-dialog)
             // once real user data is at stake.
@@ -48,7 +49,10 @@ pub fn run() {
             app::updater::spawn_periodic(app.handle().clone());
             Ok(())
         })
-        .on_window_event(app::window::hide_on_close)
+        .on_window_event(|window, event| {
+            app::window::hide_on_close(window, event);
+            dataset::commands::on_window_event(window, event);
+        })
         .invoke_handler(tauri::generate_handler![
             app::window::open_settings,
             app::autostart::get_autostart,
@@ -69,6 +73,10 @@ pub fn run() {
             dataset::commands::list_datasets,
             dataset::commands::create_dataset,
             dataset::commands::rename_dataset,
+            dataset::commands::pick_and_import,
+            dataset::commands::import_dropped,
+            dataset::commands::cancel_import,
+            dataset::commands::hide_images,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

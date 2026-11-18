@@ -1,5 +1,6 @@
 //! SQL for `datasets` and `images` only.
 
+use super::inspect::Inspected;
 use super::model::Dataset;
 use crate::shared::error::AppResult;
 use rusqlite::{Connection, params};
@@ -35,4 +36,64 @@ pub fn list_datasets(conn: &Connection) -> AppResult<Vec<Dataset>> {
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
+}
+
+pub fn dataset_exists(conn: &Connection, id: &str) -> AppResult<bool> {
+    Ok(conn
+        .prepare_cached("SELECT 1 FROM datasets WHERE id = ?1")?
+        .exists([id])?)
+}
+
+/// Training reads this to notice the dataset changed since a model was made.
+pub fn bump_change_no(conn: &Connection, id: &str) -> AppResult<()> {
+    conn.execute(
+        "UPDATE datasets SET change_no = change_no + 1 WHERE id = ?1",
+        [id],
+    )?;
+    Ok(())
+}
+
+pub fn insert_image(
+    conn: &Connection,
+    id: &str,
+    dataset_id: &str,
+    file: &str,
+    original_name: &str,
+    info: &Inspected,
+    source: &str,
+) -> AppResult<()> {
+    conn.prepare_cached(
+        "INSERT INTO images (id, dataset_id, file, original_name, format, width, height,
+                             orientation, bytes, imported_at, source)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+    )?
+    .execute(params![
+        id,
+        dataset_id,
+        file,
+        original_name,
+        info.format.as_str(),
+        info.width,
+        info.height,
+        info.orientation,
+        info.bytes as i64,
+        super::now_ms(),
+        source
+    ])?;
+    Ok(())
+}
+
+/// Returns how many images were newly hidden.
+pub fn hide_image(
+    conn: &Connection,
+    dataset_id: &str,
+    image_id: &str,
+    now: i64,
+) -> AppResult<usize> {
+    Ok(conn
+        .prepare_cached(
+            "UPDATE images SET hidden_at = ?3
+             WHERE id = ?2 AND dataset_id = ?1 AND hidden_at IS NULL",
+        )?
+        .execute(params![dataset_id, image_id, now])?)
 }

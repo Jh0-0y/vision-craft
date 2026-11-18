@@ -1,6 +1,8 @@
 //! Dataset domain: datasets in the open workspace and the images imported into them.
 
 pub mod commands;
+pub mod import;
+pub mod inspect;
 mod model;
 mod repository;
 
@@ -56,6 +58,21 @@ pub fn list(conn: &Connection) -> AppResult<Vec<Dataset>> {
     repository::list_datasets(conn)
 }
 
+/// Hides images from lists and training. Files and labels stay so it can be undone later.
+pub fn hide(conn: &mut Connection, dataset_id: &str, image_ids: &[String]) -> AppResult<usize> {
+    let tx = conn.transaction()?;
+    let now = now_ms();
+    let mut n = 0;
+    for id in image_ids {
+        n += repository::hide_image(&tx, dataset_id, id, now)?;
+    }
+    if n > 0 {
+        repository::bump_change_no(&tx, dataset_id)?;
+    }
+    tx.commit()?;
+    Ok(n)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -82,5 +99,29 @@ mod tests {
         assert!(create(&conn, "  ").is_err());
         assert!(create(&conn, &"x".repeat(101)).is_err());
         assert!(rename(&conn, "nope", "x").is_err());
+    }
+
+    #[test]
+    fn hide_counts_once_and_bumps_change_no() {
+        let mut conn = ws_db();
+        let ds = create(&conn, "d").unwrap().id;
+        for id in ["a", "b"] {
+            conn.execute(
+                "INSERT INTO images (id, dataset_id, file, original_name, format, width, height,
+                                     bytes, imported_at, source)
+                 VALUES (?1, ?2, 'f', 'n', 'png', 10, 10, 1, 0, 'files')",
+                [id, &ds],
+            )
+            .unwrap();
+        }
+        let ids = ["a".to_string(), "zzz".to_string()];
+        assert_eq!(hide(&mut conn, &ds, &ids).unwrap(), 1);
+        assert_eq!(hide(&mut conn, &ds, &ids).unwrap(), 0);
+        assert_eq!(hide(&mut conn, "other", &["b".to_string()]).unwrap(), 0);
+        assert_eq!(list(&conn).unwrap()[0].image_count, 1);
+        let change_no: i64 = conn
+            .query_row("SELECT change_no FROM datasets", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(change_no, 1);
     }
 }
