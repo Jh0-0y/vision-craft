@@ -1,0 +1,99 @@
+.btn {
+  height: var(--control-height);
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  white-space: nowrap;
+  transition: background var(--duration-fast) var(--easing-standard);
+}
+
+.btn:hover {
+  background: var(--surface-hover);
+}
+
+.btn:active {
+  background: var(--surface-active);
+}
+
+.btn svg {
+  color: var(--text-muted);
+}
+
+.primary {
+  background: var(--accent);
+  color: var(--on-accent);
+  box-shadow: none;
+}
+
+.primary:hover,
+.primary:active {
+  background: var(--accent-hover);
+}
+
+.primary svg {
+  color: var(--on-accent);
+}
+
+.plain {
+  background: none;
+  box-shadow: none;
+}
+
+.danger,
+.danger svg {
+  color: var(--danger);
+}
+
+.btn:disabled,
+.btn:disabled svg {
+  color: var(--text-disabled);
+}
+
+.btn:disabled:hover {
+  background: var(--surface);
+}
+
+.primary:disabled,
+.primary:disabled:hover {
+  background: var(--surface-active);
+}
+
+.plain:disabled:hover {
+  background: none;
+}
+
+.ibtn {
+  width: var(--control-height);
+  height: var(--control-height);
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--text-muted);
+}
+
+.ibtn:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.ibtn[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.ibtn:disabled {
+  background: none;
+  color: var(--text-disabled);
+}
