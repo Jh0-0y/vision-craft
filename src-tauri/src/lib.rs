@@ -3,8 +3,8 @@ mod domain;
 mod shared;
 
 use app::state::AppState;
-use domain::settings;
-use std::sync::Mutex;
+use domain::{settings, workspace};
+use std::sync::{Mutex, RwLock};
 use tauri::Manager;
 
 pub fn run() {
@@ -23,14 +23,18 @@ pub fn run() {
             None,
         ))
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_dialog::init())
         .manage(app::updater::UpdateState::default())
         .setup(|app| {
             // A DB open failure aborts setup; add an error dialog (tauri-plugin-dialog)
             // once real user data is at stake.
             let conn =
                 shared::db::open(&app.path().app_data_dir()?.join("app.db"), shared::db::APP)?;
+            // A remembered folder that fails to open is reported later by `get_workspace`.
+            let ws = workspace::last_path(&conn)?.and_then(|p| workspace::open_existing(&p).ok());
             app.manage(AppState {
                 db: Mutex::new(conn),
+                workspace: RwLock::new(ws),
             });
             // After manage(): menu labels read the stored language.
             #[cfg(target_os = "macos")]
@@ -58,6 +62,9 @@ pub fn run() {
             settings::commands::set_locale,
             settings::commands::get_auto_update,
             settings::commands::set_auto_update,
+            workspace::commands::get_workspace,
+            workspace::commands::create_default_workspace,
+            workspace::commands::pick_workspace,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

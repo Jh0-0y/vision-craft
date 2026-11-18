@@ -1,0 +1,282 @@
+//! Workspace domain: the user-chosen folder that holds the workspace DB and imported media.
+//!
+//! Layout: `<root>/visioncraft.db`, `<root>/media/<dataset>/<image>.<ext>`, `<root>/cache/thumbs/`.
+
+pub mod commands;
+mod model;
+
+pub use model::{Workspace, WorkspaceStatus};
+
+use crate::domain::settings::repository as app_settings;
+use crate::shared::db;
+use crate::shared::error::{AppError, AppResult};
+use rusqlite::Connection;
+use std::path::{Component, Path, PathBuf};
+use std::sync::{Mutex, RwLock};
+
+pub const DB_FILE: &str = "visioncraft.db";
+pub const MEDIA_DIR: &str = "media";
+pub const THUMBS_DIR: &str = "cache/thumbs";
+/// App DB key holding the last opened workspace path.
+const LAST_PATH_KEY: &str = "workspace_path";
+
+pub type Slot = RwLock<Option<Workspace>>;
+
+/// Opens a folder that already is a workspace. Used for the remembered path at startup,
+/// so a moved folder is reported instead of silently recreated empty.
+pub fn open_existing(dir: &Path) -> AppResult<Workspace> {
+    if !dir.is_dir() {
+        return Err(AppError::WorkspaceNotFound);
+    }
+    let root = dir.canonicalize()?;
+    if !root.join(DB_FILE).is_file() {
+        return Err(AppError::NotAWorkspace);
+    }
+    connect(root)
+}
+
+/// Opens `dir` if it is a workspace, otherwise turns it into one if it is missing or empty.
+pub fn open_or_create(dir: &Path) -> AppResult<Workspace> {
+    if !dir.is_absolute() {
+        return Err(AppError::InvalidInput(
+            "workspace path must be absolute".into(),
+        ));
+    }
+    if dir.join(DB_FILE).is_file() {
+        return open_existing(dir);
+    }
+    if dir.exists() && !is_empty_dir(dir)? {
+        return Err(AppError::NotAWorkspace);
+    }
+    std::fs::create_dir_all(dir)?;
+    let root = dir.canonicalize()?;
+    std::fs::create_dir_all(root.join(MEDIA_DIR))?;
+    std::fs::create_dir_all(root.join(THUMBS_DIR))?;
+    connect(root)
+}
+
+fn connect(root: PathBuf) -> AppResult<Workspace> {
+    let conn = db::open(&root.join(DB_FILE), db::WORKSPACE)?;
+    // WAL lets a long import write on its own connection while lists keep reading.
+    conn.query_row("PRAGMA journal_mode=WAL", [], |_| Ok(()))?;
+    conn.busy_timeout(std::time::Duration::from_secs(5))?;
+    Ok(Workspace {
+        root,
+        conn: Mutex::new(conn),
+        session_id: uuid::Uuid::new_v4().simple().to_string(),
+    })
+}
+
+/// Finder leaves `.DS_Store` behind in folders that look empty.
+fn is_empty_dir(dir: &Path) -> AppResult<bool> {
+    for entry in std::fs::read_dir(dir)? {
+        if entry?.file_name() != ".DS_Store" {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+pub fn last_path(app_db: &Connection) -> AppResult<Option<PathBuf>> {
+    Ok(app_settings::get(app_db, LAST_PATH_KEY)?.map(PathBuf::from))
+}
+
+pub fn remember(app_db: &Connection, ws: &Workspace) -> AppResult<()> {
+    app_settings::set(app_db, LAST_PATH_KEY, &ws.root.to_string_lossy())
+}
+
+/// Status for the screen. With no workspace open, retries the remembered path so a
+/// reconnected drive is picked up without restarting.
+pub fn status(app_db: &Connection, slot: &Slot) -> AppResult<WorkspaceStatus> {
+    if let Some(ws) = slot.read().unwrap().as_ref() {
+        return Ok(open_status(ws));
+    }
+    let Some(path) = last_path(app_db)? else {
+        return Ok(WorkspaceStatus::None);
+    };
+    match open_existing(&path) {
+        Ok(ws) => {
+            let status = open_status(&ws);
+            *slot.write().unwrap() = Some(ws);
+            Ok(status)
+        }
+        Err(e) => Ok(WorkspaceStatus::Unavailable {
+            path: path.to_string_lossy().into_owned(),
+            code: e.code().into(),
+        }),
+    }
+}
+
+/// Makes `ws` the open workspace and remembers it for the next launch.
+pub fn activate(app_db: &Connection, slot: &Slot, ws: Workspace) -> AppResult<WorkspaceStatus> {
+    remember(app_db, &ws)?;
+    let status = open_status(&ws);
+    *slot.write().unwrap() = Some(ws);
+    Ok(status)
+}
+
+fn open_status(ws: &Workspace) -> WorkspaceStatus {
+    WorkspaceStatus::Open {
+        path: ws.root.to_string_lossy().into_owned(),
+    }
+}
+
+/// Runs `f` with the open workspace and its DB connection.
+pub fn with_conn<T>(
+    slot: &Slot,
+    f: impl FnOnce(&Workspace, &Connection) -> AppResult<T>,
+) -> AppResult<T> {
+    let guard = slot.read().unwrap();
+    let ws = guard.as_ref().ok_or(AppError::NoWorkspace)?;
+    let conn = ws.conn.lock().unwrap();
+    f(ws, &conn)
+}
+
+/// Resolves a workspace-relative path (as stored in the DB) to a real file inside `root`.
+/// Never trust stored paths: the DB file lives in a user folder and can be edited.
+pub fn resolve_inside(root: &Path, rel: &str) -> AppResult<PathBuf> {
+    let rel_path = Path::new(rel);
+    let bad = || AppError::InvalidInput(format!("path escapes workspace: {rel}"));
+    if rel.is_empty()
+        || !rel_path
+            .components()
+            .all(|c| matches!(c, Component::Normal(_)))
+    {
+        return Err(bad());
+    }
+    let mut cur = root.to_path_buf();
+    for c in rel_path.components() {
+        cur.push(c);
+        if std::fs::symlink_metadata(&cur)?.file_type().is_symlink() {
+            return Err(bad());
+        }
+    }
+    // Belt and braces against anything the component check missed (e.g. odd mounts).
+    if !cur.canonicalize()?.starts_with(root) {
+        return Err(bad());
+    }
+    Ok(cur)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn app_db() -> Connection {
+        db::open_in_memory().unwrap()
+    }
+
+    #[test]
+    fn creates_layout_in_new_or_empty_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("ws");
+        let ws = open_or_create(&root).unwrap();
+        assert!(root.join(DB_FILE).is_file());
+        assert!(root.join(MEDIA_DIR).is_dir());
+        assert!(root.join(THUMBS_DIR).is_dir());
+        assert_eq!(ws.root, root.canonicalize().unwrap());
+
+        let empty = dir.path().join("empty");
+        std::fs::create_dir(&empty).unwrap();
+        std::fs::write(empty.join(".DS_Store"), b"").unwrap();
+        open_or_create(&empty).unwrap();
+    }
+
+    #[test]
+    fn refuses_non_empty_folder_and_relative_path() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("photo.jpg"), b"x").unwrap();
+        assert!(matches!(
+            open_or_create(dir.path()),
+            Err(AppError::NotAWorkspace)
+        ));
+        assert!(matches!(
+            open_or_create(Path::new("rel/ws")),
+            Err(AppError::InvalidInput(_))
+        ));
+    }
+
+    #[test]
+    fn reopen_gets_new_session() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = open_or_create(dir.path()).unwrap().session_id;
+        let b = open_or_create(dir.path()).unwrap().session_id;
+        assert_ne!(a, b);
+    }
+
+    #[test]
+    fn refuses_workspace_from_newer_app() {
+        let dir = tempfile::tempdir().unwrap();
+        let ws = open_or_create(dir.path()).unwrap();
+        ws.conn
+            .lock()
+            .unwrap()
+            .pragma_update(None, "user_version", 99)
+            .unwrap();
+        drop(ws);
+        assert_eq!(
+            open_existing(dir.path()).err().unwrap().code(),
+            "SCHEMA_TOO_NEW"
+        );
+    }
+
+    #[test]
+    fn status_reports_moved_folder_and_reconnects() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("ws");
+        let app = app_db();
+        let slot: Slot = RwLock::new(None);
+        assert_eq!(status(&app, &slot).unwrap(), WorkspaceStatus::None);
+
+        activate(&app, &slot, open_or_create(&root).unwrap()).unwrap();
+        *slot.write().unwrap() = None;
+        let moved = dir.path().join("moved");
+        std::fs::rename(&root, &moved).unwrap();
+        assert!(matches!(
+            status(&app, &slot).unwrap(),
+            WorkspaceStatus::Unavailable { code, .. } if code == "WORKSPACE_NOT_FOUND"
+        ));
+
+        activate(&app, &slot, open_or_create(&moved).unwrap()).unwrap();
+        *slot.write().unwrap() = None;
+        assert!(matches!(
+            status(&app, &slot).unwrap(),
+            WorkspaceStatus::Open { .. }
+        ));
+        assert!(slot.read().unwrap().is_some());
+    }
+
+    #[test]
+    fn with_conn_needs_open_workspace() {
+        let slot: Slot = RwLock::new(None);
+        assert!(matches!(
+            with_conn(&slot, |_, _| Ok(())),
+            Err(AppError::NoWorkspace)
+        ));
+    }
+
+    #[test]
+    fn resolve_inside_rejects_escapes_and_symlinks() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::create_dir_all(root.join("media/d")).unwrap();
+        std::fs::write(root.join("media/d/a.jpg"), b"x").unwrap();
+        assert_eq!(
+            resolve_inside(&root, "media/d/a.jpg").unwrap(),
+            root.join("media/d/a.jpg")
+        );
+        for bad in ["", "../x", "media/../../x", "/etc/passwd", "media/x.jpg"] {
+            assert!(resolve_inside(&root, bad).is_err(), "{bad}");
+        }
+        #[cfg(unix)]
+        {
+            let outside = tempfile::tempdir().unwrap();
+            std::fs::write(outside.path().join("s.jpg"), b"x").unwrap();
+            std::os::unix::fs::symlink(outside.path().join("s.jpg"), root.join("media/d/l.jpg"))
+                .unwrap();
+            std::os::unix::fs::symlink(outside.path(), root.join("media/dl")).unwrap();
+            assert!(resolve_inside(&root, "media/d/l.jpg").is_err());
+            assert!(resolve_inside(&root, "media/dl/s.jpg").is_err());
+        }
+    }
+}

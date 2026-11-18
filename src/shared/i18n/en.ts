@@ -29,6 +29,10 @@ export const en = {
     IO: "Couldn't read or write a file.",
     SCHEMA_TOO_NEW:
       "This data was created by a newer version of the app. Please update the app.",
+    NO_WORKSPACE: "Open a workspace folder first.",
+    WORKSPACE_NOT_FOUND: "The workspace folder can't be found.",
+    NOT_A_WORKSPACE:
+      "Choose an empty folder or an existing VisionCraft workspace.",
     UNKNOWN: "Something went wrong.",
     dismiss: "Dismiss",
   },

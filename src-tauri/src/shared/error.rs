@@ -13,6 +13,13 @@ pub enum AppError {
     /// The DB was written by a newer app version (e.g. an older build reinstalled over it).
     #[error("database schema v{found} is newer than this app supports (v{supported})")]
     SchemaTooNew { found: i64, supported: i64 },
+    #[error("no workspace is open")]
+    NoWorkspace,
+    #[error("workspace folder not found")]
+    WorkspaceNotFound,
+    /// Not empty and has no workspace DB: refuse rather than mix with the user's files.
+    #[error("folder is neither empty nor a VisionCraft workspace")]
+    NotAWorkspace,
 }
 
 impl AppError {
@@ -22,6 +29,9 @@ impl AppError {
             AppError::Db(_) => "DB",
             AppError::Io(_) => "IO",
             AppError::SchemaTooNew { .. } => "SCHEMA_TOO_NEW",
+            AppError::NoWorkspace => "NO_WORKSPACE",
+            AppError::WorkspaceNotFound => "WORKSPACE_NOT_FOUND",
+            AppError::NotAWorkspace => "NOT_A_WORKSPACE",
         }
     }
 }

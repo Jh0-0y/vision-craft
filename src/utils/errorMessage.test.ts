@@ -8,6 +8,9 @@ const errors = {
   DB: "db",
   IO: "io",
   SCHEMA_TOO_NEW: "too new",
+  NO_WORKSPACE: "no workspace",
+  WORKSPACE_NOT_FOUND: "not found",
+  NOT_A_WORKSPACE: "not a workspace",
   UNKNOWN: "unknown",
   dismiss: "dismiss",
 };

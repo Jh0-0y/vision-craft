@@ -29,6 +29,9 @@ export const ko: Dict = {
     IO: "파일을 읽거나 쓰지 못했어요.",
     SCHEMA_TOO_NEW:
       "더 새로운 버전의 앱이 만든 데이터예요. 앱을 업데이트해 주세요.",
+    NO_WORKSPACE: "먼저 작업 폴더를 열어 주세요.",
+    WORKSPACE_NOT_FOUND: "작업 폴더를 찾을 수 없어요.",
+    NOT_A_WORKSPACE: "빈 폴더나 VisionCraft 작업 폴더를 골라 주세요.",
     UNKNOWN: "문제가 발생했어요.",
     dismiss: "닫기",
   },
