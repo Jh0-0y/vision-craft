@@ -23,9 +23,11 @@ pub fn rename_dataset(conn: &Connection, id: &str, name: &str) -> AppResult<usiz
 
 pub fn list_datasets(conn: &Connection) -> AppResult<Vec<Dataset>> {
     let mut st = conn.prepare(
-        "SELECT d.id, d.name, d.created_at,
-                (SELECT COUNT(*) FROM images i WHERE i.dataset_id = d.id AND i.hidden_at IS NULL)
-         FROM datasets d ORDER BY d.created_at, d.rowid",
+        "SELECT d.id, d.name, d.created_at, COUNT(i.id),
+                COUNT(i.id) FILTER (WHERE i.label_state = 'labeled'),
+                COUNT(i.id) FILTER (WHERE i.label_state = 'negative')
+         FROM datasets d LEFT JOIN images i ON i.dataset_id = d.id AND i.hidden_at IS NULL
+         GROUP BY d.id ORDER BY d.created_at, d.rowid",
     )?;
     let rows = st.query_map([], |r| {
         Ok(Dataset {
@@ -33,6 +35,8 @@ pub fn list_datasets(conn: &Connection) -> AppResult<Vec<Dataset>> {
             name: r.get(1)?,
             created_at: r.get(2)?,
             image_count: r.get(3)?,
+            labeled_count: r.get(4)?,
+            negative_count: r.get(5)?,
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
@@ -106,7 +110,9 @@ pub fn list_images(
     search: Option<&str>,
 ) -> AppResult<Vec<ImageItem>> {
     let mut st = conn.prepare_cached(
-        "SELECT id, original_name, width, height, imported_at, label_state FROM images
+        "SELECT id, original_name, width, height, imported_at, label_state,
+                (SELECT group_concat(class_id) FROM image_classes WHERE image_id = images.id)
+         FROM images
          WHERE dataset_id = ?1 AND hidden_at IS NULL
            AND (?2 IS NULL OR instr(lower(original_name), lower(?2)) > 0)
          ORDER BY imported_at, rowid",
@@ -119,6 +125,11 @@ pub fn list_images(
             height: r.get(3)?,
             imported_at: r.get(4)?,
             label_state: r.get(5)?,
+            // IDs are hex, so a comma never appears inside one.
+            class_ids: r
+                .get::<_, Option<String>>(6)?
+                .map(|s| s.split(',').map(str::to_owned).collect())
+                .unwrap_or_default(),
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)

@@ -647,6 +647,39 @@ mod tests {
     }
 
     #[test]
+    fn lists_show_label_state_and_classes() {
+        let mut e = env();
+        let person = create_class(&e.conn, &e.ds, "person").unwrap().id;
+        save(
+            &mut e.conn,
+            "a",
+            None,
+            &[
+                bx(&e.cls, 0.0, 0.0, 5.0, 5.0),
+                bx(&person, 0.0, 0.0, 5.0, 5.0),
+            ],
+            false,
+        )
+        .unwrap();
+        set_negative(&mut e.conn, &e.ds, &["b".into()], true).unwrap();
+        dataset::create(&e.conn, "empty").unwrap();
+        let ds = &dataset::list(&e.conn).unwrap();
+        assert_eq!(
+            [ds[0].image_count, ds[0].labeled_count, ds[0].negative_count],
+            [3, 1, 1]
+        );
+        assert_eq!([ds[1].image_count, ds[1].labeled_count], [0, 0]);
+        let imgs = dataset::images(&e.conn, &e.ds, "").unwrap();
+        let mut a = imgs[0].class_ids.clone();
+        a.sort();
+        let mut want = vec![e.cls.clone(), person];
+        want.sort();
+        assert_eq!(a, want);
+        assert_eq!(imgs[1].label_state, "negative");
+        assert!(imgs[1].class_ids.is_empty());
+    }
+
+    #[test]
     fn shape_wire_shape() {
         let s: Shape = serde_json::from_value(serde_json::json!(
             {"classId": "c", "kind": "box", "x": 1, "y": 2, "w": 3, "h": 4}

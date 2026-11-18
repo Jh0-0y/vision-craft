@@ -1,0 +1,55 @@
+import type {
+  LabelClass,
+  Labels,
+  NegativeResult,
+  Shape,
+} from "@/domain/labeling/apis/labeling.dto";
+import call from "@/shared/api";
+
+export async function getLabels(imageId: string) {
+  return call<Labels>("get_labels", { imageId });
+}
+
+/** Resolves to the new revision. Fails with `STALE_LABELS` when `baseRev` is no longer current. */
+export async function saveLabels(args: {
+  imageId: string;
+  baseRev: number | null;
+  shapes: Shape[];
+  negative: boolean;
+}) {
+  return call<number>("save_labels", args);
+}
+
+export async function setNegative(args: {
+  datasetId: string;
+  imageIds: string[];
+  negative: boolean;
+}) {
+  return call<NegativeResult>("set_negative", args);
+}
+
+export async function listClasses(datasetId: string) {
+  return call<LabelClass[]>("list_classes", { datasetId });
+}
+
+export async function createClass(args: { datasetId: string; name: string }) {
+  return call<LabelClass>("create_class", args);
+}
+
+export async function renameClass(args: { classId: string; name: string }) {
+  return call<null>("rename_class", args);
+}
+
+export async function setClassColor(args: { classId: string; color: number }) {
+  return call<null>("set_class_color", args);
+}
+
+/** Resolves to how many images changed. */
+export async function deleteClass(classId: string) {
+  return call<number>("delete_class", { classId });
+}
+
+/** Resolves to how many images changed. */
+export async function mergeClass(args: { from: string; into: string }) {
+  return call<number>("merge_class", args);
+}

@@ -92,3 +92,17 @@
   width: 100%;
   margin: 0;
 }
+
+.classMenu {
+  position: relative;
+}
+
+.classMenu ul {
+  position: absolute;
+  z-index: 1;
+  margin: 0;
+  padding: 8px;
+  list-style: none;
+  background: Canvas;
+  border: 1px solid currentColor;
+}

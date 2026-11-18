@@ -7,6 +7,9 @@ pub struct Dataset {
     pub name: String,
     /// Visible (not hidden) images.
     pub image_count: i64,
+    /// Visible images by label state; the rest are not labeled yet.
+    pub labeled_count: i64,
+    pub negative_count: i64,
     pub created_at: i64,
 }
 
@@ -22,4 +25,6 @@ pub struct ImageItem {
     pub imported_at: i64,
     /// `none`, `labeled` or `negative`.
     pub label_state: String,
+    /// Classes in the current labels.
+    pub class_ids: Vec<String>,
 }

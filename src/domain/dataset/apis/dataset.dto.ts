@@ -2,7 +2,10 @@
 export interface Dataset {
   id: string;
   name: string;
+  /** Visible images; the next two split them by label state (the rest are not labeled). */
   imageCount: number;
+  labeledCount: number;
+  negativeCount: number;
   createdAt: number;
 }
 
@@ -14,6 +17,8 @@ export interface ImageItem {
   height: number;
   importedAt: number;
   labelState: LabelState;
+  /** Classes in the current labels. */
+  classIds: string[];
 }
 
 /** Mirrors `labeling::LabelState`. */

@@ -1,3 +1,5 @@
+import type { LabelEditorState } from "@/domain/labeling/store/editor.state";
+import createLabelEditorSlice from "@/domain/labeling/store/slice";
 import type { ErrorState } from "@/shared/store/error/error.state";
 import createErrorSlice from "@/shared/store/error/slice";
 
@@ -10,9 +12,10 @@ export const useStore = create<BoundState>()(
   devtools(
     immer((...a) => ({
       ...createErrorSlice(...a),
+      ...createLabelEditorSlice(...a),
     })),
     { name: "app", enabled: import.meta.env.DEV },
   ),
 );
 
-export type BoundState = ErrorState;
+export type BoundState = ErrorState & LabelEditorState;

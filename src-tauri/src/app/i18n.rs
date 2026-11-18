@@ -11,6 +11,8 @@ pub struct Labels {
     pub check_update: &'static str,
     pub restart_update: &'static str,
     pub quit: &'static str,
+    pub label_menu: &'static str,
+    pub mark_negative: &'static str,
 }
 
 /// Same rule as the frontend `resolveLocale`: "system" follows the OS language.
@@ -36,6 +38,8 @@ pub fn labels(locale: &str) -> Labels {
             check_update: "업데이트 확인",
             restart_update: "업데이트 후 재시작",
             quit: "종료",
+            label_menu: "라벨",
+            mark_negative: "네거티브로 표시 / 표시 풀기 (⇧N)",
         }
     } else {
         Labels {
@@ -45,6 +49,8 @@ pub fn labels(locale: &str) -> Labels {
             check_update: "Check for Updates",
             restart_update: "Restart to Update",
             quit: "Quit",
+            label_menu: "Label",
+            mark_negative: "Mark as Negative / Unmark (⇧N)",
         }
     }
 }

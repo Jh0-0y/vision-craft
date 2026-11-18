@@ -42,6 +42,8 @@ pub fn create(conn: &Connection, name: &str) -> AppResult<Dataset> {
         id,
         name,
         image_count: 0,
+        labeled_count: 0,
+        negative_count: 0,
         created_at: now,
     })
 }

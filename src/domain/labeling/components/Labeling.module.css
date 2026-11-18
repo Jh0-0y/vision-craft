@@ -1,0 +1,125 @@
+/* Layout only: colors and sizes come with the designer's tokens later. */
+.screen {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.body {
+  display: grid;
+  min-height: 0;
+  flex: 1;
+  grid-template-columns: 1fr 288px;
+  gap: 12px;
+}
+
+.canvasWrap {
+  position: relative;
+  display: flex;
+  min-height: 0;
+}
+
+.stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+/* Image and SVG both letterbox the same W:H box, so they line up exactly. */
+.stage img,
+.stage svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  user-select: none;
+}
+
+.stage img {
+  object-fit: contain;
+}
+
+.stage svg {
+  touch-action: none;
+}
+
+.drawing {
+  cursor: crosshair;
+}
+
+.drawing .box {
+  pointer-events: none;
+}
+
+.box {
+  fill: transparent;
+  stroke: currentColor;
+  stroke-width: 2px;
+  vector-effect: non-scaling-stroke;
+  cursor: move;
+}
+
+.selectedBox .box {
+  stroke-width: 3px;
+  stroke-dasharray: 6 3;
+}
+
+.handle {
+  fill: Canvas;
+  stroke: currentColor;
+  vector-effect: non-scaling-stroke;
+  cursor: nwse-resize;
+}
+
+.stage text {
+  fill: currentColor;
+  pointer-events: none;
+}
+
+.badge {
+  position: absolute;
+  z-index: 1;
+  top: 8px;
+  right: 8px;
+  padding: 2px 6px;
+  border: 1px solid currentColor;
+  background: Canvas;
+}
+
+.panel {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  gap: 16px;
+  overflow-y: auto;
+}
+
+.panelSection h2 {
+  margin: 0 0 8px;
+  font-size: inherit;
+}
+
+.boxList,
+.classList {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.classActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
