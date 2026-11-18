@@ -720,6 +720,7 @@ mod tests {
         assert_eq!(a, want);
         assert_eq!(imgs[1].label_state, "negative");
         assert!(imgs[1].class_ids.is_empty());
+        assert_eq!([imgs[0].shape_count, imgs[1].shape_count], [2, 0]);
     }
 
     #[test]

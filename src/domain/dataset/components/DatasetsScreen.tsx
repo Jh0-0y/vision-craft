@@ -9,49 +9,122 @@ import {
   useDatasets,
   useImportDropped,
 } from "@/domain/dataset/queries/dataset";
+import { usePickWorkspace } from "@/domain/workspace/queries/workspace";
 import ErrorAlert from "@/shared/components/error/ErrorAlert";
+import { IconButton } from "@/shared/components/ui/Button";
+import { EmptyState } from "@/shared/components/ui/Feedback";
+import Icon from "@/shared/components/ui/Icon";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 
+import { Menu } from "@tauri-apps/api/menu";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 
-/** Main window: dataset list on the side, the selected dataset's images in the middle. */
+/** Main window (S03): dataset list on the side, the selected dataset in the middle. */
 export default function DatasetsScreen({
   session,
 }: Readonly<{ session: string }>) {
   // hooks
   const { t } = useI18n();
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [sidebar, setSidebar] = useState(true);
 
   // queries
   const { datasets } = useDatasets(session);
+  const { pick } = usePickWorkspace();
   const selected = datasets.find((d) => d.id === selectedId) ?? datasets[0];
   const dropping = useDropImport(selected?.id);
 
+  // ⌃⌘S shows or hides the sidebar (Finder, Mail).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey && e.ctrlKey && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        setSidebar((v) => !v);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const workspaceMenu = async () => {
+    const menu = await Menu.new({
+      items: [
+        {
+          id: "change",
+          text: t.datasets.changeWorkspace,
+          action: () => pick(),
+        },
+      ],
+    });
+    await menu.popup();
+  };
+
   return (
-    <div className={styles.screen}>
-      <aside className={styles.sidebar}>
-        <DatasetList
-          session={session}
-          datasets={datasets}
-          selectedId={selected?.id}
-          onSelect={setSelectedId}
-        />
-      </aside>
-      <main className={`${styles.main} ${dropping ? styles.dropping : ""}`}>
+    <div className={styles.window}>
+      {sidebar && (
+        <aside className={styles.side} aria-label={t.datasets.title}>
+          <div className={styles.sideTop} data-tauri-drag-region />
+          <button
+            type="button"
+            className={styles.ws}
+            aria-haspopup="menu"
+            aria-label={t.datasets.workspaceMenu}
+            onClick={() => void workspaceMenu()}
+          >
+            <Icon name="folder" />
+            <span>VisionCraft</span>
+            <Icon name="chevron-down" size="sm" />
+          </button>
+          <DatasetList
+            session={session}
+            datasets={datasets}
+            selectedId={selected?.id}
+            onSelect={setSelectedId}
+          />
+        </aside>
+      )}
+      <main className={styles.main}>
+        <header className={styles.toolbar} data-tauri-drag-region>
+          <IconButton
+            icon="sidebar"
+            label={`${sidebar ? t.datasets.hideSidebar : t.datasets.showSidebar} (⌃⌘S)`}
+            onClick={() => setSidebar(!sidebar)}
+          />
+          <div className={styles.title} data-tauri-drag-region>
+            <b>{selected?.name ?? "VisionCraft"}</b>
+            <span>
+              {selected
+                ? t.datasets.imageCount(selected.imageCount)
+                : t.datasets.datasetCount(datasets.length)}
+            </span>
+          </div>
+        </header>
         <ErrorAlert />
-        {dropping && (
-          <p role="status">
-            {selected ? t.datasets.dropHere : t.datasets.dropNeedsDataset}
-          </p>
-        )}
         {selected ? (
           <ImageGrid key={selected.id} session={session} dataset={selected} />
         ) : (
-          <p>{t.datasets.empty}</p>
+          <div className={styles.fill}>
+            <EmptyState
+              icon="database-plus"
+              title={t.datasets.noDatasetsTitle}
+              text={t.datasets.empty}
+            />
+          </div>
         )}
+        {dropping && (
+          <div className={styles.drop} role="status">
+            <Icon name="upload" size="xl" />
+            <h3>
+              {selected
+                ? t.datasets.dropInto(selected.name)
+                : t.datasets.dropNeedsDataset}
+            </h3>
+            {selected && <p>{t.datasets.dropNote}</p>}
+          </div>
+        )}
+        <ImportBar session={session} datasets={datasets} />
       </main>
-      <ImportBar session={session} />
     </div>
   );
 }

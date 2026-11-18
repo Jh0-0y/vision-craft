@@ -1,18 +1,27 @@
-import { useDeferredValue, useEffect, useState } from "react";
+import { useDeferredValue, useEffect, useRef, useState } from "react";
 
-import type { Dataset, ImageItem } from "@/domain/dataset/apis/dataset.dto";
+import type {
+  Dataset,
+  ImageItem,
+  YoloPreview,
+} from "@/domain/dataset/apis/dataset.dto";
 import styles from "@/domain/dataset/components/Datasets.module.css";
 import YoloImport from "@/domain/dataset/components/YoloImport";
 import {
   useHideImages,
   useImages,
   usePickAndImport,
+  usePickYoloFolder,
 } from "@/domain/dataset/queries/dataset";
 import LabelingScreen, {
   MARK_NEGATIVE_EVENT,
   typingIn,
 } from "@/domain/labeling/components/LabelingScreen";
 import { useClasses, useSetNegative } from "@/domain/labeling/queries/labeling";
+import Button, { IconButton } from "@/shared/components/ui/Button";
+import { EmptyState, Note } from "@/shared/components/ui/Feedback";
+import Icon from "@/shared/components/ui/Icon";
+import Segmented from "@/shared/components/ui/Segmented";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 import {
   type ImageFilter,
@@ -42,6 +51,11 @@ export default function ImageGrid({
   const [filter, setFilter] = useState<ImageFilter>(NO_FILTER);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [refused, setRefused] = useState(0);
+  // `n` remounts the sheet when another folder is picked.
+  const [yolo, setYolo] = useState<{ n: number; preview: YoloPreview } | null>(
+    null,
+  );
+  const searchRef = useRef<HTMLInputElement>(null);
   /** Open image, and the list it was opened from (kept while labels change the filter result). */
   const [opened, setOpened] = useState<{ id: string; ids: string[] } | null>(
     null,
@@ -57,6 +71,13 @@ export default function ImageGrid({
   const { pickAndImport, isLoading: isPicking } = usePickAndImport();
   const { hide, isLoading: isHiding } = useHideImages(session);
   const { setNegative } = useSetNegative(session);
+  const { pickYoloFolder, isReading } = usePickYoloFolder();
+
+  const pickYolo = () =>
+    pickYoloFolder(undefined, {
+      onSuccess: (p) =>
+        p && setYolo((y) => ({ n: (y?.n ?? 0) + 1, preview: p })),
+    });
 
   const shown = applyFilter(images, filter);
   const visibleSelected = shown.filter((i) => selected.has(i.id));
@@ -97,6 +118,7 @@ export default function ImageGrid({
     const allNegative = targets.every((i) => i.labelState === "negative");
     const menu = await Menu.new({
       items: [
+        { id: "open", text: t.datasets.openImage, action: () => open(img.id) },
         {
           id: "negative",
           text: allNegative
@@ -125,6 +147,11 @@ export default function ImageGrid({
       return;
     }
     const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        searchRef.current?.focus();
+        return;
+      }
       if (typingIn(e.target) || e.metaKey || e.ctrlKey || e.altKey) {
         return;
       }
@@ -162,146 +189,236 @@ export default function ImageGrid({
 
   const filtering = filter !== NO_FILTER;
 
+  const classMenu = async () => {
+    const menu = await Menu.new({
+      items:
+        classes.length === 0
+          ? [{ id: "none", text: t.datasets.filter.allClasses, enabled: false }]
+          : classes.map((c) => ({
+              id: c.id,
+              text: `${c.name}  ${c.imageCount}`,
+              checked: filter.classIds.includes(c.id),
+              action: () => setFilter((f) => toggleClass(f, c.id)),
+            })),
+    });
+    await menu.popup();
+  };
+
+  const importMenu = async () => {
+    const menu = await Menu.new({
+      items: [
+        {
+          id: "images",
+          text: t.datasets.importImages,
+          enabled: !isPicking,
+          action: () => pickAndImport(dataset.id),
+        },
+        {
+          id: "yolo",
+          text: t.datasets.yolo.open,
+          enabled: !isReading,
+          action: pickYolo,
+        },
+      ],
+    });
+    await menu.popup();
+  };
+
+  const emptyDataset = !isLoading && images.length === 0 && !search;
+
   return (
     <>
-      <div className={styles.toolbar}>
-        <h1>{dataset.name}</h1>
-        <button
-          type="button"
-          disabled={isPicking}
-          onClick={() => pickAndImport(dataset.id)}
+      {!emptyDataset && (
+        <div
+          className={styles.listHead}
+          role="toolbar"
+          aria-label={t.datasets.listTools}
         >
-          {t.datasets.importImages}
-        </button>
-        <YoloImport datasetId={dataset.id} classes={classes} />
-        <input
-          type="search"
-          aria-label={t.datasets.search}
-          placeholder={t.datasets.search}
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-        />
-        {visibleSelected.length > 0 && (
-          <button
-            type="button"
-            disabled={isHiding}
-            onClick={() =>
-              hide(
-                {
-                  datasetId: dataset.id,
-                  imageIds: visibleSelected.map((i) => i.id),
-                },
-                { onSuccess: () => setSelected(new Set()) },
-              )
-            }
-          >
-            {t.datasets.hideSelected(visibleSelected.length)}
-          </button>
-        )}
-      </div>
-      <div className={styles.toolbar}>
-        <span role="radiogroup">
-          {STATES.map((s) => (
-            <button
-              key={s}
-              type="button"
-              role="radio"
-              aria-checked={filter.state === s}
-              disabled={stateDisabled(filter, s)}
-              title={
+          <Segmented
+            label={t.datasets.stateFilter}
+            value={filter.state}
+            onChange={(s) => setFilter(pickState(filter, s))}
+            options={STATES.map((s) => ({
+              value: s,
+              label: `${t.datasets.filter[s]} ${counts[s].toLocaleString()}`,
+              disabled: stateDisabled(filter, s),
+              title:
                 s === "labeled"
                   ? t.datasets.filter.labeledHint
                   : s === "negative"
                     ? t.datasets.filter.negativeHint
-                    : undefined
-              }
-              onClick={() => setFilter(pickState(filter, s))}
-            >
-              {t.datasets.filter[s]} {counts[s]}
-            </button>
-          ))}
-        </span>
-        <details className={styles.classMenu}>
-          <summary>
+                    : undefined,
+            }))}
+          />
+          <Button
+            icon="tag"
+            aria-haspopup="menu"
+            className={filter.classIds.length > 0 ? styles.on : undefined}
+            onClick={() => void classMenu()}
+          >
             {filter.classIds.length === 0
               ? t.datasets.filter.allClasses
               : t.datasets.filter.classes(filter.classIds.length)}
-          </summary>
-          <ul>
-            {classes.map((c) => (
-              <li key={c.id}>
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={filter.classIds.includes(c.id)}
-                    onChange={() => setFilter(toggleClass(filter, c.id))}
-                  />
-                  {c.name} {c.imageCount}
-                </label>
-              </li>
-            ))}
-          </ul>
-        </details>
-        {filtering && (
-          <button type="button" onClick={() => setFilter(NO_FILTER)}>
-            {t.datasets.filter.clear}
-          </button>
-        )}
-      </div>
-      {refused > 0 && (
-        <p role="status">
-          {t.datasets.negativeRefused(refused)}{" "}
-          <button type="button" onClick={() => setRefused(0)}>
-            {t.errors.dismiss}
-          </button>
-        </p>
+            <Icon name="chevron-down" size="sm" />
+          </Button>
+          {filtering && (
+            <IconButton
+              icon="close"
+              label={t.datasets.filter.clear}
+              onClick={() => setFilter(NO_FILTER)}
+            />
+          )}
+          <div className={styles.spacer} />
+          {visibleSelected.length > 0 && (
+            <Button
+              variant="plain"
+              disabled={isHiding}
+              onClick={() =>
+                hide(
+                  {
+                    datasetId: dataset.id,
+                    imageIds: visibleSelected.map((i) => i.id),
+                  },
+                  { onSuccess: () => setSelected(new Set()) },
+                )
+              }
+            >
+              {t.datasets.hideSelected(visibleSelected.length)}
+            </Button>
+          )}
+          <label className={styles.search}>
+            <Icon name="search" size="sm" />
+            <input
+              ref={searchRef}
+              type="search"
+              aria-label={t.datasets.search}
+              placeholder={t.datasets.search}
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+            {!search && <kbd>⌘F</kbd>}
+          </label>
+          <Button
+            variant="primary"
+            icon="plus"
+            aria-haspopup="menu"
+            onClick={() => void importMenu()}
+          >
+            {t.datasets.importMenu}
+            <Icon name="chevron-down" size="sm" />
+          </Button>
+        </div>
       )}
-      {!isLoading && shown.length === 0 ? (
-        filtering && images.length > 0 ? (
-          <p>
-            {t.datasets.filter.noResults}{" "}
-            <button type="button" onClick={() => setFilter(NO_FILTER)}>
-              {t.datasets.filter.clear}
-            </button>
-          </p>
-        ) : (
-          <p>{search ? t.datasets.noMatches : t.datasets.noImages}</p>
-        )
+      {refused > 0 && (
+        <div className={styles.notice}>
+          <Note tone="warning">
+            {t.datasets.negativeRefused(refused)}{" "}
+            <Button variant="plain" onClick={() => setRefused(0)}>
+              {t.errors.dismiss}
+            </Button>
+          </Note>
+        </div>
+      )}
+      {emptyDataset ? (
+        <div className={styles.fill}>
+          <EmptyState
+            icon="images"
+            title={t.datasets.noImagesTitle}
+            text={t.datasets.noImages}
+            actions={
+              <>
+                <Button
+                  variant="primary"
+                  disabled={isPicking}
+                  onClick={() => pickAndImport(dataset.id)}
+                >
+                  {t.datasets.importImages}
+                </Button>
+                <Button disabled={isReading} onClick={pickYolo}>
+                  {t.datasets.yolo.open}
+                </Button>
+              </>
+            }
+          />
+        </div>
+      ) : !isLoading && shown.length === 0 ? (
+        <div className={styles.fill}>
+          <EmptyState
+            icon="search"
+            title={
+              filtering ? t.datasets.filter.noResults : t.datasets.noMatches
+            }
+            actions={
+              filtering && (
+                <Button onClick={() => setFilter(NO_FILTER)}>
+                  {t.datasets.filter.clear}
+                </Button>
+              )
+            }
+          />
+        </div>
       ) : (
-        <div className={styles.grid}>
+        <div
+          className={styles.grid}
+          aria-label={t.datasets.imageCount(shown.length)}
+        >
           {shown.map((img) => (
-            <figure
+            <button
               key={img.id}
-              className={`${styles.cell} ${selected.has(img.id) ? styles.selected : ""}`}
+              type="button"
+              className={styles.thumb}
+              aria-pressed={selected.has(img.id)}
+              aria-label={`${img.originalName}, ${badgeText(img)}`}
+              onClick={() => toggle(img.id)}
+              onDoubleClick={() => open(img.id)}
               onContextMenu={(e) => {
                 e.preventDefault();
                 void showMenu(img);
               }}
             >
-              <button
-                type="button"
-                aria-pressed={selected.has(img.id)}
-                onClick={() => toggle(img.id)}
-                onDoubleClick={() => open(img.id)}
-              >
+              <div className={styles.pic}>
                 <img
                   src={mediaUrl(session, img.id, { thumb: true, windows })}
-                  alt={img.originalName}
+                  alt=""
                   loading="lazy"
                   width={img.width}
                   height={img.height}
                 />
-              </button>
-              <figcaption title={img.originalName}>
-                {img.originalName}
-                <br />
-                {t.datasets.filter[img.labelState]}
-              </figcaption>
-            </figure>
+              </div>
+              <div className={styles.meta}>
+                <span className={styles.name} title={img.originalName}>
+                  {img.originalName}
+                </span>
+                <span className={`${styles.badge} ${styles[img.labelState]}`}>
+                  {img.labelState === "negative" && (
+                    <Icon name="circle" size="sm" />
+                  )}
+                  {badgeText(img)}
+                </span>
+              </div>
+            </button>
           ))}
+          <div className={styles.foot}>
+            {t.datasets.filter.result(shown.length)}
+          </div>
         </div>
       )}
-      <p>{t.datasets.filter.result(shown.length)}</p>
+      {yolo && (
+        <YoloImport
+          key={yolo.n}
+          datasetId={dataset.id}
+          classes={classes}
+          preview={yolo.preview}
+          onPickAnother={pickYolo}
+          onClose={() => setYolo(null)}
+        />
+      )}
     </>
   );
+
+  function badgeText(img: ImageItem) {
+    return img.labelState === "labeled"
+      ? t.datasets.labelCount(img.shapeCount)
+      : t.datasets.filter[img.labelState];
+  }
 }

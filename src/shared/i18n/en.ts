@@ -37,6 +37,22 @@ export const en = {
     changing: "Changing…",
   },
   datasets: {
+    datasetCount: (n: number) => (n === 1 ? "1 dataset" : `${n} datasets`),
+    workspaceMenu: "Workspace menu",
+    changeWorkspace: "Change Workspace Folder…",
+    hideSidebar: "Hide Sidebar",
+    showSidebar: "Show Sidebar",
+    importMenu: "Add",
+    listTools: "Image list tools",
+    stateFilter: "Filter by label state",
+    labelCount: (n: number) => (n === 1 ? "1 label" : `${n} labels`),
+    noDatasetsTitle: "No datasets yet",
+    noImagesTitle: "No images",
+    dropInto: (name: string) => `Drop to add to ${name}`,
+    dropNote:
+      "Drop anywhere in the window to add to this dataset. Folders are searched for images.",
+    importingInto: (name: string) => `Adding to ${name}`,
+    progress: (done: number, total: number) => `${done} / ${total}`,
     title: "Datasets",
     newDataset: "New Dataset",
     name: "Dataset name",
@@ -58,6 +74,7 @@ export const en = {
     stop: "Stop",
     importDone: (n: number) => `Imported ${n}.`,
     importStopped: (n: number) => `Stopped. Imported ${n}.`,
+    skippedCount: (n: number) => `Skipped ${n}`,
     skipped: (n: number) => `Skipped ${n}:`,
     /** Keyed by `Reject` (src-tauri/src/domain/dataset/inspect.rs). */
     yolo: {
@@ -105,6 +122,7 @@ export const en = {
       noResults: "No images match these filters.",
       clear: "Clear Filters",
     },
+    openImage: "Open for Labeling",
     markNegative: "Mark as Negative",
     unmarkNegative: "Unmark Negative",
     hide: "Hide",

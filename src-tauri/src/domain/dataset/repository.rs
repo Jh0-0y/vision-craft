@@ -111,7 +111,8 @@ pub fn list_images(
 ) -> AppResult<Vec<ImageItem>> {
     let mut st = conn.prepare_cached(
         "SELECT id, original_name, width, height, imported_at, label_state,
-                (SELECT group_concat(class_id) FROM image_classes WHERE image_id = images.id)
+                (SELECT group_concat(class_id) FROM image_classes WHERE image_id = images.id),
+                (SELECT COUNT(*) FROM annotations WHERE image_id = images.id AND rev = images.current_rev)
          FROM images
          WHERE dataset_id = ?1 AND hidden_at IS NULL
            AND (?2 IS NULL OR instr(lower(original_name), lower(?2)) > 0)
@@ -130,6 +131,7 @@ pub fn list_images(
                 .get::<_, Option<String>>(6)?
                 .map(|s| s.split(',').map(str::to_owned).collect())
                 .unwrap_or_default(),
+            shape_count: r.get(7)?,
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)

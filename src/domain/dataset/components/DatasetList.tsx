@@ -6,7 +6,10 @@ import {
   useCreateDataset,
   useRenameDataset,
 } from "@/domain/dataset/queries/dataset";
+import Icon from "@/shared/components/ui/Icon";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
+
+import { Menu } from "@tauri-apps/api/menu";
 
 export default function DatasetList({
   session,
@@ -29,78 +32,89 @@ export default function DatasetList({
   const { rename, isLoading: isRenaming } = useRenameDataset(session);
 
   const close = () => setEditing(null);
+  const showMenu = async (id: string) => {
+    const menu = await Menu.new({
+      items: [
+        { id: "rename", text: t.datasets.rename, action: () => setEditing(id) },
+      ],
+    });
+    await menu.popup();
+  };
 
   return (
     <>
-      <h2>{t.datasets.title}</h2>
-      <ul className={styles.list}>
+      <div className={styles.group}>{t.datasets.title}</div>
+      <nav className={styles.nav}>
         {datasets.map((d) =>
           editing === d.id ? (
-            <li key={d.id}>
-              <NameForm
-                initial={d.name}
-                busy={isRenaming}
-                submitLabel={t.datasets.save}
-                onCancel={close}
-                onSubmit={(name) =>
-                  rename({ id: d.id, name }, { onSuccess: close })
-                }
-              />
-            </li>
+            <NameForm
+              key={d.id}
+              initial={d.name}
+              busy={isRenaming}
+              onCancel={close}
+              onSubmit={(name) =>
+                rename({ id: d.id, name }, { onSuccess: close })
+              }
+            />
           ) : (
-            <li key={d.id}>
-              <button
-                type="button"
-                aria-current={d.id === selectedId}
-                className={d.id === selectedId ? styles.selected : undefined}
-                onClick={() => onSelect(d.id)}
-                onDoubleClick={() => setEditing(d.id)}
-              >
-                {d.name} ({t.datasets.imageCount(d.imageCount)})
-              </button>
-            </li>
+            <button
+              key={d.id}
+              type="button"
+              className={styles.item}
+              aria-current={d.id === selectedId ? "page" : undefined}
+              onClick={() => onSelect(d.id)}
+              onDoubleClick={() => setEditing(d.id)}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                void showMenu(d.id);
+              }}
+            >
+              <Icon name="database" />
+              <span className={styles.label}>{d.name}</span>
+              <span className={styles.count}>
+                {d.imageCount.toLocaleString()}
+              </span>
+            </button>
           ),
         )}
-      </ul>
-      {editing === "new" ? (
-        <NameForm
-          initial=""
-          busy={isCreating}
-          submitLabel={t.datasets.create}
-          onCancel={close}
-          onSubmit={(name) =>
-            create(name, {
-              onSuccess: (d) => {
-                close();
-                onSelect(d.id);
-              },
-            })
-          }
-        />
-      ) : (
-        <button type="button" onClick={() => setEditing("new")}>
-          {t.datasets.newDataset}
-        </button>
-      )}
-      {selectedId && editing !== selectedId && (
-        <button type="button" onClick={() => setEditing(selectedId)}>
-          {t.datasets.rename}
-        </button>
-      )}
+        {editing === "new" ? (
+          <NameForm
+            initial=""
+            busy={isCreating}
+            onCancel={close}
+            onSubmit={(name) =>
+              create(name, {
+                onSuccess: (d) => {
+                  close();
+                  onSelect(d.id);
+                },
+              })
+            }
+          />
+        ) : (
+          <button
+            type="button"
+            className={`${styles.item} ${styles.add}`}
+            onClick={() => setEditing("new")}
+          >
+            <Icon name="plus" />
+            <span className={styles.label}>{t.datasets.newDataset}</span>
+          </button>
+        )}
+      </nav>
     </>
   );
 }
 
+/** Inline name field in the sidebar row: ↩ saves, Esc or leaving the field cancels. */
 function NameForm({
   initial,
   busy,
-  submitLabel,
   onSubmit,
   onCancel,
 }: Readonly<{
   initial: string;
   busy: boolean;
-  submitLabel: string;
   onSubmit: (name: string) => void;
   onCancel: () => void;
 }>) {
@@ -109,26 +123,26 @@ function NameForm({
 
   return (
     <form
+      className={styles.item}
       onSubmit={(e) => {
         e.preventDefault();
-        onSubmit(name);
+        if (name.trim() && !busy) {
+          onSubmit(name);
+        }
       }}
     >
+      <Icon name="database" />
       <input
+        className={styles.nameInput}
         aria-label={t.datasets.name}
         placeholder={t.datasets.name}
         value={name}
         maxLength={100}
         autoFocus
         onChange={(e) => setName(e.target.value)}
+        onBlur={onCancel}
         onKeyDown={(e) => e.key === "Escape" && onCancel()}
       />
-      <button type="submit" disabled={busy || !name.trim()}>
-        {submitLabel}
-      </button>
-      <button type="button" onClick={onCancel}>
-        {t.datasets.cancel}
-      </button>
     </form>
   );
 }

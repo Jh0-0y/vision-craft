@@ -27,4 +27,6 @@ pub struct ImageItem {
     pub label_state: String,
     /// Classes in the current labels.
     pub class_ids: Vec<String>,
+    /// Shapes in the current labels.
+    pub shape_count: i64,
 }

@@ -19,6 +19,8 @@ export interface ImageItem {
   labelState: LabelState;
   /** Classes in the current labels. */
   classIds: string[];
+  /** Shapes in the current labels. */
+  shapeCount: number;
 }
 
 /** Mirrors `labeling::LabelState`. */

@@ -23,6 +23,7 @@ const img = (
   importedAt: 0,
   labelState,
   classIds,
+  shapeCount: classIds.length,
 });
 
 const images = [
