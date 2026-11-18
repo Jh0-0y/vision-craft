@@ -7,6 +7,13 @@
   font-display: block;
 }
 
+/* Sizes in component CSS include padding and border, as in the design reference. */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
 html,
 body,
 #root {

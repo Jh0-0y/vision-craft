@@ -20,7 +20,7 @@ export default function Button({
   return (
     <button
       type={type}
-      className={`${styles.btn} ${styles[variant]} ${className ?? ""}`}
+      className={`${styles.btn} ${styles[variant] ?? ""} ${className ?? ""}`}
       {...rest}
     >
       {icon && <Icon name={icon} size="sm" />}
