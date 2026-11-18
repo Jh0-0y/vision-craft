@@ -27,7 +27,8 @@ pub fn run() {
         .setup(|app| {
             // A DB open failure aborts setup; add an error dialog (tauri-plugin-dialog)
             // once real user data is at stake.
-            let conn = shared::db::open(&app.path().app_data_dir()?.join("app.db"))?;
+            let conn =
+                shared::db::open(&app.path().app_data_dir()?.join("app.db"), shared::db::APP)?;
             app.manage(AppState {
                 db: Mutex::new(conn),
             });
