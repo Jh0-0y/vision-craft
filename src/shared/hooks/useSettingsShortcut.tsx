@@ -3,8 +3,8 @@ import { useEffect } from "react";
 import call from "@/shared/api";
 
 /**
- * Ctrl+, (Cmd+,) opens the settings window. On macOS the app menu accelerator handles it
- * before the webview sees the key; this covers Windows, which has no app menu.
+ * Ctrl+, (Cmd+,) opens the settings window. Where the app menu is attached its accelerator
+ * handles the key first; this covers the Windows settings window, which has no menu bar.
  */
 export default function useSettingsShortcut() {
   // useEffect

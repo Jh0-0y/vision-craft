@@ -14,7 +14,6 @@ import {
   usePickYoloFolder,
 } from "@/domain/dataset/queries/dataset";
 import LabelingScreen, {
-  MARK_NEGATIVE_EVENT,
   typingIn,
 } from "@/domain/labeling/components/LabelingScreen";
 import { useClasses, useSetNegative } from "@/domain/labeling/queries/labeling";
@@ -22,6 +21,7 @@ import Button, { IconButton } from "@/shared/components/ui/Button";
 import { EmptyState, Note } from "@/shared/components/ui/Feedback";
 import Icon from "@/shared/components/ui/Icon";
 import Segmented from "@/shared/components/ui/Segmented";
+import useMenuEvent, { MENU } from "@/shared/hooks/useMenuEvent";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 import {
   type ImageFilter,
@@ -35,7 +35,6 @@ import {
 import { mediaUrl } from "@/utils/media";
 
 import { Menu } from "@tauri-apps/api/menu";
-import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 
 // Windows webviews only load custom protocols through the http://<scheme>.localhost form.
 const windows = navigator.userAgent.includes("Windows");
@@ -162,15 +161,16 @@ export default function ImageGrid({
       }
     };
     window.addEventListener("keydown", onKey);
-    const unlisten = getCurrentWebviewWindow().listen(MARK_NEGATIVE_EVENT, () =>
-      markNegative(visibleSelected),
-    );
 
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      void unlisten.then((fn) => fn());
-    };
+    return () => window.removeEventListener("keydown", onKey);
   });
+  // The labeling screen handles the menu's negative item while it is open.
+  useMenuEvent(
+    MENU.markNegative,
+    () => !opened && markNegative(visibleSelected),
+  );
+  useMenuEvent(MENU.importImages, () => pickAndImport(dataset.id));
+  useMenuEvent(MENU.importYolo, () => !opened && pickYolo());
 
   if (opened) {
     const byId = new Map(images.map((i) => [i.id, i]));

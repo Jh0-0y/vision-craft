@@ -18,6 +18,7 @@ import Button, { IconButton } from "@/shared/components/ui/Button";
 import { EmptyState, Note } from "@/shared/components/ui/Feedback";
 import { Select } from "@/shared/components/ui/Field";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
+import useMenuEvent, { MENU } from "@/shared/hooks/useMenuEvent";
 import { useStore } from "@/shared/store/rootStore";
 import {
   type Rect,
@@ -29,15 +30,11 @@ import {
 } from "@/utils/labelEdit";
 import { mediaUrl } from "@/utils/media";
 
-import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
-
 // Windows webviews only load custom protocols through the http://<scheme>.localhost form.
 const windows = navigator.userAgent.includes("Windows");
 /** Edits are saved this long after the last change, and when leaving the image. */
 const SAVE_DELAY_MS = 1_000;
 const NOTICE_MS = 4_000;
-/** `menu::MARK_NEGATIVE` in src-tauri/src/app/menu.rs. */
-export const MARK_NEGATIVE_EVENT = "menu://mark-negative";
 
 /** True when a key press belongs to a text field, not to a shortcut. */
 export function typingIn(target: EventTarget | null) {
@@ -325,14 +322,13 @@ export default function LabelingScreen({
     };
   });
 
-  useEffect(() => {
-    const unlisten = getCurrentWebviewWindow().listen(MARK_NEGATIVE_EVENT, () =>
-      toggleNegative(),
-    );
-
-    return () => {
-      void unlisten.then((fn) => fn());
-    };
+  useMenuEvent(MENU.markNegative, toggleNegative);
+  useMenuEvent(MENU.zoom, (z) => {
+    if (z === "fit") {
+      setView(FIT_VIEW);
+    } else {
+      zoom(z === "in" ? 1 : -1);
+    }
   });
 
   const stale = error?.code === "STALE_LABELS";

@@ -24,6 +24,16 @@ pub fn run() {
         ))
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
+        // Main window size and place survive restarts; settings is fixed-size and centered.
+        .plugin(
+            tauri_plugin_window_state::Builder::new()
+                .with_denylist(&[app::window::SETTINGS])
+                .with_state_flags(
+                    tauri_plugin_window_state::StateFlags::all()
+                        - tauri_plugin_window_state::StateFlags::VISIBLE,
+                )
+                .build(),
+        )
         .register_asynchronous_uri_scheme_protocol(media::SCHEME, media::protocol)
         .manage(app::updater::UpdateState::default())
         .manage(dataset::commands::Imports::default())
@@ -39,11 +49,8 @@ pub fn run() {
                 workspace: RwLock::new(ws),
             });
             // After manage(): menu labels read the stored language.
-            #[cfg(target_os = "macos")]
-            {
-                app.set_menu(app::menu::build(app.handle())?)?;
-                app.on_menu_event(app::menu::on_event);
-            }
+            app.set_menu(app::menu::build(app.handle())?)?;
+            app.on_menu_event(app::menu::on_event);
             app::window::build_all(app)?;
             app::tray::create(app.handle())?;
             app::updater::spawn_periodic(app.handle().clone());

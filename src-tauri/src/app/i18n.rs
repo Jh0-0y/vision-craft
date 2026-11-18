@@ -13,6 +13,17 @@ pub struct Labels {
     pub quit: &'static str,
     pub label_menu: &'static str,
     pub mark_negative: &'static str,
+    // Windows menu bar only; macOS uses the default menu's File and View.
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
+    pub file_menu: &'static str,
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
+    pub view_menu: &'static str,
+    pub import_images: &'static str,
+    pub import_yolo: &'static str,
+    pub toggle_sidebar: &'static str,
+    pub zoom_in: &'static str,
+    pub zoom_out: &'static str,
+    pub zoom_fit: &'static str,
 }
 
 /// Same rule as the frontend `resolveLocale`: "system" follows the OS language.
@@ -40,6 +51,14 @@ pub fn labels(locale: &str) -> Labels {
             quit: "종료",
             label_menu: "라벨",
             mark_negative: "네거티브로 표시 / 표시 풀기 (⇧N)",
+            file_menu: "파일",
+            view_menu: "보기",
+            import_images: "이미지 가져오기…",
+            import_yolo: "YOLO 데이터셋 가져오기…",
+            toggle_sidebar: "사이드바 보기 / 숨기기",
+            zoom_in: "확대",
+            zoom_out: "축소",
+            zoom_fit: "창에 맞추기",
         }
     } else {
         Labels {
@@ -51,6 +70,14 @@ pub fn labels(locale: &str) -> Labels {
             quit: "Quit",
             label_menu: "Label",
             mark_negative: "Mark as Negative / Unmark (⇧N)",
+            file_menu: "File",
+            view_menu: "View",
+            import_images: "Import Images…",
+            import_yolo: "Import YOLO Dataset…",
+            toggle_sidebar: "Show / Hide Sidebar",
+            zoom_in: "Zoom In",
+            zoom_out: "Zoom Out",
+            zoom_fit: "Zoom to Fit",
         }
     }
 }

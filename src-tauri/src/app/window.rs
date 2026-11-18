@@ -16,7 +16,18 @@ pub fn build_all(app: &App) -> tauri::Result<()> {
         tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?.build()?;
     }
     refresh_titles(app.handle());
+    remove_settings_menu(app.handle());
     Ok(())
+}
+
+/// On Windows the app menu shows as a bar in every window; the settings window has no use for it.
+pub fn remove_settings_menu(app: &AppHandle) {
+    #[cfg(not(target_os = "macos"))]
+    if let Some(window) = app.get_webview_window(SETTINGS) {
+        let _ = window.remove_menu();
+    }
+    #[cfg(target_os = "macos")]
+    let _ = app;
 }
 
 /// Native window titles follow the stored language. The main window keeps the product name.

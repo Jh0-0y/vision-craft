@@ -14,6 +14,7 @@ import ErrorAlert from "@/shared/components/error/ErrorAlert";
 import { IconButton } from "@/shared/components/ui/Button";
 import { EmptyState } from "@/shared/components/ui/Feedback";
 import Icon from "@/shared/components/ui/Icon";
+import useMenuEvent, { MENU } from "@/shared/hooks/useMenuEvent";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 
 import { Menu } from "@tauri-apps/api/menu";
@@ -35,6 +36,7 @@ export default function DatasetsScreen({
   const selected = datasets.find((d) => d.id === selectedId) ?? datasets[0];
   const dropping = useDropImport(selected?.id);
 
+  useMenuEvent(MENU.toggleSidebar, () => setSidebar((v) => !v));
   // ⌃⌘S shows or hides the sidebar (Finder, Mail).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

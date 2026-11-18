@@ -15,17 +15,21 @@
         "label": "main",
         "create": false,
         "title": "VisionCraft",
-        "width": 480,
-        "height": 360,
-        "center": true
+        "width": 1280,
+        "height": 800,
+        "center": true,
+        "minWidth": 1024,
+        "minHeight": 640,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true
       },
       {
         "label": "settings",
         "create": false,
         "visible": false,
         "title": "Settings",
-        "width": 520,
-        "height": 480,
+        "width": 760,
+        "height": 540,
         "resizable": false,
         "center": true
       }
