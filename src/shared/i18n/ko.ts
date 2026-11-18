@@ -2,6 +2,8 @@ import type { Dict } from "@/shared/i18n/en";
 
 export const ko: Dict = {
   settings: {
+    languageNote:
+      "바꾸면 메뉴와 화면 글이 모두 바뀝니다. 다시 시작하지 않아도 됩니다.",
     title: "설정",
     tabs: { general: "일반", workspace: "작업 폴더", updates: "업데이트" },
     theme: "테마",
@@ -12,6 +14,8 @@ export const ko: Dict = {
     dark: "다크",
   },
   updates: {
+    currentVersion: "지금 버전",
+    autoNote: "앱을 열 때 새 버전을 확인합니다",
     title: "업데이트",
     version: (v: string) => `버전 ${v}`,
     check: "업데이트 확인",
@@ -24,6 +28,8 @@ export const ko: Dict = {
     failed: "업데이트 확인 실패",
   },
   workspace: {
+    location: "위치",
+    changeNote: "작업 폴더를 바꾸면 그 폴더를 다시 엽니다.",
     firstRunTitle: "작업 폴더를 골라 주세요",
     firstRunBody: "VisionCraft는 데이터셋, 라벨, 모델을 한 폴더에 모아 둡니다.",
     defaultLocation: "문서 › VisionCraft",

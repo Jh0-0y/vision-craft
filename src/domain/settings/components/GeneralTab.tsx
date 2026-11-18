@@ -11,6 +11,8 @@ import {
   useThemePref,
   useThemeUpdate,
 } from "@/domain/settings/queries/settings";
+import { Checkbox, Select } from "@/shared/components/ui/Field";
+import Segmented from "@/shared/components/ui/Segmented";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 
 // Language names are written in their own language (docs/agents/conventions/i18n.md).
@@ -29,39 +31,47 @@ export default function GeneralTab() {
   const { updateAutostart, isLoading: isSavingAutostart } =
     useAutostartUpdate();
 
+  const s = t.settings;
+
   return (
     <>
-      <label className={styles.row}>
-        {t.settings.theme}
-        <select
+      <div className={styles.row}>
+        <span>{s.theme}</span>
+        <Segmented<ThemePref>
+          label={s.theme}
           value={theme}
-          onChange={(e) => updateTheme(e.target.value as ThemePref)}
-        >
-          <option value="system">{t.settings.system}</option>
-          <option value="light">{t.settings.light}</option>
-          <option value="dark">{t.settings.dark}</option>
-        </select>
-      </label>
-      <label className={styles.row}>
-        {t.settings.language}
-        <select
-          value={locale}
-          onChange={(e) => updateLocale(e.target.value as LocalePref)}
-        >
-          <option value="system">{t.settings.system}</option>
-          <option value="ko">{LANGUAGE_NAMES.ko}</option>
-          <option value="en">{LANGUAGE_NAMES.en}</option>
-        </select>
-      </label>
-      <label className={styles.row}>
-        {t.settings.launchAtLogin}
-        <input
-          type="checkbox"
+          onChange={updateTheme}
+          options={[
+            { value: "light", label: s.light },
+            { value: "dark", label: s.dark },
+            { value: "system", label: s.system },
+          ]}
+        />
+      </div>
+      <div className={styles.row}>
+        <label htmlFor="language">{s.language}</label>
+        <div className={styles.value}>
+          <Select
+            id="language"
+            value={locale}
+            onChange={(e) => updateLocale(e.target.value as LocalePref)}
+          >
+            <option value="system">{s.system}</option>
+            <option value="ko">{LANGUAGE_NAMES.ko}</option>
+            <option value="en">{LANGUAGE_NAMES.en}</option>
+          </Select>
+          <span className={styles.note}>{s.languageNote}</span>
+        </div>
+      </div>
+      <div className={styles.row}>
+        <span />
+        <Checkbox
+          label={s.launchAtLogin}
           checked={autostart}
           disabled={isSavingAutostart}
           onChange={(e) => updateAutostart(e.target.checked)}
         />
-      </label>
+      </div>
     </>
   );
 }

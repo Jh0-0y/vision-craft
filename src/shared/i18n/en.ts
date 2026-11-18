@@ -1,6 +1,7 @@
 /** Base dictionary. Every other locale is typed `Dict`, so a missing key fails `yarn typecheck`. */
 export const en = {
   settings: {
+    languageNote: "Menus and screens switch right away. No restart needed.",
     title: "Settings",
     tabs: { general: "General", workspace: "Workspace", updates: "Updates" },
     theme: "Theme",
@@ -11,6 +12,8 @@ export const en = {
     dark: "Dark",
   },
   updates: {
+    currentVersion: "Current version",
+    autoNote: "Checks for a new version when the app opens",
     title: "Updates",
     version: (v: string) => `Version ${v}`,
     check: "Check for Updates",
@@ -23,6 +26,8 @@ export const en = {
     failed: "Update check failed",
   },
   workspace: {
+    location: "Location",
+    changeNote: "Changing the workspace folder reopens the app on that folder.",
     firstRunTitle: "Choose a workspace folder",
     firstRunBody:
       "VisionCraft keeps your datasets, labels and models in one folder.",

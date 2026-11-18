@@ -11,6 +11,8 @@ import {
   useUpdateInstall,
   useUpdateStatus,
 } from "@/domain/updater/queries/updater";
+import Button from "@/shared/components/ui/Button";
+import { Checkbox } from "@/shared/components/ui/Field";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 import { describeUpdateStatus } from "@/utils/updateStatus";
 
@@ -30,33 +32,47 @@ export default function UpdatesTab() {
   const { autoUpdate } = useAutoUpdate();
   const { updateAutoUpdate, isLoading: isSavingAuto } = useAutoUpdateUpdate();
 
+  const u = t.updates;
+
   return (
     <>
-      <p>{version ? t.updates.version(version) : " "}</p>
-      <p role="status">{describeUpdateStatus(status, t.updates)}</p>
       <div className={styles.row}>
-        <button
-          type="button"
-          disabled={status.status === "checking"}
-          onClick={checkUpdate}
-        >
-          {t.updates.check}
-        </button>
-        {status.status === "ready" && (
-          <button type="button" disabled={isInstalling} onClick={installUpdate}>
-            {t.updates.restart}
-          </button>
-        )}
+        <span>{u.auto}</span>
+        <div className={styles.value}>
+          <Checkbox
+            label={u.autoNote}
+            checked={autoUpdate}
+            disabled={isSavingAuto}
+            onChange={(e) => updateAutoUpdate(e.target.checked)}
+          />
+        </div>
       </div>
-      <label className={styles.row}>
-        {t.updates.auto}
-        <input
-          type="checkbox"
-          checked={autoUpdate}
-          disabled={isSavingAuto}
-          onChange={(e) => updateAutoUpdate(e.target.checked)}
-        />
-      </label>
+      <div className={styles.row}>
+        <span>{u.currentVersion}</span>
+        <div className={styles.value}>
+          <span data-selectable>{version ?? " "}</span>
+          <span className={styles.note} role="status">
+            {describeUpdateStatus(status, u)}
+          </span>
+          <div className={styles.buttons}>
+            <Button
+              disabled={status.status === "checking"}
+              onClick={checkUpdate}
+            >
+              {u.check}
+            </Button>
+            {status.status === "ready" && (
+              <Button
+                variant="primary"
+                disabled={isInstalling}
+                onClick={installUpdate}
+              >
+                {u.restart}
+              </Button>
+            )}
+          </div>
+        </div>
+      </div>
     </>
   );
 }

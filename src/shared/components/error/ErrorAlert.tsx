@@ -1,3 +1,5 @@
+import Button from "@/shared/components/ui/Button";
+import { Note } from "@/shared/components/ui/Feedback";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 import { useStore } from "@/shared/store/rootStore";
 import { errorMessage } from "@/utils/errorMessage";
@@ -17,10 +19,12 @@ export default function ErrorAlert() {
 
   return (
     <div role="alert">
-      <span>{errorMessage(error, t.errors)}</span>{" "}
-      <button type="button" onClick={dismissError}>
-        {t.errors.dismiss}
-      </button>
+      <Note tone="danger">
+        {errorMessage(error, t.errors)}{" "}
+        <Button variant="plain" onClick={dismissError}>
+          {t.errors.dismiss}
+        </Button>
+      </Note>
     </div>
   );
 }

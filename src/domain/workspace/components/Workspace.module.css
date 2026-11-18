@@ -1,18 +1,88 @@
 .screen {
   display: flex;
-  height: 100%;
   flex-direction: column;
+  height: 100%;
+  background: var(--surface);
+}
+
+/* Room for the window buttons; drags the window. */
+.titleBar {
+  display: flex;
+  flex: none;
   align-items: center;
   justify-content: center;
-  gap: 12px;
-  padding: 16px;
+  height: var(--toolbar-height);
+  border-bottom: var(--border-width) solid var(--border);
+  background: var(--material);
+}
+
+.center {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-6);
+}
+
+.column {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  max-width: 520px;
+  text-align: center;
+}
+
+.column > svg {
+  color: var(--text-muted);
+}
+
+.column h1 {
+  margin: 0;
+  font-size: var(--type-title-size);
+  line-height: var(--type-title-line-height);
+  font-weight: var(--type-title-weight);
+}
+
+.column p {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-3) var(--space-4);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-lg);
+  text-align: start;
+}
+
+.muted {
+  color: var(--text-muted);
+  font-size: var(--type-caption-size);
+}
+
+.pathBox {
+  display: flex;
+  align-items: center;
+  max-width: 100%;
+  min-height: var(--control-height);
+  padding: 0 var(--space-2);
+  border: var(--border-width) solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+  font-family: inherit;
+  overflow-wrap: anywhere;
+  text-align: start;
 }
 
 .actions {
   display: flex;
-  gap: 8px;
-}
-
-.path {
-  overflow-wrap: anywhere;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
 }
