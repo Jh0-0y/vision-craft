@@ -1,3 +1,12 @@
+@import "@/shared/styles/tokens.css";
+
+@font-face {
+  font-family: "Pretendard Variable";
+  src: url("@/assets/fonts/PretendardVariable.woff2") format("woff2-variations");
+  font-weight: 45 920;
+  font-display: block;
+}
+
 html,
 body,
 #root {
@@ -6,14 +15,41 @@ body,
 
 body {
   margin: 0;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: var(--type-body-size);
+  line-height: var(--type-body-line-height);
+  font-weight: var(--type-body-weight);
+  -webkit-font-smoothing: antialiased;
   user-select: none;
 }
 
-/* ThemeProvider sets data-theme; the webview then uses its own light or dark defaults. */
 :root[data-theme="light"] {
   color-scheme: light;
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
+}
+
+/* Text the user may copy (names, paths, logs) opts back in. */
+input,
+textarea,
+[data-selectable] {
+  user-select: text;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
 }

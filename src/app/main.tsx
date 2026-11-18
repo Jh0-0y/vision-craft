@@ -18,6 +18,11 @@ import { createRoot } from "react-dom/client";
 
 import "./globals.css";
 
+// Windows sizes and radii come from `:root[data-os="win"]` in the design tokens.
+if (navigator.userAgent.includes("Windows")) {
+  document.documentElement.dataset.os = "win";
+}
+
 // Seed theme and language before the first paint so there is no flash of the wrong ones.
 const [theme, locale] = await Promise.all([
   getTheme().catch(() => "system" as const),
