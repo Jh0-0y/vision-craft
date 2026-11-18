@@ -10,6 +10,8 @@ export const MENU = {
   toggleSidebar: "menu://toggle-sidebar",
   /** Payload `"in"`, `"out"` or `"fit"`. */
   zoom: "menu://zoom",
+  /** Payload is the item id: `new_dataset`, `tool_box`, `class_3`, … (`COMMANDS` in menu.rs). */
+  command: "menu://command",
 } as const;
 
 /** Runs `handler` with the payload each time the menu sends `name` while mounted. */

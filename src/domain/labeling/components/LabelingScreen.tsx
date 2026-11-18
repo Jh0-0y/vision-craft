@@ -323,6 +323,26 @@ export default function LabelingScreen({
   });
 
   useMenuEvent(MENU.markNegative, toggleNegative);
+  useMenuEvent(MENU.command, (c) => {
+    const actions: Record<string, () => void> = {
+      toggle_inspector: () => setInspector((v) => !v),
+      tool_select: () => setTool("select"),
+      tool_box: () => setTool("box"),
+      tool_hand: () => setTool("hand"),
+      prev_image: () => step(-1),
+      next_image: () => step(1),
+      duplicate,
+      delete_box: deleteSelected,
+      manage_classes: () => setManaging(true),
+    };
+    const n = /^class_(\d)$/.exec(c);
+    const cls = n ? classes[Number(n[1]) - 1] : undefined;
+    if (cls) {
+      pickClass(cls.id);
+    } else {
+      actions[c]?.();
+    }
+  });
   useMenuEvent(MENU.zoom, (z) => {
     if (z === "fit") {
       setView(FIT_VIEW);

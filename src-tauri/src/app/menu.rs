@@ -2,7 +2,7 @@
 //! File, sidebar and zoom in View, and a Label menu. Windows: a menu bar in the main window with
 //! File, View and Label only (see `build`).
 //!
-//! Keys the page already handles (zoom, sidebar, ⇧N) get no accelerator, so the menu does not
+//! Keys the page already handles (zoom, sidebar, tools, classes, ⌘D, ⇧N) get no accelerator, so the menu does not
 //! take them from the page; their labels show the key instead.
 
 use crate::app::{i18n, window};
@@ -16,6 +16,23 @@ pub const IMPORT_YOLO: &str = "menu://import-yolo";
 pub const TOGGLE_SIDEBAR: &str = "menu://toggle-sidebar";
 /// Payload `"in"`, `"out"` or `"fit"`.
 pub const ZOOM: &str = "menu://zoom";
+/// Other commands; payload is the menu item id (`new_dataset`, `tool_box`, `class_3`, …).
+pub const COMMAND: &str = "menu://command";
+
+/// Items forwarded as `COMMAND` with their id as payload.
+const COMMANDS: &[&str] = &[
+    "new_dataset",
+    "change_workspace",
+    "toggle_inspector",
+    "tool_select",
+    "tool_box",
+    "tool_hand",
+    "prev_image",
+    "next_image",
+    "duplicate",
+    "delete_box",
+    "manage_classes",
+];
 
 /// The key a page shortcut uses on this OS, appended to a menu label.
 fn with_key(label: &str, mac: &str, win: &str) -> String {
@@ -43,9 +60,63 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let zoom_in = item("zoom_in", with_key(l.zoom_in, "⌘+", "Ctrl++"), None)?;
     let zoom_out = item("zoom_out", with_key(l.zoom_out, "⌘−", "Ctrl+−"), None)?;
     let zoom_fit = item("zoom_fit", with_key(l.zoom_fit, "⌘0", "Ctrl+0"), None)?;
-    let negative = item("mark_negative", l.mark_negative.into(), None)?;
-    let label = Submenu::with_items(app, l.label_menu, true, &[&negative])?;
+    let new_dataset = item("new_dataset", l.new_dataset.into(), Some("CmdOrCtrl+N"))?;
+    let change_ws = item("change_workspace", l.change_workspace.into(), None)?;
+    let inspector = item(
+        "toggle_inspector",
+        l.toggle_inspector.into(),
+        Some("CmdOrCtrl+Alt+I"),
+    )?;
     let sep = || PredefinedMenuItem::separator(app);
+
+    let tool_select = item("tool_select", with_key(l.tool_select, "V", "V"), None)?;
+    let tool_box = item("tool_box", with_key(l.tool_box, "B", "B"), None)?;
+    let tool_hand = item("tool_hand", with_key(l.tool_hand, "H", "H"), None)?;
+    let tools = Submenu::with_items(
+        app,
+        l.tools_menu,
+        true,
+        &[&tool_select, &tool_box, &tool_hand],
+    )?;
+    let class_items = (1..=9)
+        .map(|n| {
+            let text = with_key(
+                &format!("{} {n}", l.class_item),
+                &n.to_string(),
+                &n.to_string(),
+            );
+            item(&format!("class_{n}"), text, None)
+        })
+        .collect::<tauri::Result<Vec<_>>>()?;
+    let class_refs: Vec<&dyn tauri::menu::IsMenuItem<Wry>> = class_items
+        .iter()
+        .map(|i| i as &dyn tauri::menu::IsMenuItem<Wry>)
+        .collect();
+    let class_menu = Submenu::with_items(app, l.class_menu, true, &class_refs)?;
+    let prev = item("prev_image", with_key(l.prev_image, "A, ←", "A, ←"), None)?;
+    let next = item("next_image", with_key(l.next_image, "D, →", "D, →"), None)?;
+    let duplicate = item("duplicate", with_key(l.duplicate, "⌘D", "Ctrl+D"), None)?;
+    let delete = item("delete_box", with_key(l.delete_box, "⌫", "Delete"), None)?;
+    let negative = item("mark_negative", l.mark_negative.into(), None)?;
+    let manage = item("manage_classes", l.manage_classes.into(), None)?;
+    let label = Submenu::with_items(
+        app,
+        l.label_menu,
+        true,
+        &[
+            &tools,
+            &class_menu,
+            &sep()?,
+            &prev,
+            &next,
+            &sep()?,
+            &duplicate,
+            &delete,
+            &negative,
+            &sep()?,
+            &manage,
+        ],
+    )?;
 
     #[cfg(target_os = "macos")]
     {
@@ -59,10 +130,26 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
             app_menu.insert(&settings, 2)?;
         }
         if let Some(MenuItemKind::Submenu(file)) = items.get(1) {
-            file.prepend_items(&[&import_images, &import_yolo, &sep()?])?;
+            file.prepend_items(&[
+                &new_dataset,
+                &sep()?,
+                &import_images,
+                &import_yolo,
+                &sep()?,
+                &change_ws,
+                &sep()?,
+            ])?;
         }
         if let Some(MenuItemKind::Submenu(view)) = items.get(3) {
-            view.prepend_items(&[&sidebar, &sep()?, &zoom_in, &zoom_out, &zoom_fit, &sep()?])?;
+            view.prepend_items(&[
+                &sidebar,
+                &inspector,
+                &sep()?,
+                &zoom_in,
+                &zoom_out,
+                &zoom_fit,
+                &sep()?,
+            ])?;
         }
         // Before Window and Help.
         menu.insert(&label, items.len().saturating_sub(2))?;
@@ -76,13 +163,28 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
             app,
             l.file_menu,
             true,
-            &[&import_images, &import_yolo, &sep()?, &settings],
+            &[
+                &new_dataset,
+                &sep()?,
+                &import_images,
+                &import_yolo,
+                &sep()?,
+                &change_ws,
+                &settings,
+            ],
         )?;
         let view = Submenu::with_items(
             app,
             l.view_menu,
             true,
-            &[&sidebar, &sep()?, &zoom_in, &zoom_out, &zoom_fit],
+            &[
+                &sidebar,
+                &inspector,
+                &sep()?,
+                &zoom_in,
+                &zoom_out,
+                &zoom_fit,
+            ],
         )?;
         Menu::with_items(app, &[&file, &view, &label])
     }
@@ -101,6 +203,7 @@ pub fn on_event(app: &AppHandle, event: MenuEvent) {
         "zoom_in" => send(ZOOM, "in"),
         "zoom_out" => send(ZOOM, "out"),
         "zoom_fit" => send(ZOOM, "fit"),
+        id if COMMANDS.contains(&id) || id.starts_with("class_") => send(COMMAND, id),
         _ => {}
     }
 }

@@ -16,15 +16,20 @@ export default function DatasetList({
   datasets,
   selectedId,
   onSelect,
+  adding,
+  onAdding,
 }: Readonly<{
   session: string;
   datasets: Dataset[];
   selectedId: string | undefined;
   onSelect: (id: string) => void;
+  /** The new-dataset name field is open (also opened from the menu). */
+  adding: boolean;
+  onAdding: (adding: boolean) => void;
 }>) {
   // hooks
   const { t } = useI18n();
-  // id of the dataset being renamed, or "new" while creating one
+  // id of the dataset being renamed
   const [editing, setEditing] = useState<string | null>(null);
 
   // queries
@@ -77,15 +82,15 @@ export default function DatasetList({
             </button>
           ),
         )}
-        {editing === "new" ? (
+        {adding ? (
           <NameForm
             initial=""
             busy={isCreating}
-            onCancel={close}
+            onCancel={() => onAdding(false)}
             onSubmit={(name) =>
               create(name, {
                 onSuccess: (d) => {
-                  close();
+                  onAdding(false);
                   onSelect(d.id);
                 },
               })
@@ -95,7 +100,7 @@ export default function DatasetList({
           <button
             type="button"
             className={`${styles.item} ${styles.add}`}
-            onClick={() => setEditing("new")}
+            onClick={() => onAdding(true)}
           >
             <Icon name="plus" />
             <span className={styles.label}>{t.datasets.newDataset}</span>

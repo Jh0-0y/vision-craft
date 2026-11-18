@@ -29,6 +29,7 @@ export default function DatasetsScreen({
   const { t } = useI18n();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [sidebar, setSidebar] = useState(true);
+  const [adding, setAdding] = useState(false);
 
   // queries
   const { datasets } = useDatasets(session);
@@ -37,6 +38,14 @@ export default function DatasetsScreen({
   const dropping = useDropImport(selected?.id);
 
   useMenuEvent(MENU.toggleSidebar, () => setSidebar((v) => !v));
+  useMenuEvent(MENU.command, (c) => {
+    if (c === "new_dataset") {
+      setSidebar(true);
+      setAdding(true);
+    } else if (c === "change_workspace") {
+      pick();
+    }
+  });
   // ⌃⌘S shows or hides the sidebar (Finder, Mail).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -83,6 +92,8 @@ export default function DatasetsScreen({
             datasets={datasets}
             selectedId={selected?.id}
             onSelect={setSelectedId}
+            adding={adding}
+            onAdding={setAdding}
           />
         </aside>
       )}

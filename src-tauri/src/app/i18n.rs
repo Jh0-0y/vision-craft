@@ -24,6 +24,21 @@ pub struct Labels {
     pub zoom_in: &'static str,
     pub zoom_out: &'static str,
     pub zoom_fit: &'static str,
+    pub new_dataset: &'static str,
+    pub change_workspace: &'static str,
+    pub toggle_inspector: &'static str,
+    pub tools_menu: &'static str,
+    pub tool_select: &'static str,
+    pub tool_box: &'static str,
+    pub tool_hand: &'static str,
+    pub prev_image: &'static str,
+    pub next_image: &'static str,
+    /// Followed by the class number, e.g. "클래스 3".
+    pub class_item: &'static str,
+    pub class_menu: &'static str,
+    pub duplicate: &'static str,
+    pub delete_box: &'static str,
+    pub manage_classes: &'static str,
 }
 
 /// Same rule as the frontend `resolveLocale`: "system" follows the OS language.
@@ -59,6 +74,20 @@ pub fn labels(locale: &str) -> Labels {
             zoom_in: "확대",
             zoom_out: "축소",
             zoom_fit: "창에 맞추기",
+            new_dataset: "새 데이터셋",
+            change_workspace: "작업 폴더 바꾸기…",
+            toggle_inspector: "속성 패널 보기 / 숨기기",
+            tools_menu: "도구",
+            tool_select: "선택",
+            tool_box: "박스 그리기",
+            tool_hand: "손",
+            prev_image: "이전 이미지",
+            next_image: "다음 이미지",
+            class_item: "클래스",
+            class_menu: "클래스",
+            duplicate: "복제",
+            delete_box: "박스 지우기",
+            manage_classes: "클래스 관리…",
         }
     } else {
         Labels {
@@ -78,6 +107,20 @@ pub fn labels(locale: &str) -> Labels {
             zoom_in: "Zoom In",
             zoom_out: "Zoom Out",
             zoom_fit: "Zoom to Fit",
+            new_dataset: "New Dataset",
+            change_workspace: "Change Workspace Folder…",
+            toggle_inspector: "Show / Hide Inspector",
+            tools_menu: "Tools",
+            tool_select: "Select",
+            tool_box: "Draw Box",
+            tool_hand: "Hand",
+            prev_image: "Previous Image",
+            next_image: "Next Image",
+            class_item: "Class",
+            class_menu: "Class",
+            duplicate: "Duplicate",
+            delete_box: "Delete Box",
+            manage_classes: "Manage Classes…",
         }
     }
 }
