@@ -1,0 +1,48 @@
+import type { Dataset, ImageItem } from "@/domain/dataset/apis/dataset.dto";
+import call from "@/shared/api";
+
+export async function listDatasets() {
+  return call<Dataset[]>("list_datasets");
+}
+
+export async function createDataset(name: string) {
+  return call<Dataset>("create_dataset", { name });
+}
+
+export async function renameDataset({
+  id,
+  name,
+}: {
+  id: string;
+  name: string;
+}) {
+  return call<null>("rename_dataset", { id, name });
+}
+
+export async function listImages(datasetId: string, search: string) {
+  return call<ImageItem[]>("list_images", { datasetId, search });
+}
+
+/** Opens the file picker. Resolves to the job ID, or `null` when the user cancels. */
+export async function pickAndImport(datasetId: string) {
+  return call<string | null>("pick_and_import", { datasetId });
+}
+
+/** Imports what was last dropped on this window. `null` when nothing is waiting. */
+export async function importDropped(datasetId: string) {
+  return call<string | null>("import_dropped", { datasetId });
+}
+
+export async function cancelImport() {
+  return call<null>("cancel_import");
+}
+
+export async function hideImages({
+  datasetId,
+  imageIds,
+}: {
+  datasetId: string;
+  imageIds: string[];
+}) {
+  return call<number>("hide_images", { datasetId, imageIds });
+}

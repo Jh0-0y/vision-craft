@@ -124,6 +124,7 @@ pub fn activate(app_db: &Connection, slot: &Slot, ws: Workspace) -> AppResult<Wo
 fn open_status(ws: &Workspace) -> WorkspaceStatus {
     WorkspaceStatus::Open {
         path: ws.root.to_string_lossy().into_owned(),
+        media_session: ws.session_id.clone(),
     }
 }
 
@@ -250,6 +251,18 @@ mod tests {
             WorkspaceStatus::Open { .. }
         ));
         assert!(slot.read().unwrap().is_some());
+    }
+
+    #[test]
+    fn open_status_wire_shape() {
+        let s = WorkspaceStatus::Open {
+            path: "/w".into(),
+            media_session: "s".into(),
+        };
+        assert_eq!(
+            serde_json::to_value(s).unwrap(),
+            serde_json::json!({"kind": "open", "path": "/w", "mediaSession": "s"})
+        );
     }
 
     #[test]

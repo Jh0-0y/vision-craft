@@ -1,7 +1,7 @@
-import styles from "@/app/App.module.css";
-import Greeting from "@/domain/settings/components/Greeting";
+import DatasetsScreen from "@/domain/dataset/components/DatasetsScreen";
 import SettingsScreen from "@/domain/settings/components/SettingsScreen";
 import WorkspaceGate from "@/domain/workspace/components/WorkspaceGate";
+import { useWorkspace } from "@/domain/workspace/queries/workspace";
 
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 
@@ -15,9 +15,23 @@ export default function App() {
 
   return (
     <WorkspaceGate>
-      <main className={styles.hello}>
-        <Greeting />
-      </main>
+      <MainScreen />
     </WorkspaceGate>
+  );
+}
+
+function MainScreen() {
+  const { workspace } = useWorkspace();
+
+  if (workspace?.kind !== "open") {
+    return null;
+  }
+
+  // A new session (another workspace opened) starts the screen fresh.
+  return (
+    <DatasetsScreen
+      key={workspace.mediaSession}
+      session={workspace.mediaSession}
+    />
   );
 }

@@ -13,16 +13,19 @@ pub struct Workspace {
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
-#[serde(tag = "kind", rename_all = "camelCase")]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 pub enum WorkspaceStatus {
     /// Never chosen: show the first-run picker.
     None,
     Open {
         path: String,
+        /// Goes into `vcmedia` URLs; changes every time a workspace is opened.
+        media_session: String,
     },
     /// The remembered folder could not be opened; `code` is an `AppError` code.
-    Unavailable {
-        path: String,
-        code: String,
-    },
+    Unavailable { path: String, code: String },
 }

@@ -1,0 +1,51 @@
+/** Mirrors `Dataset` (src-tauri/src/domain/dataset/model.rs). */
+export interface Dataset {
+  id: string;
+  name: string;
+  imageCount: number;
+  createdAt: number;
+}
+
+/** Mirrors `ImageItem`. Width and height are after EXIF orientation. */
+export interface ImageItem {
+  id: string;
+  originalName: string;
+  width: number;
+  height: number;
+  importedAt: number;
+}
+
+/** Mirrors `inspect::Reject`. */
+export type RejectCode =
+  | "UNSUPPORTED_FORMAT"
+  | "TOO_SMALL"
+  | "TOO_LARGE"
+  | "TRUNCATED_JPEG"
+  | "CMYK_JPEG"
+  | "CORRUPT"
+  | "UNREADABLE";
+
+export interface Rejected {
+  name: string;
+  code: RejectCode;
+}
+
+/** Payload of `dataset://import` (`ImportEvent` in dataset/commands.rs). */
+export interface ImportEvent {
+  jobId: string;
+  datasetId: string;
+  done: number;
+  total: number;
+  imported: number;
+  rejectedCount: number;
+  finished: boolean;
+  cancelled: boolean;
+  /** Only on the last event. */
+  rejected: Rejected[] | null;
+  /** `AppError` code when the import stopped on a DB or disk error. */
+  error: string | null;
+}
+
+export const IMPORT_EVENT = "dataset://import";
+/** Files were dropped on this window; payload is the file count. */
+export const DROPPED_EVENT = "dataset://dropped";
