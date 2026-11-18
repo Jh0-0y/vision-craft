@@ -3,7 +3,7 @@ mod domain;
 mod shared;
 
 use app::state::AppState;
-use domain::{media, settings, workspace};
+use domain::{dataset, media, settings, workspace};
 use std::sync::{Mutex, RwLock};
 use tauri::Manager;
 
@@ -66,6 +66,9 @@ pub fn run() {
             workspace::commands::get_workspace,
             workspace::commands::create_default_workspace,
             workspace::commands::pick_workspace,
+            dataset::commands::list_datasets,
+            dataset::commands::create_dataset,
+            dataset::commands::rename_dataset,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
