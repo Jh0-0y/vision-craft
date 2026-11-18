@@ -25,6 +25,7 @@ rusqlite = { version = "0.40.2", features = ["bundled"] }
 tauri-plugin-dialog = "2.8.4"
 uuid = { version = "1.28.0", features = ["v4"] }
 image = { version = "=0.25.10", default-features = false, features = ["jpeg", "png", "bmp", "webp"] }
+serde-saphyr = "2.2.0"
 
 [dev-dependencies]
 tempfile = "3"

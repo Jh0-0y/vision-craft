@@ -72,3 +72,16 @@ pub struct NegativeResult {
     /// Images with shapes: they cannot be marked negative.
     pub refused: usize,
 }
+
+/// Where an imported class goes: a class already in the dataset or a new one.
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum ClassTarget {
+    #[serde(rename_all = "camelCase")]
+    Existing {
+        class_id: String,
+    },
+    New {
+        name: String,
+    },
+}

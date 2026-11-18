@@ -7,7 +7,7 @@ pub mod commands;
 mod model;
 mod repository;
 
-pub use model::{Class, Geom, LabelState, Labels, NegativeResult, Shape};
+pub use model::{Class, ClassTarget, Geom, LabelState, Labels, NegativeResult, Shape};
 
 use crate::domain::dataset::{self, new_id, now_ms};
 use crate::shared::error::{AppError, AppResult};
@@ -21,6 +21,7 @@ pub const REASON_EDIT: &str = "edit";
 pub const REASON_NEGATIVE: &str = "negative";
 pub const REASON_CLASS_DELETE: &str = "class_delete";
 pub const REASON_CLASS_MERGE: &str = "class_merge";
+pub const REASON_IMPORT: &str = "import";
 
 fn bad(msg: impl Into<String>) -> AppError {
     AppError::InvalidInput(msg.into())
@@ -258,6 +259,48 @@ pub fn merge_class(conn: &mut Connection, from: &str, into: &str) -> AppResult<u
     dataset::bump_change_no(&tx, &ds)?;
     tx.commit()?;
     Ok(n)
+}
+
+/// Turns import targets into class IDs of `dataset_id`, creating the new ones (same name once).
+/// The caller owns the transaction.
+pub fn resolve_targets(
+    conn: &Connection,
+    dataset_id: &str,
+    targets: &[ClassTarget],
+) -> AppResult<Vec<String>> {
+    let mut made: std::collections::HashMap<String, String> = Default::default();
+    targets
+        .iter()
+        .map(|t| match t {
+            ClassTarget::Existing { class_id } => {
+                if live_class(conn, class_id)? != dataset_id {
+                    return Err(bad(format!("class not in dataset: {class_id}")));
+                }
+                Ok(class_id.clone())
+            }
+            ClassTarget::New { name } => {
+                let key = name.trim().to_owned();
+                if let Some(id) = made.get(&key) {
+                    return Ok(id.clone());
+                }
+                let id = create_class(conn, dataset_id, &key)?.id;
+                made.insert(key, id.clone());
+                Ok(id)
+            }
+        })
+        .collect()
+}
+
+/// First labels of a freshly imported image. Shapes must already fit the image.
+pub fn import_labels(
+    conn: &Connection,
+    image_id: &str,
+    shapes: &[Shape],
+    negative: bool,
+) -> AppResult<()> {
+    let img = image(conn, image_id)?;
+    write_revision(conn, image_id, &img, shapes, negative, REASON_IMPORT)?;
+    Ok(())
 }
 
 /// Writes a new revision for each image using `class_id`, with its shapes moved to
@@ -677,6 +720,38 @@ mod tests {
         assert_eq!(a, want);
         assert_eq!(imgs[1].label_state, "negative");
         assert!(imgs[1].class_ids.is_empty());
+    }
+
+    #[test]
+    fn import_targets_and_labels() {
+        let e = env();
+        let other_ds = dataset::create(&e.conn, "o").unwrap().id;
+        let foreign = create_class(&e.conn, &other_ds, "x").unwrap().id;
+        let targets = [
+            ClassTarget::Existing {
+                class_id: e.cls.clone(),
+            },
+            ClassTarget::New {
+                name: "bike".into(),
+            },
+            ClassTarget::New {
+                name: " bike ".into(),
+            },
+        ];
+        let ids = resolve_targets(&e.conn, &e.ds, &targets).unwrap();
+        assert_eq!(ids[0], e.cls);
+        assert_eq!(ids[1], ids[2]);
+        assert_eq!(classes(&e.conn, &e.ds).unwrap().len(), 2);
+        let bad_targets = [ClassTarget::Existing { class_id: foreign }];
+        assert!(resolve_targets(&e.conn, &e.ds, &bad_targets).is_err());
+        let dup = [ClassTarget::New { name: "car".into() }];
+        assert!(resolve_targets(&e.conn, &e.ds, &dup).is_err());
+
+        import_labels(&e.conn, "a", &[bx(&ids[1], 0.0, 0.0, 5.0, 5.0)], false).unwrap();
+        import_labels(&e.conn, "b", &[], true).unwrap();
+        assert_eq!(revs(&e.conn, "a"), ["import"]);
+        assert_eq!(state(&e.conn, "a"), "labeled");
+        assert_eq!(state(&e.conn, "b"), "negative");
     }
 
     #[test]

@@ -78,6 +78,8 @@ pub fn run() {
             dataset::commands::cancel_import,
             dataset::commands::hide_images,
             dataset::commands::list_images,
+            dataset::commands::pick_yolo_folder,
+            dataset::commands::import_yolo,
             labeling::commands::get_labels,
             labeling::commands::save_labels,
             labeling::commands::set_negative,

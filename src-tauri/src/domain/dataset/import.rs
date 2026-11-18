@@ -58,15 +58,22 @@ pub fn expand(paths: &[PathBuf]) -> Vec<PathBuf> {
     out
 }
 
+/// Called in the batch transaction after each imported file with the file's index in `files`,
+/// the new image ID and its upright size. YOLO import adds the first labels here.
+pub type OnImported<'a> = dyn FnMut(&Connection, usize, &str, u32, u32) -> AppResult<()> + 'a;
+
 /// Imports `files` into `dataset_id`. Stops between files when `cancel` is set; images already
 /// copied stay. `progress` is called after every file.
+#[allow(clippy::too_many_arguments)]
 pub fn run(
     root: &Path,
     conn: &mut Connection,
     dataset_id: &str,
     files: &[PathBuf],
+    source: &str,
     cancel: &AtomicBool,
     mut progress: impl FnMut(&Progress),
+    on_imported: &mut OnImported,
 ) -> AppResult<Progress> {
     if !repository::dataset_exists(conn, dataset_id)? {
         return Err(AppError::InvalidInput(format!(
@@ -79,10 +86,10 @@ pub fn run(
         total: files.len(),
         ..Progress::default()
     };
-    for chunk in files.chunks(BATCH) {
+    for (n, chunk) in files.chunks(BATCH).enumerate() {
         let tx = conn.transaction()?;
         let before = p.imported;
-        for src in chunk {
+        for (k, src) in chunk.iter().enumerate() {
             if cancel.load(Ordering::Relaxed) {
                 break;
             }
@@ -90,8 +97,11 @@ pub fn run(
                 .file_name()
                 .map_or_else(|| src.to_string_lossy(), |n| n.to_string_lossy())
                 .into_owned();
-            match import_one(root, &rel_dir, &tx, dataset_id, src, &name) {
-                Ok(()) => p.imported += 1,
+            match import_one(root, &rel_dir, &tx, dataset_id, src, &name, source) {
+                Ok((id, w, h)) => {
+                    on_imported(&tx, n * BATCH + k, &id, w, h)?;
+                    p.imported += 1;
+                }
                 Err(code) => p.rejected.push(Rejected { name, code }),
             }
             p.done += 1;
@@ -115,7 +125,8 @@ fn import_one(
     dataset_id: &str,
     src: &Path,
     name: &str,
-) -> Result<(), Reject> {
+    source: &str,
+) -> Result<(String, u32, u32), Reject> {
     let id = super::new_id();
     let part = root.join(rel_dir).join(format!(".{id}.part"));
     let cleanup = |p: &Path| {
@@ -138,7 +149,7 @@ fn import_one(
         .and_then(|()| set_readonly(&dest))
         .map_err(|_| ())
         .and_then(|()| {
-            repository::insert_image(conn, &id, dataset_id, &rel, name, &info, SOURCE_FILES)
+            repository::insert_image(conn, &id, dataset_id, &rel, name, &info, source)
                 .map_err(|_| ())
         });
     if stored.is_err() {
@@ -149,7 +160,7 @@ fn import_one(
         }
         return Err(Reject::Unreadable);
     }
-    Ok(())
+    Ok((id, info.width, info.height))
 }
 
 fn set_readonly(p: &Path) -> std::io::Result<()> {
@@ -197,6 +208,10 @@ mod tests {
         }
     }
 
+    fn no_hook(_: &Connection, _: usize, _: &str, _: u32, _: u32) -> AppResult<()> {
+        Ok(())
+    }
+
     fn put(env: &Env, name: &str, bytes: &[u8]) -> PathBuf {
         let p = env.src.join(name);
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
@@ -217,7 +232,17 @@ mod tests {
 
         let mut calls = 0;
         let cancel = AtomicBool::new(false);
-        let p = run(&e.root, &mut e.conn, &e.ds, &files, &cancel, |_| calls += 1).unwrap();
+        let p = run(
+            &e.root,
+            &mut e.conn,
+            &e.ds,
+            &files,
+            SOURCE_FILES,
+            &cancel,
+            |_| calls += 1,
+            &mut no_hook,
+        )
+        .unwrap();
         assert_eq!((p.done, p.total, p.imported, calls), (5, 5, 2, 5));
         let mut codes: Vec<_> = p
             .rejected
@@ -273,11 +298,21 @@ mod tests {
             .map(|i| put(&e, &format!("{i}.png"), &encode(Format::Png, 16, 12)))
             .collect();
         let cancel = AtomicBool::new(false);
-        let p = run(&e.root, &mut e.conn, &e.ds, &files, &cancel, |p| {
+        let stop = |p: &Progress| {
             if p.done == 1 {
                 cancel.store(true, Ordering::Relaxed);
             }
-        })
+        };
+        let p = run(
+            &e.root,
+            &mut e.conn,
+            &e.ds,
+            &files,
+            SOURCE_FILES,
+            &cancel,
+            stop,
+            &mut no_hook,
+        )
         .unwrap();
         assert_eq!((p.done, p.imported), (1, 1));
         let n: i64 = e
@@ -291,6 +326,18 @@ mod tests {
     fn unknown_dataset_is_refused() {
         let mut e = env();
         let cancel = AtomicBool::new(false);
-        assert!(run(&e.root, &mut e.conn, "nope", &[], &cancel, |_| ()).is_err());
+        assert!(
+            run(
+                &e.root,
+                &mut e.conn,
+                "nope",
+                &[],
+                SOURCE_FILES,
+                &cancel,
+                |_| (),
+                &mut no_hook
+            )
+            .is_err()
+        );
     }
 }
