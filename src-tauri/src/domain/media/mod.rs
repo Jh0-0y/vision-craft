@@ -1,0 +1,484 @@
+//! `vcmedia` protocol: the only way the webview reads workspace media (ADR-004 decision 20,
+//! security opinion 4-1 supplement). Custom protocols bypass capabilities, so the checks here
+//! are the access control.
+//!
+//! URL: `vcmedia://localhost/<session>/<image>` (Windows: `http://vcmedia.localhost/...`).
+//! No paths in URLs: Rust looks the image up in the open workspace DB on every request, and a
+//! closed or switched workspace has a new session, so old URLs stop working.
+
+mod repository;
+
+use crate::app::state::AppState;
+use crate::domain::workspace::{self, MEDIA_DIR, Slot};
+use crate::shared::error::{AppError, AppResult};
+use std::io::{Read, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use tauri::http::{Method, Request, Response, StatusCode, header};
+use tauri::{Manager, Runtime, UriSchemeContext, UriSchemeResponder};
+
+pub const SCHEME: &str = "vcmedia";
+/// Most bytes one Range response carries; keeps a 2 GB video from landing in memory.
+const RANGE_CAP: u64 = 8 << 20;
+/// Larger files without a Range header get only the first `RANGE_CAP` bytes (as 206).
+const FULL_CAP: u64 = 256 << 20;
+const MAX_ACTIVE: usize = 32;
+
+/// The app's own origin, for canvas pixel reads (`crossOrigin="anonymous"`). Never `*`.
+#[cfg(debug_assertions)]
+const APP_ORIGIN: &str = "http://localhost:1420";
+#[cfg(all(not(debug_assertions), windows))]
+const APP_ORIGIN: &str = "http://tauri.localhost";
+#[cfg(all(not(debug_assertions), not(windows)))]
+const APP_ORIGIN: &str = "tauri://localhost";
+
+static ACTIVE: AtomicUsize = AtomicUsize::new(0);
+
+struct ActiveGuard;
+impl Drop for ActiveGuard {
+    fn drop(&mut self) {
+        ACTIVE.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// Handler for `register_asynchronous_uri_scheme_protocol`: file reads run off the UI thread.
+pub fn protocol<R: Runtime>(
+    ctx: UriSchemeContext<'_, R>,
+    req: Request<Vec<u8>>,
+    responder: UriSchemeResponder,
+) {
+    let guard = ActiveGuard;
+    if ACTIVE.fetch_add(1, Ordering::SeqCst) >= MAX_ACTIVE {
+        responder.respond(empty(StatusCode::SERVICE_UNAVAILABLE));
+        return;
+    }
+    let app = ctx.app_handle().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = guard;
+        responder.respond(respond(&app.state::<AppState>().workspace, &req));
+    });
+}
+
+pub fn respond(slot: &Slot, req: &Request<Vec<u8>>) -> Response<Vec<u8>> {
+    let head = match *req.method() {
+        Method::GET => false,
+        Method::HEAD => true,
+        _ => {
+            let mut res = empty(StatusCode::METHOD_NOT_ALLOWED);
+            res.headers_mut()
+                .insert(header::ALLOW, "GET, HEAD".parse().unwrap());
+            return res;
+        }
+    };
+    let range = req
+        .headers()
+        .get(header::RANGE)
+        .and_then(|v| v.to_str().ok());
+    match locate(slot, req.uri().path()).and_then(|(path, ctype)| serve(&path, ctype, range, head))
+    {
+        Ok(res) => res,
+        Err(e) => {
+            // Same answer for "no such image" and "refused": details go to the log only.
+            log::warn!("vcmedia refused {}: {e}", req.uri().path());
+            empty(StatusCode::NOT_FOUND)
+        }
+    }
+}
+
+/// Finds the file for `/<session>/<image>` in the open workspace.
+fn locate(slot: &Slot, url_path: &str) -> AppResult<(PathBuf, &'static str)> {
+    let refused = || AppError::InvalidInput("not a media URL".into());
+    let mut parts = url_path.strip_prefix('/').ok_or_else(refused)?.split('/');
+    let (Some(session), Some(image), None) = (parts.next(), parts.next(), parts.next()) else {
+        return Err(refused());
+    };
+    if !is_id(session) || !is_id(image) {
+        return Err(refused());
+    }
+    workspace::with_conn(slot, |ws, conn| {
+        if ws.session_id != session {
+            return Err(refused());
+        }
+        let (file, format) = repository::image_file(conn, image)?.ok_or_else(refused)?;
+        let ctype = content_type(&format).ok_or_else(refused)?;
+        if !Path::new(&file).starts_with(MEDIA_DIR) {
+            return Err(refused());
+        }
+        Ok((workspace::resolve_inside(&ws.root, &file)?, ctype))
+    })
+}
+
+/// IDs are UUID v4 in simple form; anything else (dots, slashes, `%`) is refused outright.
+fn is_id(s: &str) -> bool {
+    s.len() == 32 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// Only formats checked at import. Never HTML, SVG or XML.
+fn content_type(format: &str) -> Option<&'static str> {
+    Some(match format {
+        "jpeg" => "image/jpeg",
+        "png" => "image/png",
+        "bmp" => "image/bmp",
+        "webp" => "image/webp",
+        _ => return None,
+    })
+}
+
+#[derive(Debug, PartialEq)]
+enum Plan {
+    Full,
+    /// Inclusive byte range, already capped.
+    Part(u64, u64),
+    Unsatisfiable,
+}
+
+/// Single ranges only (`a-b`, `a-`, `-n`). Multiple or malformed ranges are ignored (full
+/// response); out-of-bounds ones get 416. Every response is capped.
+fn plan(range: Option<&str>, size: u64) -> Plan {
+    let parsed = range.and_then(|r| {
+        let spec = r.trim().strip_prefix("bytes=")?;
+        if spec.contains(',') {
+            return None;
+        }
+        let (a, b) = spec.split_once('-')?;
+        let (a, b) = (a.trim(), b.trim());
+        Some(if a.is_empty() {
+            match b.parse::<u64>().ok()? {
+                0 => Plan::Unsatisfiable,
+                _ if size == 0 => Plan::Unsatisfiable,
+                n => Plan::Part(size.saturating_sub(n), size - 1),
+            }
+        } else {
+            let start = a.parse::<u64>().ok()?;
+            let end = if b.is_empty() {
+                u64::MAX
+            } else {
+                b.parse::<u64>().ok()?
+            };
+            if start > end || start >= size {
+                Plan::Unsatisfiable
+            } else {
+                Plan::Part(start, end.min(size - 1))
+            }
+        })
+    });
+    match parsed.unwrap_or(Plan::Full) {
+        Plan::Full if size > FULL_CAP => Plan::Part(0, RANGE_CAP - 1),
+        Plan::Part(s, e) => Plan::Part(s, e.min(s.saturating_add(RANGE_CAP - 1))),
+        p => p,
+    }
+}
+
+fn serve(
+    path: &Path,
+    ctype: &'static str,
+    range: Option<&str>,
+    head: bool,
+) -> AppResult<Response<Vec<u8>>> {
+    let mut file = std::fs::File::open(path)?;
+    check_same_file(path, &file)?;
+    let size = file.metadata()?.len();
+    let (status, start, len) = match plan(range, size) {
+        Plan::Full => (StatusCode::OK, 0, size),
+        Plan::Part(s, e) => (StatusCode::PARTIAL_CONTENT, s, e - s + 1),
+        Plan::Unsatisfiable => {
+            let mut res = empty(StatusCode::RANGE_NOT_SATISFIABLE);
+            res.headers_mut().insert(
+                header::CONTENT_RANGE,
+                format!("bytes */{size}").parse().unwrap(),
+            );
+            return Ok(res);
+        }
+    };
+    let mut body = Vec::new();
+    if !head {
+        file.seek(SeekFrom::Start(start))?;
+        body.reserve_exact(len as usize);
+        file.take(len).read_to_end(&mut body)?;
+    }
+    let mut res = Response::builder()
+        .status(status)
+        .header(header::CONTENT_TYPE, ctype)
+        .header(header::CONTENT_LENGTH, len)
+        .header(header::ACCEPT_RANGES, "bytes");
+    if status == StatusCode::PARTIAL_CONTENT {
+        res = res.header(
+            header::CONTENT_RANGE,
+            format!("bytes {start}-{}/{size}", start + len - 1),
+        );
+    }
+    Ok(with_common(res.body(body).unwrap()))
+}
+
+/// Guards the gap between the path check and the open: the opened handle must be the file
+/// that was checked, not a symlink swapped in meanwhile.
+#[cfg(unix)]
+fn check_same_file(path: &Path, file: &std::fs::File) -> AppResult<()> {
+    use std::os::unix::fs::MetadataExt;
+    let (opened, checked) = (file.metadata()?, std::fs::symlink_metadata(path)?);
+    if opened.dev() != checked.dev() || opened.ino() != checked.ino() || !opened.is_file() {
+        return Err(AppError::InvalidInput(
+            "media file changed during open".into(),
+        ));
+    }
+    Ok(())
+}
+
+// shortcut: Windows only gets the pre-open symlink check; add a file-ID comparison
+// (GetFileInformationByHandle) when Windows testing hardware is available.
+#[cfg(not(unix))]
+fn check_same_file(_path: &Path, file: &std::fs::File) -> AppResult<()> {
+    if !file.metadata()?.is_file() {
+        return Err(AppError::InvalidInput("not a file".into()));
+    }
+    Ok(())
+}
+
+fn empty(status: StatusCode) -> Response<Vec<u8>> {
+    let mut res = Response::new(Vec::new());
+    *res.status_mut() = status;
+    with_common(res)
+}
+
+fn with_common(mut res: Response<Vec<u8>>) -> Response<Vec<u8>> {
+    let h = res.headers_mut();
+    h.insert(header::X_CONTENT_TYPE_OPTIONS, "nosniff".parse().unwrap());
+    h.insert(
+        header::ACCESS_CONTROL_ALLOW_ORIGIN,
+        APP_ORIGIN.parse().unwrap(),
+    );
+    // Session URLs must stop working after close, so the webview may not keep a copy.
+    h.insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
+    res
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::workspace::{Workspace, open_or_create};
+    use std::sync::RwLock;
+
+    const IMG: &str = "0123456789abcdef0123456789abcdef";
+    const BYTES: &[u8] = b"\xff\xd8 fake jpeg \xff\xd9";
+
+    fn add_image(ws: &Workspace, id: &str, file: &str, format: &str) {
+        let conn = ws.conn.lock().unwrap();
+        conn.execute(
+            "INSERT OR IGNORE INTO datasets (id, name, created_at) VALUES ('d', 'd', 0)",
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO images (id, dataset_id, file, original_name, format, width, height,
+               bytes, imported_at, source) VALUES (?1, 'd', ?2, 'a.jpg', ?3, 10, 10, 1, 0, 'file')",
+            [id, file, format],
+        )
+        .unwrap();
+    }
+
+    /// A workspace with one JPEG at `media/d/<IMG>.jpg`.
+    fn setup(dir: &Path) -> Slot {
+        let ws = open_or_create(dir).unwrap();
+        std::fs::create_dir_all(dir.join("media/d")).unwrap();
+        std::fs::write(dir.join(format!("media/d/{IMG}.jpg")), BYTES).unwrap();
+        add_image(&ws, IMG, &format!("media/d/{IMG}.jpg"), "jpeg");
+        RwLock::new(Some(ws))
+    }
+
+    fn url(slot: &Slot, image: &str) -> String {
+        let session = slot.read().unwrap().as_ref().unwrap().session_id.clone();
+        format!("vcmedia://localhost/{session}/{image}")
+    }
+
+    fn get(slot: &Slot, uri: &str, range: Option<&str>) -> Response<Vec<u8>> {
+        let mut req = Request::builder().uri(uri);
+        if let Some(r) = range {
+            req = req.header(header::RANGE, r);
+        }
+        respond(slot, &req.body(Vec::new()).unwrap())
+    }
+
+    #[test]
+    fn serves_image_with_fixed_type() {
+        let dir = tempfile::tempdir().unwrap();
+        let slot = setup(dir.path());
+        let res = get(&slot, &url(&slot, IMG), None);
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(res.body(), BYTES);
+        let h = res.headers();
+        assert_eq!(h[header::CONTENT_TYPE], "image/jpeg");
+        assert_eq!(h[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+        assert_eq!(h[header::ACCESS_CONTROL_ALLOW_ORIGIN], APP_ORIGIN);
+
+        let res = get(&slot, &url(&slot, IMG), Some("bytes=0-1"));
+        assert_eq!(res.status(), StatusCode::PARTIAL_CONTENT);
+        assert_eq!(res.body(), &BYTES[..2]);
+        assert_eq!(
+            res.headers()[header::CONTENT_RANGE],
+            format!("bytes 0-1/{}", BYTES.len())
+        );
+        let res = get(&slot, &url(&slot, IMG), Some("bytes=999-"));
+        assert_eq!(res.status(), StatusCode::RANGE_NOT_SATISFIABLE);
+    }
+
+    #[test]
+    fn old_urls_fail_after_close_reopen_or_switch() {
+        let dir = tempfile::tempdir().unwrap();
+        let slot = setup(dir.path());
+        let old = url(&slot, IMG);
+
+        *slot.write().unwrap() = None;
+        assert_eq!(get(&slot, &old, None).status(), StatusCode::NOT_FOUND);
+
+        *slot.write().unwrap() = Some(open_or_create(dir.path()).unwrap());
+        assert_eq!(get(&slot, &old, None).status(), StatusCode::NOT_FOUND);
+        let fresh = url(&slot, IMG);
+        assert_eq!(get(&slot, &fresh, None).status(), StatusCode::OK);
+
+        let other = tempfile::tempdir().unwrap();
+        *slot.write().unwrap() = Some(open_or_create(other.path()).unwrap());
+        assert_eq!(get(&slot, &fresh, None).status(), StatusCode::NOT_FOUND);
+    }
+
+    #[test]
+    fn refuses_paths_and_malformed_ids() {
+        let dir = tempfile::tempdir().unwrap();
+        let slot = setup(dir.path());
+        let good = url(&slot, IMG);
+        let base = good.trim_end_matches(IMG);
+        for bad in [
+            format!("{base}../{IMG}"),
+            format!("{base}%2e%2e"),
+            format!("{base}media%2Fd%2F{IMG}.jpg"),
+            format!("{base}{}", IMG.to_uppercase()),
+            format!("{good}/thumb"),
+            format!("{base}/etc/passwd"),
+            "vcmedia://localhost/etc/passwd".into(),
+            "vcmedia://localhost/".into(),
+        ] {
+            assert_eq!(
+                get(&slot, &bad, None).status(),
+                StatusCode::NOT_FOUND,
+                "{bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn refuses_rows_pointing_outside_media_or_unknown_formats() {
+        let dir = tempfile::tempdir().unwrap();
+        let slot = setup(dir.path());
+        let guard = slot.read().unwrap();
+        let ws = guard.as_ref().unwrap();
+        let ids = [
+            "1".repeat(32),
+            "2".repeat(32),
+            "3".repeat(32),
+            "4".repeat(32),
+        ];
+        add_image(ws, &ids[0], "visioncraft.db", "jpeg");
+        add_image(ws, &ids[1], "media/../visioncraft.db", "jpeg");
+        add_image(ws, &ids[2], "/etc/hosts", "jpeg");
+        add_image(ws, &ids[3], &format!("media/d/{IMG}.jpg"), "svg");
+        drop(guard);
+        for id in &ids {
+            assert_eq!(
+                get(&slot, &url(&slot, id), None).status(),
+                StatusCode::NOT_FOUND
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn refuses_symlink_inside_media() {
+        let dir = tempfile::tempdir().unwrap();
+        let slot = setup(dir.path());
+        let outside = tempfile::tempdir().unwrap();
+        std::fs::write(outside.path().join("id_ed25519"), b"secret").unwrap();
+        std::os::unix::fs::symlink(
+            outside.path().join("id_ed25519"),
+            dir.path().join("media/d/link.jpg"),
+        )
+        .unwrap();
+        let id = "5".repeat(32);
+        add_image(
+            slot.read().unwrap().as_ref().unwrap(),
+            &id,
+            "media/d/link.jpg",
+            "jpeg",
+        );
+        assert_eq!(
+            get(&slot, &url(&slot, &id), None).status(),
+            StatusCode::NOT_FOUND
+        );
+    }
+
+    #[test]
+    fn only_get_and_head() {
+        let dir = tempfile::tempdir().unwrap();
+        let slot = setup(dir.path());
+        let req = |m: Method| {
+            respond(
+                &slot,
+                &Request::builder()
+                    .method(m)
+                    .uri(url(&slot, IMG))
+                    .body(Vec::new())
+                    .unwrap(),
+            )
+        };
+        let head = req(Method::HEAD);
+        assert_eq!(head.status(), StatusCode::OK);
+        assert!(head.body().is_empty());
+        assert_eq!(
+            head.headers()[header::CONTENT_LENGTH],
+            BYTES.len().to_string()
+        );
+        for m in [Method::POST, Method::PUT, Method::DELETE, Method::OPTIONS] {
+            assert_eq!(req(m).status(), StatusCode::METHOD_NOT_ALLOWED);
+        }
+    }
+
+    #[test]
+    fn range_plans() {
+        use Plan::*;
+        let p = |r: &str, size| plan(Some(r), size);
+        assert_eq!(plan(None, 100), Full);
+        assert_eq!(p("bytes=10-19", 100), Part(10, 19));
+        assert_eq!(p("bytes=90-", 100), Part(90, 99));
+        assert_eq!(p("bytes=-10", 100), Part(90, 99));
+        assert_eq!(p("bytes=-500", 100), Part(0, 99));
+        assert_eq!(p("bytes=50-999", 100), Part(50, 99));
+        // Multiple or malformed: ignored.
+        for r in [
+            "bytes=0-1,5-6",
+            "bytes=abc",
+            "items=0-1",
+            "bytes=-",
+            "bytes=99999999999999999999-",
+        ] {
+            assert_eq!(p(r, 100), Full, "{r}");
+        }
+        // Out of bounds.
+        for r in ["bytes=100-", "bytes=20-10", "bytes=-0"] {
+            assert_eq!(p(r, 100), Unsatisfiable, "{r}");
+        }
+        assert_eq!(p("bytes=-5", 0), Unsatisfiable);
+        assert_eq!(p("bytes=0-", 0), Unsatisfiable);
+    }
+
+    #[test]
+    fn responses_are_capped() {
+        let big: u64 = 2 << 30;
+        let p = |r: Option<&str>| plan(r, big);
+        assert_eq!(p(Some("bytes=0-")), Plan::Part(0, RANGE_CAP - 1));
+        assert_eq!(
+            p(Some("bytes=-1073741824")),
+            Plan::Part(big - (1 << 30), big - (1 << 30) + RANGE_CAP - 1)
+        );
+        assert_eq!(p(Some("bytes=18446744073709551614-")), Plan::Unsatisfiable);
+        assert_eq!(p(None), Plan::Part(0, RANGE_CAP - 1));
+        assert_eq!(plan(None, FULL_CAP), Plan::Full);
+    }
+}

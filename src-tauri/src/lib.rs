@@ -3,7 +3,7 @@ mod domain;
 mod shared;
 
 use app::state::AppState;
-use domain::{settings, workspace};
+use domain::{media, settings, workspace};
 use std::sync::{Mutex, RwLock};
 use tauri::Manager;
 
@@ -24,6 +24,7 @@ pub fn run() {
         ))
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
+        .register_asynchronous_uri_scheme_protocol(media::SCHEME, media::protocol)
         .manage(app::updater::UpdateState::default())
         .setup(|app| {
             // A DB open failure aborts setup; add an error dialog (tauri-plugin-dialog)
