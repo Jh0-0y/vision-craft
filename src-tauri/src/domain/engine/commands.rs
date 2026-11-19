@@ -105,3 +105,20 @@ pub fn delete_engine(
     }
     super::remove(&paths(&app)?, &state.db.lock().unwrap())
 }
+
+/// Puts `status_text` on the clipboard. Also run from the Help menu.
+#[tauri::command]
+pub fn copy_engine_status(app: AppHandle) -> AppResult<()> {
+    use tauri_plugin_clipboard_manager::ClipboardExt;
+    let state = app.state::<AppState>();
+    let installing = app.state::<Installing>();
+    let s = super::status(
+        &paths(&app)?,
+        &state.db.lock().unwrap(),
+        installing.0.load(Ordering::SeqCst),
+    )?;
+    let text = super::status_text(&app.package_info().version.to_string(), &s);
+    app.clipboard()
+        .write_text(text)
+        .map_err(|e| AppError::Io(std::io::Error::other(e.to_string())))
+}

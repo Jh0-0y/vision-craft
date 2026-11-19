@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import DatasetList from "@/domain/dataset/components/DatasetList";
 import styles from "@/domain/dataset/components/Datasets.module.css";
@@ -9,13 +9,27 @@ import {
   useDatasets,
   useImportDropped,
 } from "@/domain/dataset/queries/dataset";
+import { useDownloads } from "@/domain/components/queries/components";
+import { copyEngineStatus } from "@/domain/engine/apis/engine";
+import InstallScreen, {
+  EngineMissingDialog,
+  SwitchBanner,
+  UpdateBanner,
+} from "@/domain/engine/components/InstallScreen";
+import {
+  useEngineInstall,
+  useEngineStatus,
+} from "@/domain/engine/queries/engine";
 import { usePickWorkspace } from "@/domain/workspace/queries/workspace";
 import ErrorAlert from "@/shared/components/error/ErrorAlert";
 import { IconButton } from "@/shared/components/ui/Button";
-import { EmptyState } from "@/shared/components/ui/Feedback";
+import { EmptyState, Toast } from "@/shared/components/ui/Feedback";
+import Button from "@/shared/components/ui/Button";
 import Icon from "@/shared/components/ui/Icon";
 import useMenuEvent, { MENU } from "@/shared/hooks/useMenuEvent";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
+import type { AppError } from "@/shared/api/common.dto";
+import { errorMessage } from "@/utils/errorMessage";
 
 import { Menu } from "@tauri-apps/api/menu";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -30,12 +44,36 @@ export default function DatasetsScreen({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [sidebar, setSidebar] = useState(true);
   const [adding, setAdding] = useState(false);
+  const [page, setPage] = useState<"datasets" | "install">("datasets");
+  const [missing, setMissing] = useState<"train" | "data" | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
 
   // queries
   const { datasets } = useDatasets(session);
   const { pick } = usePickWorkspace();
   const selected = datasets.find((d) => d.id === selectedId) ?? datasets[0];
   const dropping = useDropImport(selected?.id);
+  const { engine } = useEngineStatus();
+  // Live here, not in the Setup page, so progress survives leaving it (H23 toast too).
+  const downloads = useDownloads(
+    useCallback(
+      (e: { name: string; error: unknown }) =>
+        !e.error && setToast(t.install.doneComponent(e.name)),
+      [t],
+    ),
+  );
+  const engineInstall = useEngineInstall(
+    useCallback(
+      (e: { error: unknown }) => !e.error && setToast(t.install.doneEngine),
+      [t],
+    ),
+  );
+  const engineReady = !!engine?.installed && !engine.updateNeeded;
+  const copyStatus = () =>
+    void copyEngineStatus().then(
+      () => setToast(t.install.copied),
+      (e: AppError) => setToast(errorMessage(e, t.errors)),
+    );
 
   useMenuEvent(MENU.toggleSidebar, () => setSidebar((v) => !v));
   useMenuEvent(MENU.command, (c) => {
@@ -44,6 +82,11 @@ export default function DatasetsScreen({
       setAdding(true);
     } else if (c === "change_workspace") {
       pick();
+    } else if (c === "start_training" || c === "new_train_data") {
+      // shortcut: training screens come in P4; until then only the no-engine path exists.
+      if (!engineReady) {
+        setMissing(c === "start_training" ? "train" : "data");
+      }
     }
   });
   // ⌃⌘S shows or hides the sidebar (Finder, Mail).
@@ -90,11 +133,31 @@ export default function DatasetsScreen({
           <DatasetList
             session={session}
             datasets={datasets}
-            selectedId={selected?.id}
-            onSelect={setSelectedId}
+            selectedId={page === "datasets" ? selected?.id : undefined}
+            onSelect={(id) => {
+              setSelectedId(id);
+              setPage("datasets");
+            }}
             adding={adding}
             onAdding={setAdding}
           />
+          <nav className={styles.sideBottom} aria-label={t.install.nav}>
+            <button
+              type="button"
+              className={styles.item}
+              aria-current={page === "install" ? "page" : undefined}
+              onClick={() => setPage("install")}
+            >
+              <Icon name="package" />
+              <span className={styles.label}>{t.install.nav}</span>
+              {engine && !engineReady && (
+                <span className={styles.needed}>
+                  <Icon name="alert-triangle" size="sm" />
+                  {t.install.needed(1)}
+                </span>
+              )}
+            </button>
+          </nav>
         </aside>
       )}
       <main className={styles.main}>
@@ -104,17 +167,40 @@ export default function DatasetsScreen({
             label={`${sidebar ? t.datasets.hideSidebar : t.datasets.showSidebar} (⌃⌘S)`}
             onClick={() => setSidebar(!sidebar)}
           />
-          <div className={styles.title} data-tauri-drag-region>
-            <b>{selected?.name ?? "VisionCraft"}</b>
-            <span>
-              {selected
-                ? t.datasets.imageCount(selected.imageCount)
-                : t.datasets.datasetCount(datasets.length)}
-            </span>
-          </div>
+          {page === "install" ? (
+            <div className={styles.title} data-tauri-drag-region>
+              <b>{t.install.title}</b>
+              <span>{t.install.cardCount(2)}</span>
+            </div>
+          ) : (
+            <div className={styles.title} data-tauri-drag-region>
+              <b>{selected?.name ?? "VisionCraft"}</b>
+              <span>
+                {selected
+                  ? t.datasets.imageCount(selected.imageCount)
+                  : t.datasets.datasetCount(datasets.length)}
+              </span>
+            </div>
+          )}
         </header>
         <ErrorAlert />
-        {selected ? (
+        {page === "install" ? (
+          <>
+            <SwitchBanner
+              engine={engine}
+              onSwitch={() => engineInstall.install("win-cuda")}
+            />
+            <InstallScreen
+              engine={engine}
+              engineInstall={engineInstall}
+              downloads={downloads}
+              onCopy={copyStatus}
+            />
+          </>
+        ) : (
+          <UpdateBanner engine={engine} onOpen={() => setPage("install")} />
+        )}
+        {page === "install" ? null : selected ? (
           <ImageGrid key={selected.id} session={session} dataset={selected} />
         ) : (
           <div className={styles.fill}>
@@ -137,6 +223,24 @@ export default function DatasetsScreen({
           </div>
         )}
         <ImportBar session={session} datasets={datasets} />
+        {toast && (
+          <Toast
+            title={toast}
+            actions={
+              <Button onClick={() => setToast(null)}>{t.install.close}</Button>
+            }
+          />
+        )}
+        {missing && (
+          <EngineMissingDialog
+            reason={missing}
+            onClose={() => setMissing(null)}
+            onOpen={() => {
+              setMissing(null);
+              setPage("install");
+            }}
+          />
+        )}
       </main>
     </div>
   );

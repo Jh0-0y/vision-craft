@@ -32,6 +32,8 @@ const COMMANDS: &[&str] = &[
     "duplicate",
     "delete_box",
     "manage_classes",
+    "new_train_data",
+    "start_training",
 ];
 
 /// The key a page shortcut uses on this OS, appended to a menu label.
@@ -118,6 +120,16 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         ],
     )?;
 
+    // Only the way in for now: without an engine both lead to the install page (S18a).
+    let new_train_data = item("new_train_data", l.new_train_data.into(), None)?;
+    let start_training = item(
+        "start_training",
+        l.start_training.into(),
+        Some("CmdOrCtrl+R"),
+    )?;
+    let train = Submenu::with_items(app, l.train_menu, true, &[&new_train_data, &start_training])?;
+    let copy_engine = item("copy_engine_status", l.copy_engine_status.into(), None)?;
+
     #[cfg(target_os = "macos")]
     {
         use tauri::menu::MenuItemKind;
@@ -151,8 +163,12 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
                 &sep()?,
             ])?;
         }
+        if let Some(MenuItemKind::Submenu(help)) = items.last() {
+            help.append(&copy_engine)?;
+        }
         // Before Window and Help.
         menu.insert(&label, items.len().saturating_sub(2))?;
+        menu.insert(&train, items.len().saturating_sub(1))?;
         Ok(menu)
     }
 
@@ -186,7 +202,8 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
                 &zoom_fit,
             ],
         )?;
-        Menu::with_items(app, &[&file, &view, &label])
+        let help = Submenu::with_items(app, l.help_menu, true, &[&copy_engine])?;
+        Menu::with_items(app, &[&file, &view, &label, &train, &help])
     }
 }
 
@@ -196,6 +213,11 @@ pub fn on_event(app: &AppHandle, event: MenuEvent) {
     };
     match event.id().as_ref() {
         "settings" => window::show_settings(app),
+        "copy_engine_status" => {
+            if let Err(e) = crate::domain::engine::commands::copy_engine_status(app.clone()) {
+                log::warn!("copy engine status: {e}");
+            }
+        }
         "mark_negative" => send(MARK_NEGATIVE, ""),
         "import_images" => send(IMPORT_IMAGES, ""),
         "import_yolo" => send(IMPORT_YOLO, ""),

@@ -39,6 +39,12 @@ pub struct Labels {
     pub duplicate: &'static str,
     pub delete_box: &'static str,
     pub manage_classes: &'static str,
+    pub train_menu: &'static str,
+    pub new_train_data: &'static str,
+    pub start_training: &'static str,
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
+    pub help_menu: &'static str,
+    pub copy_engine_status: &'static str,
 }
 
 /// Same rule as the frontend `resolveLocale`: "system" follows the OS language.
@@ -88,6 +94,11 @@ pub fn labels(locale: &str) -> Labels {
             duplicate: "복제",
             delete_box: "박스 지우기",
             manage_classes: "클래스 관리…",
+            train_menu: "학습",
+            new_train_data: "새 학습 데이터…",
+            start_training: "학습 시작…",
+            help_menu: "도움말",
+            copy_engine_status: "엔진 상태 복사",
         }
     } else {
         Labels {
@@ -121,6 +132,11 @@ pub fn labels(locale: &str) -> Labels {
             duplicate: "Duplicate",
             delete_box: "Delete Box",
             manage_classes: "Manage Classes…",
+            train_menu: "Train",
+            new_train_data: "New Training Data…",
+            start_training: "Start Training…",
+            help_menu: "Help",
+            copy_engine_status: "Copy Engine Status",
         }
     }
 }

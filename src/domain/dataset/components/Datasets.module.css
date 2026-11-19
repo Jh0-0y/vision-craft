@@ -114,6 +114,31 @@ button.item:active {
   white-space: nowrap;
 }
 
+/* Setup item pinned to the bottom (S17). */
+.sideBottom {
+  margin-top: auto;
+  padding: var(--space-2);
+  border-top: var(--border-width) solid var(--border);
+}
+
+.needed {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  height: 20px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--warning-bg);
+  color: var(--warning);
+  font-size: var(--type-label-size);
+  font-weight: var(--type-label-weight);
+}
+
+.item .needed svg {
+  color: var(--warning);
+}
+
 .count {
   color: var(--text-muted);
   font-size: var(--type-caption-size);

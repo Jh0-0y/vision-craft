@@ -1,0 +1,90 @@
+import { useEffect, useState } from "react";
+
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+
+import {
+  deleteComponent,
+  downloadComponent,
+  listComponents,
+} from "@/domain/components/apis/components";
+import {
+  type ComponentFinished,
+  type ComponentProgress,
+  type ComponentState,
+  FINISHED_EVENT,
+  PROGRESS_EVENT,
+} from "@/domain/components/apis/components.dto";
+import type { AppError } from "@/shared/api/common.dto";
+
+import { listen } from "@tauri-apps/api/event";
+
+export const COMPONENTS_QUERY_KEY = ["components", "list"];
+
+export function useComponents() {
+  const { data } = useQuery<ComponentState[]>({
+    queryKey: COMPONENTS_QUERY_KEY,
+    queryFn: listComponents,
+  });
+
+  return { components: data ?? [] };
+}
+
+/** Live downloads by name, and the last failure per name. Refreshes the list when one ends. */
+export function useDownloads(onFinished?: (e: ComponentFinished) => void) {
+  const queryClient = useQueryClient();
+  const [progress, setProgress] = useState<Record<string, ComponentProgress>>(
+    {},
+  );
+  const [failed, setFailed] = useState<Record<string, AppError>>({});
+
+  useEffect(() => {
+    const unProgress = listen<ComponentProgress>(PROGRESS_EVENT, (e) =>
+      setProgress((p) => ({ ...p, [e.payload.name]: e.payload })),
+    );
+    const unFinished = listen<ComponentFinished>(FINISHED_EVENT, (e) => {
+      const { name, error } = e.payload;
+      setProgress((m) => without(m, name));
+      setFailed((m) => (error ? { ...m, [name]: error } : without(m, name)));
+      void queryClient.invalidateQueries({ queryKey: COMPONENTS_QUERY_KEY });
+      onFinished?.(e.payload);
+    });
+
+    return () => {
+      void unProgress.then((fn) => fn());
+      void unFinished.then((fn) => fn());
+    };
+  }, [queryClient, onFinished]);
+
+  const { mutate: start } = useMutation<void, AppError, string>({
+    mutationKey: ["components", "download"],
+    mutationFn: downloadComponent,
+    onMutate: (name) => {
+      setFailed((m) => without(m, name));
+      setProgress((p) => ({ ...p, [name]: { name, done: 0, total: 0 } }));
+    },
+    onError: (err, name) => {
+      setProgress((m) => without(m, name));
+      setFailed((f) => ({ ...f, [name]: err }));
+    },
+  });
+
+  return { progress, failed, download: start };
+}
+
+export function useDeleteComponent() {
+  const queryClient = useQueryClient();
+  const { mutate } = useMutation<void, AppError, string>({
+    mutationKey: ["components", "delete"],
+    mutationFn: deleteComponent,
+    onSettled: () =>
+      queryClient.invalidateQueries({ queryKey: COMPONENTS_QUERY_KEY }),
+  });
+
+  return { remove: mutate };
+}
+
+function without<T>(m: Record<string, T>, name: string) {
+  const next = { ...m };
+  delete next[name];
+  return next;
+}

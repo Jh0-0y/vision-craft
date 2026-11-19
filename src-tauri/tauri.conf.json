@@ -83,7 +83,10 @@
       "resources/worker/": "worker/",
       "resources/engine/": "engine/"
     },
-    "externalBin": ["binaries/uv"]
+    "externalBin": ["binaries/uv"],
+    "macOS": {
+      "minimumSystemVersion": "15.0"
+    }
   },
   "plugins": {
     "updater": {

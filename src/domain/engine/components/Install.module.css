@@ -1,0 +1,256 @@
+/* F7 Setup page (S17): one card per component. */
+.page {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-height: 0;
+  padding: var(--space-4) var(--space-6);
+  overflow: auto;
+  background: var(--surface);
+}
+
+.head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: var(--space-1);
+}
+
+.head h2 {
+  margin: 0;
+  font-size: var(--type-heading-size);
+  line-height: var(--type-heading-line-height);
+  font-weight: var(--type-heading-weight);
+}
+
+.head p,
+.desc,
+.muted {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.card {
+  display: grid;
+  grid-template-columns: 32px 1fr auto;
+  gap: var(--space-1) var(--space-3);
+  align-items: start;
+  padding: var(--space-3) var(--space-4);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.card > svg {
+  margin-top: 2px;
+  color: var(--text-muted);
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.body b {
+  font-weight: var(--type-body-strong-weight);
+}
+
+.side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-1);
+  min-width: 220px;
+}
+
+.acts {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.size {
+  color: var(--text-muted);
+  font-size: var(--type-caption-size);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* uv's latest line can be long. */
+.line {
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wide {
+  grid-column: 2 / -1;
+}
+
+.devrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--type-caption-size);
+}
+
+.devrow b {
+  color: var(--text);
+  font-weight: var(--type-label-weight);
+}
+
+.grow {
+  flex: 1;
+}
+
+.hint {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+  color: var(--warning);
+  font-size: var(--type-caption-size);
+}
+
+.hint svg {
+  flex: none;
+  margin-top: 1px;
+}
+
+.hint b {
+  color: var(--text);
+}
+
+.bar {
+  width: 200px;
+}
+
+/* The engine install reports lines, not bytes. */
+.busy {
+  width: 200px;
+  height: 6px;
+  overflow: hidden;
+  border-radius: var(--radius-full);
+  background: var(--surface-active);
+}
+
+.busy i {
+  display: block;
+  width: 30%;
+  height: 100%;
+  border-radius: var(--radius-full);
+  background: var(--accent);
+  animation: slide 1.4s var(--easing-standard) infinite;
+}
+
+@keyframes slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(340%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .busy i {
+    width: 100%;
+    animation: none;
+    opacity: 0.5;
+  }
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.table td {
+  height: 36px;
+  padding: 0 var(--space-2);
+  border-top: var(--border-width) solid var(--border);
+}
+
+.table td:first-child {
+  padding-left: 0;
+}
+
+.table .r {
+  padding-right: 0;
+  text-align: right;
+}
+
+.table .num {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.state {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: 20px;
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  font-size: var(--type-caption-size);
+  font-weight: var(--type-label-weight);
+  white-space: nowrap;
+}
+
+.ok {
+  background: var(--success-bg);
+  color: var(--success);
+}
+
+.warn {
+  background: var(--warning-bg);
+  color: var(--warning);
+}
+
+.danger {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.foot {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--type-caption-size);
+}
+
+.foot svg {
+  flex: none;
+  margin-top: 1px;
+}
+
+/* S18b / H15 strip under the toolbar. */
+.banner {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-4);
+  border-bottom: var(--border-width) solid var(--border);
+  background: var(--info-bg);
+  color: var(--info);
+}
+
+.banner b {
+  font-weight: var(--type-body-strong-weight);
+}
+
+.banner span {
+  color: var(--text);
+}

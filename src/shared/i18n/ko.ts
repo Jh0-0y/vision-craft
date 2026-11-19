@@ -223,6 +223,81 @@ export const ko: Dict = {
       `“${from}”을(를) “${into}”에 합칠까요? 이미지 ${n}장이 바뀌어요.`,
     imageCount: (n: number) => `${n}장`,
   },
+  install: {
+    title: "설치",
+    nav: "설치",
+    needed: (n: number) => `${n}개 필요`,
+    cardCount: (n: number) => `구성 요소 ${n}개`,
+    intro:
+      "필요한 것만 골라 받습니다. 이미지 넣기, YOLO 데이터셋 넣기, 라벨링은 설치 없이 쓸 수 있습니다.",
+    engine: "학습 엔진",
+    engineDesc:
+      "Python · PyTorch · Ultralytics. 동영상 넣기(프레임 뽑기), 학습 데이터 만들기(타일), 학습, 점수 계산, 추론 테스트에 필요합니다.",
+    download: "받기",
+    cpuDownload: "CPU용으로 받기",
+    remove: "지우기",
+    removeNamed: (name: string) => `${name} 지우기`,
+    retry: "다시 시도",
+    resume: "이어 받기",
+    update: "업데이트",
+    installed: "설치됨",
+    received: "받음",
+    failed: "받기 실패",
+    noSpace: (need: string) => `공간 부족 · ${need} 필요`,
+    updateNeededChip: "업데이트 필요",
+    installing: "설치하는 중…",
+    used: (size: string) => `${size} 사용`,
+    progress: (done: string, total: string) => `${total} 중 ${done}`,
+    resumeNote: (done: string, total: string) =>
+      `받은 곳부터 이어서 받습니다(${total} 중 ${done}).`,
+    fitsMac: "이 Mac에 맞는 종류",
+    fitsPc: "이 PC에 맞는 종류",
+    installedTag: "(설치됨)",
+    copyStatus: "엔진 상태 복사",
+    copied: "엔진 상태를 복사했습니다",
+    oldMacos: "macOS 15 이상이 필요합니다.",
+    oldMacosNote:
+      "학습 엔진이 GPU(MPS)를 쓰려면 macOS 15 이상이어야 합니다. macOS를 업데이트한 뒤 다시 열어 주세요. 이미지 넣기와 라벨링은 지금도 쓸 수 있습니다.",
+    oldGpu: "이 GPU로는 학습할 수 없어 CPU로 학습합니다.",
+    oldGpuNote: (gpu: string) =>
+      `${gpu}은(는) 지금 학습 엔진이 지원하는 GPU 세대보다 오래되었습니다. CPU로도 학습·추론은 모두 되지만 훨씬 느립니다.`,
+    oldDriver: "NVIDIA 드라이버가 오래되었습니다(580 이상 필요).",
+    oldDriverNote:
+      "드라이버를 업데이트한 뒤 앱을 다시 열면 GPU용으로 받을 수 있습니다. 지금 바로 쓰려면 CPU용으로 받으세요(나중에 GPU용으로 바꿀 수 있습니다).",
+    weights: "사전학습 가중치",
+    weightsDesc:
+      "학습을 시작할 모델 크기마다 따로 받습니다. 학습을 시작할 때 받아도 됩니다.",
+    weightsSource: "받는 곳과 체크섬은 앱에 들어 있습니다",
+    weightSize: {
+      n: "· 가장 작음 · 빠름",
+      s: "· 작음",
+      m: "· 중간 크기",
+      l: "· 큼",
+      x: "· 가장 큼 · 느림",
+    } as Record<string, string>,
+    foot: "구성 요소는 앱 데이터 폴더에 둡니다. 앱을 업데이트해도 다시 받지 않습니다. 인터넷 연결이 필요합니다.",
+    switchTitle: "GPU용으로 바꿀 수 있습니다",
+    switchNote:
+      "NVIDIA 드라이버가 새로 설치되었습니다. 지금은 CPU용 엔진입니다.",
+    switchAction: "GPU용으로 바꾸기",
+    switchAsk: "학습 엔진을 GPU용으로 바꿀까요?",
+    switchBody:
+      "PyTorch를 다시 받습니다. 다 받을 때까지 학습할 수 없습니다. 지금의 CPU용은 바꾼 뒤 지웁니다.",
+    later: "나중에",
+    switchConfirm: "받고 바꾸기",
+    missingTitle: "학습 엔진이 필요합니다",
+    missingTrain:
+      "학습하려면 학습 엔진(Python · PyTorch · Ultralytics)이 있어야 합니다. 받는 동안 다른 일을 해도 됩니다.",
+    missingData:
+      "학습 데이터(나누기·타일)를 만들려면 학습 엔진(Python · PyTorch · Ultralytics)이 있어야 합니다. 받는 동안 다른 일을 해도 됩니다.",
+    toInstall: "설치 페이지로",
+    close: "닫기",
+    updateTitle: "학습 엔진 업데이트가 필요합니다",
+    updateNote:
+      "앱이 업데이트되어 엔진 버전이 바뀌었습니다. 업데이트 전에는 학습·추론을 할 수 없습니다.",
+    doneEngine: "학습 엔진을 설치했습니다",
+    doneComponent: (name: string) => `${name}을(를) 받았습니다`,
+  },
   errors: {
     INVALID_INPUT: "허용되지 않는 값이에요.",
     DB: "데이터베이스에 저장하지 못했어요.",

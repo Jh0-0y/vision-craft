@@ -228,6 +228,81 @@ export const en = {
     imageCount: (n: number) => `${n}`,
   },
   /** Keyed by `AppError.code` (src-tauri/src/shared/error.rs). */
+  install: {
+    title: "Setup",
+    nav: "Setup",
+    needed: (n: number) => `${n} needed`,
+    cardCount: (n: number) => (n === 1 ? "1 component" : `${n} components`),
+    intro:
+      "Download only what you need. Importing images and YOLO datasets and labeling work without setup.",
+    engine: "Training engine",
+    engineDesc:
+      "Python · PyTorch · Ultralytics. Needed for importing videos (frame extraction), making training data (tiles), training, scoring and test inference.",
+    download: "Download",
+    cpuDownload: "Download CPU build",
+    remove: "Remove",
+    removeNamed: (name: string) => `Remove ${name}`,
+    retry: "Try again",
+    resume: "Resume",
+    update: "Update",
+    installed: "Installed",
+    received: "Downloaded",
+    failed: "Download failed",
+    noSpace: (need: string) => `Not enough space · ${need} needed`,
+    updateNeededChip: "Update needed",
+    installing: "Installing…",
+    used: (size: string) => `${size} used`,
+    progress: (done: string, total: string) => `${done} of ${total}`,
+    resumeNote: (done: string, total: string) =>
+      `Resumes from where it stopped (${done} of ${total}).`,
+    fitsMac: "Build for this Mac",
+    fitsPc: "Build for this PC",
+    installedTag: "(installed)",
+    copyStatus: "Copy engine status",
+    copied: "Engine status copied",
+    oldMacos: "Needs macOS 15 or later.",
+    oldMacosNote:
+      "The training engine needs macOS 15 or later to use the GPU (MPS). Update macOS, then open the app again. Importing images and labeling work now.",
+    oldGpu: "This GPU can't train, so training runs on the CPU.",
+    oldGpuNote: (gpu: string) =>
+      `${gpu} is older than the GPUs the training engine supports. Training and inference all work on the CPU, only much slower.`,
+    oldDriver: "The NVIDIA driver is too old (580 or later needed).",
+    oldDriverNote:
+      "Update the driver and reopen the app to get the GPU build. To start now, download the CPU build (you can switch to the GPU build later).",
+    weights: "Pretrained weights",
+    weightsDesc:
+      "Downloaded per model size. You can also get them when you start training.",
+    weightsSource: "Sources and checksums are built into the app",
+    weightSize: {
+      n: "· smallest · fastest",
+      s: "· small",
+      m: "· medium",
+      l: "· large",
+      x: "· largest · slowest",
+    } as Record<string, string>,
+    foot: "Components live in the app data folder. App updates don't download them again. Needs an internet connection.",
+    switchTitle: "You can switch to the GPU build",
+    switchNote:
+      "A new NVIDIA driver is installed. The engine is the CPU build now.",
+    switchAction: "Switch to GPU build",
+    switchAsk: "Switch the training engine to the GPU build?",
+    switchBody:
+      "PyTorch is downloaded again, and training is unavailable until it finishes. The CPU build is removed after the switch.",
+    later: "Later",
+    switchConfirm: "Download and switch",
+    missingTitle: "The training engine is needed",
+    missingTrain:
+      "Training needs the training engine (Python · PyTorch · Ultralytics). You can keep working while it downloads.",
+    missingData:
+      "Making training data (split · tiles) needs the training engine (Python · PyTorch · Ultralytics). You can keep working while it downloads.",
+    toInstall: "Go to Setup",
+    close: "Close",
+    updateTitle: "The training engine needs an update",
+    updateNote:
+      "The app was updated and its engine version changed. Training and inference are unavailable until you update.",
+    doneEngine: "Training engine installed",
+    doneComponent: (name: string) => `${name} downloaded`,
+  },
   errors: {
     INVALID_INPUT: "That value isn't allowed.",
     DB: "Couldn't save to the database.",

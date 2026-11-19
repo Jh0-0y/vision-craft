@@ -387,6 +387,42 @@ pub fn status(paths: &Paths, conn: &Connection, installing: bool) -> AppResult<E
     })
 }
 
+/// Plain text for "엔진 상태 복사" (ADR-002 decision 16): pasted into bug reports.
+pub fn status_text(app_version: &str, s: &EngineStatus) -> String {
+    let opt = |v: &Option<String>| v.clone().unwrap_or_else(|| "-".into());
+    let mut out = format!(
+        "VisionCraft {app_version} ({} {})\nchoice: {} reason: {} gpu: {}\n",
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        name(&s.choice.variant),
+        name(&s.choice.reason),
+        opt(&s.choice.gpu),
+    );
+    match &s.installed {
+        None => out.push_str("installed: none\n"),
+        Some(i) => out.push_str(&format!(
+            "installed: {}\ndevice: {}\ngpu: {}\npython: {}\ntorch: {}\nultralytics: {}\nlock: {}\nupdate needed: {}\n",
+            name(&i.variant),
+            i.device,
+            opt(&i.gpu),
+            i.python_full,
+            i.torch,
+            i.ultralytics,
+            i.lock_sha256,
+            s.update_needed,
+        )),
+    }
+    out
+}
+
+/// A unit enum's serde name (`mac-arm64`); `-` for `None`.
+fn name<T: serde::Serialize>(v: &T) -> String {
+    match serde_json::to_value(v) {
+        Ok(serde_json::Value::String(s)) => s,
+        _ => "-".into(),
+    }
+}
+
 fn dir_bytes(dir: &Path) -> u64 {
     let Ok(rd) = fs::read_dir(dir) else { return 0 };
     rd.flatten()
@@ -423,6 +459,27 @@ pub fn remove_variant(paths: &Paths, v: Variant) -> AppResult<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn status_text_names_the_build() {
+        let s = EngineStatus {
+            choice: Choice {
+                variant: Some(Variant::WinCpu),
+                reason: Some(Reason::OldGpu),
+                gpu: Some("GTX 1080".into()),
+            },
+            installed: None,
+            update_needed: false,
+            installing: false,
+            disk_bytes: 0,
+        };
+        let t = super::status_text("0.1.0", &s);
+        assert!(
+            t.contains("choice: win-cpu reason: old-gpu gpu: GTX 1080"),
+            "{t}"
+        );
+        assert!(t.contains("installed: none"), "{t}");
+    }
+
     use super::model::Gpu;
     use super::*;
 

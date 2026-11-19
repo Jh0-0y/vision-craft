@@ -24,6 +24,7 @@ pub fn run() {
         ))
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
         // Main window size and place survive restarts; settings is fixed-size and centered.
         .plugin(
             tauri_plugin_window_state::Builder::new()
@@ -105,6 +106,7 @@ pub fn run() {
             engine::commands::get_engine_status,
             engine::commands::install_engine,
             engine::commands::delete_engine,
+            engine::commands::copy_engine_status,
             job::commands::stop_job,
         ])
         .build(tauri::generate_context!())
