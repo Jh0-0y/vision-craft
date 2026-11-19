@@ -190,6 +190,12 @@ function EngineCard({
         {t.install.used(formatBytes(engine.diskBytes))}
       </span>
     );
+  } else if (!busy && engine.downloadBytes !== null) {
+    size = (
+      <span className={styles.size}>
+        {t.install.downloadSize(formatBytes(engine.downloadBytes))}
+      </span>
+    );
   }
 
   return (

@@ -88,4 +88,6 @@ pub struct EngineStatus {
     pub installing: bool,
     /// Bytes under `engine/` on disk.
     pub disk_bytes: u64,
+    /// About how much installing (or updating) the build downloads; from the bundled size.json.
+    pub download_bytes: Option<u64>,
 }

@@ -453,16 +453,36 @@ pub fn update_needed(paths: &Paths, v: Variant) -> bool {
     installed.is_none() || installed != sha256_file(&paths.bundled_lock(v)).ok()
 }
 
+/// `size.json` from `scripts/engine-size.mjs`; `None` if it is missing or unreadable.
+fn download_bytes(paths: &Paths, v: Variant) -> Option<u64> {
+    let json = fs::read(
+        paths
+            .resources
+            .join("engine")
+            .join(v.dir())
+            .join("size.json"),
+    )
+    .ok()?;
+    serde_json::from_slice::<serde_json::Value>(&json).ok()?["bytes"].as_u64()
+}
+
 pub fn status(paths: &Paths, conn: &Connection, installing: bool) -> AppResult<EngineStatus> {
     let installed = installed(conn)?;
+    let choice = choose_variant(&detect_platform());
+    let download = installed
+        .as_ref()
+        .map(|i| i.variant)
+        .or(choice.variant)
+        .and_then(|v| download_bytes(paths, v));
     Ok(EngineStatus {
-        choice: choose_variant(&detect_platform()),
         update_needed: installed
             .as_ref()
             .is_some_and(|i| update_needed(paths, i.variant)),
+        choice,
         installed,
         installing,
         disk_bytes: dir_bytes(&paths.engine()),
+        download_bytes: download,
     })
 }
 
@@ -567,6 +587,7 @@ mod tests {
             update_needed: false,
             installing: false,
             disk_bytes: 0,
+            download_bytes: None,
         };
         let t = super::status_text("0.1.0", &s);
         assert!(
@@ -700,6 +721,18 @@ mod tests {
             "UV_PROJECT_ENVIRONMENT",
         ] {
             assert!(uv.contains(&k), "{k} missing: {uv:?}");
+        }
+    }
+
+    /// `scripts/engine-size.test.mjs` checks the numbers; here only that Rust can read them.
+    #[test]
+    fn reads_bundled_download_sizes() {
+        let p = paths(Path::new("/nowhere"));
+        for v in Variant::ALL {
+            assert!(
+                download_bytes(&p, v).is_some_and(|n| n > 100_000_000),
+                "{v:?}"
+            );
         }
     }
 

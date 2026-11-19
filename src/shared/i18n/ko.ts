@@ -256,6 +256,7 @@ export const ko: Dict = {
     updateNeededChip: "업데이트 필요",
     installing: "설치하는 중…",
     used: (size: string) => `${size} 사용`,
+    downloadSize: (size: string) => `받기 약 ${size}`,
     progress: (done: string, total: string) => `${total} 중 ${done}`,
     resumeNote: (done: string, total: string) =>
       `받은 곳부터 이어서 받습니다(${total} 중 ${done}).`,

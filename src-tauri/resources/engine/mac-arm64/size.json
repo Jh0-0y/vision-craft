@@ -1,0 +1,9 @@
+{
+  "python": {
+    "version": "3.13.14",
+    "url": "https://releases.astral.sh/github/python-build-standalone/releases/download/20260718/cpython-3.13.14%2B20260718-aarch64-apple-darwin-install_only_stripped.tar.gz",
+    "bytes": 25123487
+  },
+  "unsized": {},
+  "bytes": 291829465
+}

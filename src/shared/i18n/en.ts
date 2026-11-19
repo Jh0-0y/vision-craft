@@ -268,6 +268,7 @@ export const en = {
     updateNeededChip: "Update needed",
     installing: "Installing…",
     used: (size: string) => `${size} used`,
+    downloadSize: (size: string) => `About ${size} to download`,
     progress: (done: string, total: string) => `${done} of ${total}`,
     resumeNote: (done: string, total: string) =>
       `Resumes from where it stopped (${done} of ${total}).`,

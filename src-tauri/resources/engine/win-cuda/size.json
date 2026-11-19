@@ -1,0 +1,12 @@
+{
+  "python": {
+    "version": "3.13.14",
+    "url": "https://releases.astral.sh/github/python-build-standalone/releases/download/20260718/cpython-3.13.14%2B20260718-x86_64-pc-windows-msvc-install_only_stripped.tar.gz",
+    "bytes": 21875929
+  },
+  "unsized": {
+    "torch-2.14.1+cu130-cp313-cp313-win_amd64.whl": 1990610146,
+    "torchvision-0.29.1+cu130-cp313-cp313-win_amd64.whl": 6566281
+  },
+  "bytes": 2161044705
+}

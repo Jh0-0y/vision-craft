@@ -28,6 +28,8 @@ export type EngineStatus = {
   updateNeeded: boolean;
   installing: boolean;
   diskBytes: number;
+  /** About how much installing or updating downloads; null if the app has no number. */
+  downloadBytes: number | null;
 };
 
 export const ENGINE_PROGRESS_EVENT = "engine://progress";
