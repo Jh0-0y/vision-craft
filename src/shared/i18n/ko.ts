@@ -234,6 +234,7 @@ export const ko: Dict = {
     NOT_A_WORKSPACE: "빈 폴더나 VisionCraft 작업 폴더를 골라 주세요.",
     STALE_LABELS:
       "다른 곳에서 라벨이 바뀌었어요. 다시 불러와 최신 라벨을 보세요.",
+    JOB_BUSY: "다른 작업이 진행 중이에요. 끝난 뒤 다시 해 주세요.",
     UNKNOWN: "문제가 발생했어요.",
     dismiss: "닫기",
   },

@@ -239,6 +239,7 @@ export const en = {
     NOT_A_WORKSPACE:
       "Choose an empty folder or an existing VisionCraft workspace.",
     STALE_LABELS: "These labels changed elsewhere. Reload to see the latest.",
+    JOB_BUSY: "Another task is running. Try again when it finishes.",
     UNKNOWN: "Something went wrong.",
     dismiss: "Dismiss",
   },

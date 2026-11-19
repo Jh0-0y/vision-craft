@@ -23,6 +23,9 @@ pub enum AppError {
     /// Labels changed since the screen loaded them (another window, or a class delete/merge).
     #[error("labels changed since they were loaded")]
     StaleLabels,
+    /// Only one worker job runs at a time (ADR-001 decision 5).
+    #[error("another job is running")]
+    JobBusy,
 }
 
 impl AppError {
@@ -36,6 +39,7 @@ impl AppError {
             AppError::WorkspaceNotFound => "WORKSPACE_NOT_FOUND",
             AppError::NotAWorkspace => "NOT_A_WORKSPACE",
             AppError::StaleLabels => "STALE_LABELS",
+            AppError::JobBusy => "JOB_BUSY",
         }
     }
 }

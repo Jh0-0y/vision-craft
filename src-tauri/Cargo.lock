@@ -4879,6 +4879,7 @@ name = "visioncraft"
 version = "0.0.1"
 dependencies = [
  "image",
+ "libc",
  "log",
  "rusqlite",
  "serde",
@@ -4896,6 +4897,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "uuid",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

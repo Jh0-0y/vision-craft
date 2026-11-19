@@ -1,0 +1,772 @@
+//! Runs the Python worker, one job at a time (ADR-001 decisions 4-7, ADR-003).
+//!
+//! stdin carries start/stop as JSON lines, stdout carries JSON Lines from the worker,
+//! stderr goes to a log file. A job ends with done/failed; anything else is "aborted".
+
+mod model;
+#[cfg(windows)]
+mod winjob;
+
+pub use model::{Event, Expect, Hello, Outdated, Status, WorkerMsg};
+
+use crate::shared::error::{AppError, AppResult};
+use std::ffi::OsString;
+use std::fs::File;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::Duration;
+
+pub const STATUS: &str = "job://status";
+/// One protocol line, newline excluded.
+pub const MAX_LINE: usize = 1 << 20;
+const KEEP_LOGS: usize = 20;
+
+/// How to start one job.
+pub struct Spec {
+    pub id: String,
+    /// `<venv>/bin/python` with args `-I <resources>/worker/main.py`.
+    pub program: PathBuf,
+    pub args: Vec<OsString>,
+    /// An empty folder (`jobs/cwd`), so nothing lands next to the user's files.
+    pub cwd: PathBuf,
+    /// `jobs/logs`; one stderr file per job, the newest 20 kept.
+    pub log_dir: PathBuf,
+    /// The whole environment; see [`worker_env`].
+    pub env: Vec<(&'static str, OsString)>,
+    pub expect: Expect,
+    /// Fields of the start message besides `type`/`job`/`seq`, e.g. `{"kind": "hello"}`.
+    pub start: serde_json::Map<String, serde_json::Value>,
+}
+
+/// The worker gets these and nothing else from the user's environment (security review,
+/// ADR-002 decision 11). Paths are under the app data folder.
+pub fn worker_env(data_dir: &Path) -> Vec<(&'static str, OsString)> {
+    let mut env: Vec<(&'static str, OsString)> = vec![
+        ("YOLO_CONFIG_DIR", data_dir.join("yolo-config").into()),
+        (
+            "TORCH_HOME",
+            data_dir.join("jobs").join("torch-home").into(),
+        ),
+        (
+            "MPLCONFIGDIR",
+            data_dir.join("jobs").join("matplotlib").into(),
+        ),
+        ("YOLO_AUTOINSTALL", "false".into()),
+        ("YOLO_OFFLINE", "true".into()),
+        ("HF_HUB_OFFLINE", "1".into()),
+        ("ULTRALYTICS_SAFE_LOAD", "1".into()),
+        ("TORCH_FORCE_WEIGHTS_ONLY_LOAD", "1".into()),
+        ("OPENCV_IO_MAX_IMAGE_PIXELS", "89478485".into()),
+        (
+            "OPENCV_FFMPEG_CAPTURE_OPTIONS",
+            "protocol_whitelist;file".into(),
+        ),
+    ];
+    #[cfg(not(windows))]
+    env.push(("TMPDIR", std::env::temp_dir().into()));
+    // shortcut: Windows list is unverified (no Windows machine); check on the first Windows run.
+    let inherit: &[&'static str] = if cfg!(windows) {
+        &[
+            "SYSTEMROOT",
+            "WINDIR",
+            "USERPROFILE",
+            "LOCALAPPDATA",
+            "APPDATA",
+            "TEMP",
+            "TMP",
+        ]
+    } else {
+        &["HOME"]
+    };
+    for &k in inherit {
+        if let Some(v) = std::env::var_os(k) {
+            env.push((k, v));
+        }
+    }
+    env
+}
+
+/// Time between a stop request and a forced kill: `max(10s, longest batch × 3 + 5s)`.
+/// `None` (no batch seen yet) means kill now; nothing worth saving has happened.
+pub fn kill_after(longest_batch: Option<Duration>) -> Option<Duration> {
+    longest_batch.map(|b| (b * 3 + Duration::from_secs(5)).max(Duration::from_secs(10)))
+}
+
+type OnEvent = Arc<dyn Fn(Event) + Send + Sync>;
+
+/// App state: the job slot. Only one job runs at a time.
+pub struct Runner {
+    cur: Arc<Mutex<Option<Arc<Live>>>>,
+    grace: fn(Option<Duration>) -> Option<Duration>,
+}
+
+impl Default for Runner {
+    fn default() -> Self {
+        Self {
+            cur: Arc::default(),
+            grace: kill_after,
+        }
+    }
+}
+
+struct Live {
+    child: Mutex<Child>,
+    stdin: Mutex<Option<ChildStdin>>,
+    id: String,
+    on_event: OnEvent,
+    /// Longest batch in ms + 1; 0 = no batch yet.
+    longest_ms: AtomicU64,
+    stop_requested: AtomicBool,
+    deadline_hit: AtomicBool,
+    ended: (Mutex<bool>, Condvar),
+}
+
+impl Live {
+    fn send(&self, msg: serde_json::Value) {
+        if let Some(stdin) = self.stdin.lock().unwrap().as_mut() {
+            // A dead worker shows up as EOF on stdout; nothing to do here.
+            let _ = writeln!(stdin, "{msg}").and_then(|_| stdin.flush());
+        }
+    }
+
+    fn longest_batch(&self) -> Option<Duration> {
+        match self.longest_ms.load(Ordering::Relaxed) {
+            0 => None,
+            ms => Some(Duration::from_millis(ms - 1)),
+        }
+    }
+
+    fn kill(&self) {
+        let mut child = self.child.lock().unwrap();
+        #[cfg(unix)]
+        // The worker leads its own process group; take its data loader children with it.
+        unsafe {
+            libc::kill(-(child.id() as i32), libc::SIGKILL);
+        }
+        let _ = child.kill();
+    }
+}
+
+impl Runner {
+    /// Starts a job and reports through `on_event` from a background thread.
+    /// Fails with `JOB_BUSY` while another job runs.
+    pub fn start(
+        &self,
+        spec: Spec,
+        on_event: impl Fn(Event) + Send + Sync + 'static,
+    ) -> AppResult<()> {
+        let mut cur = self.cur.lock().unwrap();
+        if cur.is_some() {
+            return Err(AppError::JobBusy);
+        }
+        std::fs::create_dir_all(&spec.cwd)?;
+        let log = open_log(&spec.log_dir, &spec.id)?;
+
+        let mut cmd = Command::new(&spec.program);
+        cmd.args(&spec.args)
+            .env_clear()
+            .envs(spec.env.iter().map(|(k, v)| (k, v)))
+            .current_dir(&spec.cwd)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(log);
+        #[cfg(unix)]
+        std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
+        #[cfg(windows)]
+        std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0800_0000); // CREATE_NO_WINDOW
+        let mut child = cmd.spawn()?;
+        #[cfg(windows)]
+        winjob::assign(&child);
+
+        let stdout = child.stdout.take().expect("piped");
+        let live = Arc::new(Live {
+            stdin: Mutex::new(child.stdin.take()),
+            child: Mutex::new(child),
+            id: spec.id,
+            on_event: Arc::new(on_event),
+            longest_ms: AtomicU64::new(0),
+            stop_requested: AtomicBool::new(false),
+            deadline_hit: AtomicBool::new(false),
+            ended: (Mutex::new(false), Condvar::new()),
+        });
+        *cur = Some(live.clone());
+        (live.on_event)(Event::Status(Status::Starting));
+
+        let slot = self.cur.clone();
+        let (expect, start) = (spec.expect, spec.start);
+        std::thread::spawn(move || {
+            let status = drive(&live, stdout, &expect, start);
+            *live.ended.0.lock().unwrap() = true;
+            live.ended.1.notify_all();
+            // Free the slot before the final status so a listener can start the next job.
+            *slot.lock().unwrap() = None;
+            (live.on_event)(Event::Status(status));
+        });
+        Ok(())
+    }
+
+    /// Asks the running job to stop; kills it if it runs past [`kill_after`].
+    pub fn stop(&self) {
+        let Some(live) = self.cur.lock().unwrap().clone() else {
+            return;
+        };
+        if live.stop_requested.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        (live.on_event)(Event::Status(Status::Stopping));
+        let Some(grace) = (self.grace)(live.longest_batch()) else {
+            live.kill();
+            return;
+        };
+        live.send(serde_json::json!({"type": "stop", "job": live.id, "seq": 1}));
+        std::thread::spawn(move || {
+            let (ended, cv) = &live.ended;
+            let ended = cv
+                .wait_timeout_while(ended.lock().unwrap(), grace, |e| !*e)
+                .unwrap();
+            if !*ended.0 {
+                live.deadline_hit.store(true, Ordering::SeqCst);
+                live.kill();
+            }
+        });
+    }
+
+    /// App exit (`RunEvent::Exit`): no grace, the worker must not outlive the app.
+    pub fn kill_now(&self) {
+        if let Some(live) = self.cur.lock().unwrap().as_ref() {
+            live.kill();
+        }
+    }
+}
+
+/// Reads the worker until its stdout closes and decides how the job ended.
+fn drive(
+    live: &Live,
+    stdout: impl Read,
+    expect: &Expect,
+    start: serde_json::Map<String, serde_json::Value>,
+) -> Status {
+    let emit = |e| (live.on_event)(e);
+    let mut r = BufReader::new(stdout);
+    let mut started = false;
+    let mut last: Option<Status> = None;
+    let fail = |detail: String| {
+        live.kill();
+        Some(Status::ProtocolError { detail })
+    };
+    loop {
+        let line = match read_line(&mut r) {
+            Ok(Some(line)) => line,
+            Ok(None) => break,
+            Err(detail) => {
+                last = fail(detail);
+                break;
+            }
+        };
+        let msg = match serde_json::from_slice::<WorkerMsg>(&line) {
+            Ok(msg) => msg,
+            Err(e) => {
+                last = fail(format!("bad message: {e}"));
+                break;
+            }
+        };
+        match msg {
+            WorkerMsg::Hello(h) if !started => {
+                let outdated = outdated(&h, expect);
+                emit(Event::Hello(h));
+                if let Some(reason) = outdated {
+                    live.kill();
+                    last = Some(Status::UpdateNeeded { reason });
+                    break;
+                }
+                let mut msg = start.clone();
+                msg.insert("type".into(), "start".into());
+                msg.insert("job".into(), live.id.clone().into());
+                msg.insert("seq".into(), 0.into());
+                live.send(msg.into());
+                started = true;
+                emit(Event::Status(Status::Running));
+            }
+            _ if !started => {
+                last = fail("first message was not hello".into());
+                break;
+            }
+            WorkerMsg::Hello(_) | WorkerMsg::Frame => {
+                last = fail("unexpected message".into());
+                break;
+            }
+            WorkerMsg::Progress { batch_secs, rest } => {
+                if let Some(s) = batch_secs.filter(|s| s.is_finite() && *s >= 0.0) {
+                    live.longest_ms
+                        .fetch_max((s * 1000.0) as u64 + 1, Ordering::Relaxed);
+                }
+                emit(Event::Progress(rest));
+            }
+            WorkerMsg::Done { result } => {
+                emit(Event::Done(result));
+                last = Some(Status::Done);
+            }
+            WorkerMsg::Failed { code, message } => last = Some(Status::Failed { code, message }),
+        }
+    }
+    wait_exit(live);
+    last.unwrap_or(if live.deadline_hit.load(Ordering::SeqCst) {
+        Status::Killed
+    } else {
+        Status::Aborted
+    })
+}
+
+fn outdated(h: &Hello, expect: &Expect) -> Option<Outdated> {
+    if h.lock_sha256 != expect.lock_sha256 {
+        Some(Outdated::Lock)
+    } else if h.python != expect.python {
+        Some(Outdated::Python)
+    } else {
+        None
+    }
+}
+
+/// One line without its `\n`/`\r\n`; `Err` past [`MAX_LINE`] so a runaway worker can't eat memory.
+fn read_line(r: &mut impl BufRead) -> Result<Option<Vec<u8>>, String> {
+    let mut buf = Vec::new();
+    let n = r
+        .by_ref()
+        .take(MAX_LINE as u64 + 1)
+        .read_until(b'\n', &mut buf)
+        .map_err(|e| e.to_string())?;
+    if n == 0 {
+        return Ok(None);
+    }
+    if buf.last() == Some(&b'\n') {
+        buf.pop();
+    }
+    if buf.last() == Some(&b'\r') {
+        buf.pop();
+    }
+    if buf.len() > MAX_LINE {
+        return Err(format!("line longer than {MAX_LINE} bytes"));
+    }
+    Ok(Some(buf))
+}
+
+/// Reaps the worker without holding the child lock, so `kill` stays possible meanwhile.
+fn wait_exit(live: &Live) {
+    *live.stdin.lock().unwrap() = None;
+    loop {
+        if !matches!(live.child.lock().unwrap().try_wait(), Ok(None)) {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn open_log(dir: &Path, id: &str) -> AppResult<File> {
+    std::fs::create_dir_all(dir)?;
+    prune_logs(dir, KEEP_LOGS - 1)?;
+    let name = format!("{}-{id}.log", crate::domain::dataset::now_ms());
+    Ok(File::create(dir.join(name))?)
+}
+
+/// Keeps the newest `keep` logs. Names start with a 13-digit ms timestamp, so names sort by age.
+fn prune_logs(dir: &Path, keep: usize) -> AppResult<()> {
+    let mut logs: Vec<PathBuf> = std::fs::read_dir(dir)?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.extension().is_some_and(|x| x == "log"))
+        .collect();
+    logs.sort();
+    for p in &logs[..logs.len().saturating_sub(keep)] {
+        std::fs::remove_file(p)?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc;
+
+    const LOCK: &str = "lockhash";
+    const HELLO: &str = r#"{"type":"hello","job":"j","seq":0,"protocol":1,"python":"3.13.14","device":"mps","lock_sha256":"lockhash"}"#;
+
+    fn fast_runner() -> Runner {
+        Runner {
+            cur: Arc::default(),
+            grace: |_| Some(Duration::from_millis(200)),
+        }
+    }
+
+    /// Runs a fake worker (`/bin/sh` script; no PATH, so absolute paths only) and collects events.
+    fn run_in(runner: &Runner, dir: &Path, script: &str) -> mpsc::Receiver<Event> {
+        let path = dir.join("worker.sh");
+        std::fs::write(&path, script).unwrap();
+        let (tx, rx) = mpsc::channel();
+        let tx = Mutex::new(tx);
+        let spec = Spec {
+            id: "j".into(),
+            program: "/bin/sh".into(),
+            args: vec![path.into()],
+            cwd: dir.join("cwd"),
+            log_dir: dir.join("logs"),
+            env: worker_env(dir),
+            expect: Expect {
+                lock_sha256: LOCK.into(),
+                python: "3.13.14".into(),
+            },
+            start: serde_json::json!({"kind": "hello"})
+                .as_object()
+                .unwrap()
+                .clone(),
+        };
+        runner
+            .start(spec, move |e| tx.lock().unwrap().send(e).unwrap())
+            .unwrap();
+        rx
+    }
+
+    fn final_status(rx: &mpsc::Receiver<Event>) -> Status {
+        loop {
+            match rx
+                .recv_timeout(Duration::from_secs(10))
+                .expect("job did not end")
+            {
+                Event::Status(s) if s.is_final() => return s,
+                _ => {}
+            }
+        }
+    }
+
+    fn run(script: &str) -> (Status, tempfile::TempDir) {
+        let dir = tempfile::tempdir().unwrap();
+        let rx = run_in(&Runner::default(), dir.path(), script);
+        (final_status(&rx), dir)
+    }
+
+    /// hello, then wait for the start message (and fail if it is not one).
+    fn script(rest: &str) -> String {
+        format!(
+            "echo '{HELLO}'\nread line\ncase \"$line\" in *'\"type\":\"start\"'*) ;; *) exit 3;; esac\ncase \"$line\" in *'\"kind\":\"hello\"'*) ;; *) exit 4;; esac\n{rest}\n"
+        )
+    }
+
+    #[test]
+    fn done_reports_events_in_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let rx = run_in(
+            &Runner::default(),
+            dir.path(),
+            &script(
+                r#"echo '{"type":"progress","job":"j","seq":1,"epoch":1}'
+echo '{"type":"done","job":"j","seq":2,"result":{"ok":true}}'"#,
+            ),
+        );
+        let mut events = vec![];
+        loop {
+            let e = rx.recv_timeout(Duration::from_secs(10)).unwrap();
+            let end = matches!(&e, Event::Status(s) if s.is_final());
+            events.push(e);
+            if end {
+                break;
+            }
+        }
+        assert!(matches!(events[0], Event::Status(Status::Starting)));
+        assert!(matches!(&events[1], Event::Hello(h) if h.device == "mps"));
+        assert!(matches!(events[2], Event::Status(Status::Running)));
+        assert!(matches!(&events[3], Event::Progress(p) if p["epoch"] == 1));
+        assert_eq!(events[4], Event::Done(serde_json::json!({"ok": true})));
+        assert_eq!(events[5], Event::Status(Status::Done));
+    }
+
+    #[test]
+    fn failed_message_wins() {
+        let (s, _d) = run(&script(
+            r#"echo '{"type":"failed","job":"j","seq":1,"code":"oom","message":"x"}'"#,
+        ));
+        assert_eq!(
+            s,
+            Status::Failed {
+                code: "oom".into(),
+                message: "x".into()
+            }
+        );
+    }
+
+    #[test]
+    fn silent_exit_is_aborted() {
+        let (s, _d) = run(&script("exit 0"));
+        assert_eq!(s, Status::Aborted);
+    }
+
+    #[test]
+    fn non_json_line_is_protocol_error() {
+        let (s, _d) = run(&script("echo 'Ultralytics 8.4 🚀'\n/bin/sleep 30"));
+        assert!(matches!(s, Status::ProtocolError { .. }), "{s:?}");
+    }
+
+    #[test]
+    fn first_message_must_be_hello() {
+        let (s, _d) = run(r#"echo '{"type":"done","job":"j","seq":0}'"#);
+        assert!(matches!(s, Status::ProtocolError { .. }), "{s:?}");
+    }
+
+    #[test]
+    fn line_over_cap_is_protocol_error() {
+        let (s, _d) = run(&script(&format!(
+            "/usr/bin/head -c {} /dev/zero | /usr/bin/tr '\\0' a\n/bin/sleep 30",
+            MAX_LINE + 1
+        )));
+        assert!(matches!(s, Status::ProtocolError { .. }), "{s:?}");
+    }
+
+    #[test]
+    fn line_at_cap_is_read() {
+        let mut r = BufReader::new(&[b'a'; MAX_LINE][..]);
+        assert_eq!(read_line(&mut r).unwrap().unwrap().len(), MAX_LINE);
+        let mut r = BufReader::new(&b"{}\r\n"[..]);
+        assert_eq!(read_line(&mut r).unwrap().unwrap(), b"{}");
+    }
+
+    #[test]
+    fn stop_past_deadline_kills_whole_group() {
+        let dir = tempfile::tempdir().unwrap();
+        let runner = fast_runner();
+        // The sleep is a child of the worker, like a data loader; it holds stdout open too.
+        let rx = run_in(
+            &runner,
+            dir.path(),
+            &script(
+                r#"echo '{"type":"progress","job":"j","seq":1,"batch_secs":0.5}'
+/bin/sleep 30"#,
+            ),
+        );
+        while !matches!(
+            rx.recv_timeout(Duration::from_secs(10)).unwrap(),
+            Event::Progress(_)
+        ) {}
+        let t = std::time::Instant::now();
+        runner.stop();
+        assert_eq!(final_status(&rx), Status::Killed);
+        assert!(t.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn stop_that_worker_obeys_is_not_killed() {
+        let dir = tempfile::tempdir().unwrap();
+        let runner = Runner::default();
+        let rx = run_in(
+            &runner,
+            dir.path(),
+            &script(
+                r#"echo '{"type":"progress","job":"j","seq":1,"batch_secs":0.1}'
+read line
+case "$line" in *'"type":"stop"'*) echo '{"type":"done","job":"j","seq":2,"result":{"stopped":true}}';; esac"#,
+            ),
+        );
+        while !matches!(
+            rx.recv_timeout(Duration::from_secs(10)).unwrap(),
+            Event::Progress(_)
+        ) {}
+        runner.stop();
+        assert_eq!(final_status(&rx), Status::Done);
+    }
+
+    #[test]
+    fn stop_before_first_batch_kills_at_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let runner = Runner::default(); // real grace: would be >= 10s if it waited
+        let rx = run_in(&runner, dir.path(), &script("/bin/sleep 30"));
+        while !matches!(
+            rx.recv_timeout(Duration::from_secs(10)).unwrap(),
+            Event::Status(Status::Running)
+        ) {}
+        let t = std::time::Instant::now();
+        runner.stop();
+        assert_eq!(final_status(&rx), Status::Aborted);
+        assert!(t.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn kill_after_formula() {
+        assert_eq!(kill_after(None), None);
+        assert_eq!(
+            kill_after(Some(Duration::from_millis(100))),
+            Some(Duration::from_secs(10))
+        );
+        assert_eq!(
+            kill_after(Some(Duration::from_secs(4))),
+            Some(Duration::from_secs(17))
+        );
+    }
+
+    #[test]
+    fn only_allowlisted_env_reaches_worker() {
+        // SAFETY: these names are read by no other test.
+        unsafe {
+            std::env::set_var("TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD", "1");
+            std::env::set_var("PYTHONPATH", "/evil");
+        }
+        let (s, dir) = run(&script(
+            "/usr/bin/env > env.txt\necho '{\"type\":\"done\",\"job\":\"j\",\"seq\":1}'",
+        ));
+        assert_eq!(s, Status::Done);
+        let env = std::fs::read_to_string(dir.path().join("cwd/env.txt")).unwrap();
+        assert!(!env.contains("TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD"), "{env}");
+        assert!(!env.contains("PYTHONPATH"), "{env}");
+        assert!(env.contains("TORCH_FORCE_WEIGHTS_ONLY_LOAD=1"), "{env}");
+        assert!(env.contains("YOLO_OFFLINE=true"), "{env}");
+        let names: Vec<_> = env.lines().filter_map(|l| l.split('=').next()).collect();
+        let allowed: Vec<_> = worker_env(dir.path()).iter().map(|(k, _)| *k).collect();
+        // `sh` adds PWD/SHLVL/_ on its own.
+        assert!(
+            names
+                .iter()
+                .all(|n| allowed.contains(n) || ["PWD", "SHLVL", "_", "OLDPWD"].contains(n)),
+            "{names:?}"
+        );
+    }
+
+    #[test]
+    fn other_lock_hash_needs_update() {
+        let hello = HELLO.replace(LOCK, "otherhash");
+        let (s, dir) = run(&format!(
+            "echo '{hello}'\nread line && echo started > got-start"
+        ));
+        assert_eq!(
+            s,
+            Status::UpdateNeeded {
+                reason: Outdated::Lock
+            }
+        );
+        assert!(!dir.path().join("cwd/got-start").exists());
+    }
+
+    #[test]
+    fn other_python_needs_update() {
+        let hello = HELLO.replace("3.13.14", "3.13.15");
+        let (s, _d) = run(&format!("echo '{hello}'\n/bin/sleep 30"));
+        assert_eq!(
+            s,
+            Status::UpdateNeeded {
+                reason: Outdated::Python
+            }
+        );
+    }
+
+    #[test]
+    fn one_job_at_a_time() {
+        let dir = tempfile::tempdir().unwrap();
+        let runner = Runner::default();
+        let rx = run_in(&runner, dir.path(), &script("/bin/sleep 30"));
+        let spec = Spec {
+            id: "k".into(),
+            program: "/bin/sh".into(),
+            args: vec![],
+            cwd: dir.path().join("cwd"),
+            log_dir: dir.path().join("logs"),
+            env: vec![],
+            expect: Expect {
+                lock_sha256: LOCK.into(),
+                python: "3.13.14".into(),
+            },
+            start: Default::default(),
+        };
+        assert!(matches!(runner.start(spec, |_| {}), Err(AppError::JobBusy)));
+        runner.kill_now();
+        assert_eq!(final_status(&rx), Status::Aborted);
+    }
+
+    #[test]
+    fn stderr_goes_to_log_and_old_logs_are_pruned() {
+        let dir = tempfile::tempdir().unwrap();
+        let logs = dir.path().join("logs");
+        std::fs::create_dir_all(&logs).unwrap();
+        for i in 0..25 {
+            std::fs::write(logs.join(format!("{:013}-old.log", i)), "").unwrap();
+        }
+        let rx = run_in(&Runner::default(), dir.path(), &script("echo oops >&2"));
+        final_status(&rx);
+        let mut names: Vec<_> = std::fs::read_dir(&logs)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        assert_eq!(names.len(), KEEP_LOGS);
+        assert_eq!(names[0], "0000000000006-old.log");
+        assert_eq!(
+            std::fs::read_to_string(logs.join(names.last().unwrap())).unwrap(),
+            "oops\n"
+        );
+    }
+
+    /// Run with `cargo test -- --ignored job_orphan`. A helper process (this test binary again)
+    /// starts `tests/worker/long_worker.py` through the runner; we `kill -9` the helper and expect
+    /// the worker gone within 2s (it exits on stdin EOF). Python: `VC_ENGINE_PYTHON` or `/usr/bin/python3`.
+    #[test]
+    #[ignore]
+    fn job_orphan() {
+        let me = std::env::current_exe().unwrap();
+        let mut helper = Command::new(me)
+            .args([
+                "--ignored",
+                "--exact",
+                "domain::job::tests::job_orphan_helper",
+            ])
+            .env("VC_ORPHAN_HELPER", "1")
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        let alive = || {
+            Command::new("pgrep")
+                .args(["-f", "long_worker.py"])
+                .output()
+                .unwrap()
+                .status
+                .success()
+        };
+        let t = std::time::Instant::now();
+        while !alive() {
+            assert!(
+                t.elapsed() < Duration::from_secs(20),
+                "worker never started"
+            );
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        Command::new("kill")
+            .args(["-9", &helper.id().to_string()])
+            .status()
+            .unwrap();
+        helper.wait().unwrap();
+        std::thread::sleep(Duration::from_secs(2));
+        assert!(!alive(), "long_worker.py outlived the app");
+    }
+
+    #[test]
+    #[ignore]
+    fn job_orphan_helper() {
+        if std::env::var_os("VC_ORPHAN_HELPER").is_none() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        // env_clear() drops PATH, so the program needs a full path.
+        let python = std::env::var_os("VC_ENGINE_PYTHON").unwrap_or("/usr/bin/python3".into());
+        let worker = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/worker/long_worker.py");
+        let spec = Spec {
+            id: "orphan".into(),
+            program: python.into(),
+            args: vec!["-I".into(), worker.into()],
+            cwd: dir.path().join("cwd"),
+            log_dir: dir.path().join("logs"),
+            env: worker_env(dir.path()),
+            expect: Expect {
+                lock_sha256: "test".into(),
+                python: "0".into(),
+            },
+            start: Default::default(),
+        };
+        Runner::default().start(spec, |_| {}).unwrap();
+        std::thread::sleep(Duration::from_secs(60));
+    }
+}

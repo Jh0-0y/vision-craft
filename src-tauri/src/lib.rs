@@ -3,7 +3,7 @@ mod domain;
 mod shared;
 
 use app::state::AppState;
-use domain::{dataset, labeling, media, settings, workspace};
+use domain::{dataset, job, labeling, media, settings, workspace};
 use std::sync::{Mutex, RwLock};
 use tauri::Manager;
 
@@ -37,6 +37,7 @@ pub fn run() {
         .register_asynchronous_uri_scheme_protocol(media::SCHEME, media::protocol)
         .manage(app::updater::UpdateState::default())
         .manage(dataset::commands::Imports::default())
+        .manage(job::Runner::default())
         .setup(|app| {
             // A DB open failure aborts setup; add an error dialog (tauri-plugin-dialog)
             // once real user data is at stake.
@@ -100,6 +101,9 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|_app, _event| {
+            if let tauri::RunEvent::Exit = _event {
+                _app.state::<job::Runner>().kill_now();
+            }
             // Dock icon click with no visible window.
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Reopen {
