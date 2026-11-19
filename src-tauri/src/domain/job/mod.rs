@@ -3,11 +3,12 @@
 //! stdin carries start/stop as JSON lines, stdout carries JSON Lines from the worker,
 //! stderr goes to a log file. A job ends with done/failed; anything else is "aborted".
 
+pub mod commands;
 mod model;
 #[cfg(windows)]
 mod winjob;
 
-pub use model::{Event, Expect, Hello, Outdated, Status, WorkerMsg};
+pub use model::{Event, Expect, Hello, Outdated, PROTOCOL, Status, WorkerMsg};
 
 use crate::shared::error::{AppError, AppResult};
 use std::ffi::OsString;
@@ -19,7 +20,6 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
-pub const STATUS: &str = "job://status";
 /// One protocol line, newline excluded.
 pub const MAX_LINE: usize = 1 << 20;
 const KEEP_LOGS: usize = 20;
@@ -234,6 +234,10 @@ impl Runner {
         });
     }
 
+    pub fn busy(&self) -> bool {
+        self.cur.lock().unwrap().is_some()
+    }
+
     /// App exit (`RunEvent::Exit`): no grace, the worker must not outlive the app.
     pub fn kill_now(&self) {
         if let Some(live) = self.cur.lock().unwrap().as_ref() {
@@ -325,7 +329,8 @@ fn drive(
 }
 
 fn outdated(h: &Hello, expect: &Expect) -> Option<Outdated> {
-    if h.lock_sha256 != expect.lock_sha256 {
+    // The worker ships with the app, so a protocol mismatch means a stale engine-side copy.
+    if h.protocol != PROTOCOL || h.lock_sha256 != expect.lock_sha256 {
         Some(Outdated::Lock)
     } else if h.python != expect.python {
         Some(Outdated::Python)

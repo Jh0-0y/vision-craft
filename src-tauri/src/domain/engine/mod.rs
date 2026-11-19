@@ -1,0 +1,661 @@
+//! The training engine: a uv-managed Python env per build (ADR-002).
+//!
+//! Layout under the app data folder:
+//! `engine/<variant>/` (.venv + the lock copy it came from), `engine/python/`, `engine/uv-cache/`
+//! (emptied after install), `yolo-config/Ultralytics/` (settings.json, fonts), `jobs/`.
+
+pub mod commands;
+mod model;
+
+pub use model::{Choice, EngineStatus, Installed, Platform, Reason, Variant};
+
+use crate::domain::{components, job, settings};
+use crate::shared::error::{AppError, AppResult};
+use rusqlite::Connection;
+use sha2::{Digest, Sha256};
+use std::fs;
+use std::io::{BufRead, BufReader};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::mpsc;
+use std::time::Duration;
+
+const INSTALLED_KEY: &str = "engine.installed";
+const MIN_MACOS: u32 = 15;
+const MIN_CC: (u32, u32) = (7, 5);
+const MIN_DRIVER: u32 = 580;
+
+/// Where things are; resolved once per command.
+pub struct Paths {
+    pub data: PathBuf,
+    pub resources: PathBuf,
+    /// The uv sidecar.
+    pub uv: PathBuf,
+}
+
+impl Paths {
+    fn engine(&self) -> PathBuf {
+        self.data.join("engine")
+    }
+    fn variant(&self, v: Variant) -> PathBuf {
+        self.engine().join(v.dir())
+    }
+    fn bundled_lock(&self, v: Variant) -> PathBuf {
+        self.resources.join("engine").join(v.dir()).join("uv.lock")
+    }
+}
+
+/// Picks the build for this machine (ADR-002 decisions 12, 13, 19, 20).
+pub fn choose_variant(platform: &Platform) -> Choice {
+    let choice = |variant, reason, gpu| Choice {
+        variant,
+        reason,
+        gpu,
+    };
+    match platform {
+        Platform::Mac { major } if *major < MIN_MACOS => choice(None, Some(Reason::OldMacos), None),
+        Platform::Mac { .. } => choice(Some(Variant::MacArm64), None, None),
+        Platform::Windows { gpus: Err(()), .. } => {
+            choice(Some(Variant::WinCpu), Some(Reason::ReadFailed), None)
+        }
+        Platform::Windows {
+            gpus: Ok(gpus),
+            driver_major,
+        } => {
+            // Highest compute capability, then most memory.
+            let Some(best) = gpus.iter().max_by_key(|g| (g.cc, g.mem_bytes)) else {
+                return choice(Some(Variant::WinCpu), Some(Reason::NoGpu), None);
+            };
+            let gpu = Some(best.name.clone());
+            if best.cc < MIN_CC {
+                choice(Some(Variant::WinCpu), Some(Reason::OldGpu), gpu)
+            } else if driver_major.is_none_or(|d| d < MIN_DRIVER) {
+                choice(Some(Variant::WinCpu), Some(Reason::OldDriver), gpu)
+            } else {
+                choice(Some(Variant::WinCuda), None, gpu)
+            }
+        }
+    }
+}
+
+/// This machine, read fresh at every call (a driver update changes the answer).
+pub fn detect_platform() -> Platform {
+    #[cfg(target_os = "macos")]
+    {
+        Platform::Mac {
+            major: macos_major().unwrap_or(0),
+        }
+    }
+    #[cfg(windows)]
+    {
+        nvml::read()
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        Platform::Windows {
+            gpus: Err(()),
+            driver_major: None,
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn macos_major() -> Option<u32> {
+    let mut buf = [0u8; 32];
+    let mut len = buf.len();
+    let rc = unsafe {
+        libc::sysctlbyname(
+            c"kern.osproductversion".as_ptr(),
+            buf.as_mut_ptr().cast(),
+            &mut len,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    if rc != 0 {
+        return None;
+    }
+    let s = std::str::from_utf8(&buf[..len.saturating_sub(1)]).ok()?;
+    s.split('.').next()?.parse().ok()
+}
+
+#[cfg(windows)]
+mod nvml {
+    //! shortcut: unverified (no Windows machine); check on the first Windows run.
+    use super::Platform;
+    use super::model::Gpu;
+    use nvml_wrapper::Nvml;
+
+    pub fn read() -> Platform {
+        let Ok(nvml) = Nvml::init() else {
+            // No NVIDIA driver at all reads as "no GPU", not as a failure.
+            return Platform::Windows {
+                gpus: Ok(vec![]),
+                driver_major: None,
+            };
+        };
+        let driver_major = nvml
+            .sys_driver_version()
+            .ok()
+            .and_then(|v| v.split('.').next()?.parse().ok());
+        let gpus = (|| {
+            let mut gpus = vec![];
+            for i in 0..nvml.device_count()? {
+                let d = nvml.device_by_index(i)?;
+                let cc = d.cuda_compute_capability()?;
+                gpus.push(Gpu {
+                    name: d.name()?,
+                    cc: (cc.major as u32, cc.minor as u32),
+                    mem_bytes: d.memory_info()?.total,
+                });
+            }
+            Ok::<_, nvml_wrapper::error::NvmlError>(gpus)
+        })()
+        .map_err(|_| ());
+        Platform::Windows { gpus, driver_major }
+    }
+}
+
+pub fn sha256_file(path: &Path) -> AppResult<String> {
+    let mut h = Sha256::new();
+    std::io::copy(&mut fs::File::open(path)?, &mut h)?;
+    Ok(format!("{:x}", h.finalize()))
+}
+
+/// `==3.13.14` from the bundled pyproject (ADR-002 decision 18).
+fn pinned_python(paths: &Paths, v: Variant) -> AppResult<String> {
+    let toml = fs::read_to_string(
+        paths
+            .resources
+            .join("engine")
+            .join(v.dir())
+            .join("pyproject.toml"),
+    )?;
+    toml.lines()
+        .find_map(|l| l.trim().strip_prefix("requires-python"))
+        .and_then(|l| l.split('"').nth(1))
+        .and_then(|s| s.strip_prefix("=="))
+        .map(str::to_owned)
+        .ok_or_else(|| AppError::InvalidInput("pyproject has no exact requires-python".into()))
+}
+
+pub fn expect(paths: &Paths, v: Variant) -> AppResult<job::Expect> {
+    Ok(job::Expect {
+        lock_sha256: sha256_file(&paths.bundled_lock(v))?,
+        python: pinned_python(paths, v)?,
+    })
+}
+
+fn venv_python(paths: &Paths, v: Variant) -> PathBuf {
+    let venv = paths.variant(v).join(".venv");
+    if cfg!(windows) {
+        venv.join("Scripts").join("python.exe")
+    } else {
+        venv.join("bin").join("python")
+    }
+}
+
+/// A worker job on the installed engine. `-B`: never write .pyc into the signed bundle.
+pub fn job_spec(
+    paths: &Paths,
+    v: Variant,
+    id: String,
+    start: serde_json::Map<String, serde_json::Value>,
+) -> AppResult<job::Spec> {
+    Ok(job::Spec {
+        id,
+        program: venv_python(paths, v),
+        args: vec![
+            "-I".into(),
+            "-B".into(),
+            paths.resources.join("worker").join("main.py").into(),
+        ],
+        cwd: paths.data.join("jobs").join("cwd"),
+        log_dir: paths.data.join("jobs").join("logs"),
+        env: job::worker_env(&paths.data),
+        expect: expect(paths, v)?,
+        start,
+    })
+}
+
+/// `uv sync` exactly as the lock says (security review fix 3): no builds, no user uv config,
+/// no `UV_*` from the user's environment except the three paths we set.
+pub fn sync_command(paths: &Paths, v: Variant) -> Command {
+    let mut cmd = Command::new(&paths.uv);
+    cmd.args([
+        "sync",
+        "--frozen",
+        "--no-build",
+        "--managed-python",
+        "--no-config",
+    ])
+    .current_dir(paths.variant(v));
+    for (k, _) in std::env::vars_os() {
+        if k.to_string_lossy().to_ascii_uppercase().starts_with("UV_") {
+            cmd.env_remove(k);
+        }
+    }
+    cmd.env("UV_CACHE_DIR", paths.engine().join("uv-cache"))
+        .env("UV_PYTHON_INSTALL_DIR", paths.engine().join("python"))
+        .env("UV_PROJECT_ENVIRONMENT", paths.variant(v).join(".venv"));
+    cmd
+}
+
+/// Every key Ultralytics 8.4.215 knows, so none falls back to its default `true`
+/// (ADR-002 decision 22). Folders point into the app data folder.
+pub fn write_settings(data: &Path) -> AppResult<()> {
+    let dir = components::ultralytics_dir(data);
+    fs::create_dir_all(&dir)?;
+    let jobs = data.join("jobs");
+    let settings = serde_json::json!({
+        "settings_version": "0.0.8",
+        "datasets_dir": jobs.join("datasets"),
+        "weights_dir": data.join("components").join("weights"),
+        "runs_dir": jobs.join("runs"),
+        "uuid": crate::domain::dataset::new_id(),
+        "sync": false,
+        "api_key": "",
+        "openai_api_key": "",
+        "clearml": false,
+        "comet": false,
+        "dvc": false,
+        "mlflow": false,
+        "raytune": false,
+        "tensorboard": false,
+        "wandb": false,
+        "vscode_msg": false,
+        "openvino_msg": false,
+    });
+    fs::write(
+        dir.join("settings.json"),
+        serde_json::to_string_pretty(&settings).unwrap(),
+    )?;
+    Ok(())
+}
+
+/// Installs build `v`: lock copy → uv sync → empty the cache → settings → fonts → hello.
+/// `on_line` gets uv's output lines as progress (uv prints no percentages).
+pub fn install(
+    paths: &Paths,
+    v: Variant,
+    db: &std::sync::Mutex<Connection>,
+    runner: &job::Runner,
+    gpu: Option<String>,
+    mut on_line: impl FnMut(&str),
+) -> AppResult<Installed> {
+    let dir = paths.variant(v);
+    fs::create_dir_all(&dir)?;
+    let src = paths.resources.join("engine").join(v.dir());
+    for f in ["pyproject.toml", "uv.lock"] {
+        fs::copy(src.join(f), dir.join(f))?;
+    }
+
+    let mut child = sync_command(paths, v)
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let mut tail: Vec<String> = vec![];
+    for line in BufReader::new(child.stderr.take().expect("piped")).lines() {
+        let line = line?;
+        on_line(&line);
+        tail.push(line);
+        if tail.len() > 20 {
+            tail.remove(0);
+        }
+    }
+    let ok = child.wait()?.success();
+    let _ = fs::remove_dir_all(paths.engine().join("uv-cache"));
+    if !ok {
+        return Err(AppError::EngineInstall(tail.join("\n")));
+    }
+
+    write_settings(&paths.data)?;
+    let catalog = components::catalog(&paths.resources)?;
+    for font in catalog.iter().filter(|c| c.kind == components::Kind::Font) {
+        on_line(&format!("font {}", font.filename));
+        components::install(db, &paths.data, font, |_| {})?;
+    }
+
+    on_line("hello");
+    let hello = hello(paths, v, runner)?;
+    let installed = Installed {
+        variant: v,
+        lock_sha256: hello.lock_sha256,
+        device: hello.device,
+        python: hello.python,
+        python_full: hello.python_full,
+        torch: hello.torch,
+        ultralytics: hello.ultralytics,
+        gpu,
+    };
+    let json = serde_json::to_string(&installed).unwrap();
+    settings::repository::set(&db.lock().unwrap(), INSTALLED_KEY, &json)?;
+    Ok(installed)
+}
+
+/// Starts the engine once and waits for its hello (ADR-003 decision 5).
+pub fn hello(paths: &Paths, v: Variant, runner: &job::Runner) -> AppResult<job::Hello> {
+    let mut start = serde_json::Map::new();
+    start.insert("kind".into(), "hello".into());
+    let spec = job_spec(paths, v, crate::domain::dataset::new_id(), start)?;
+    let (tx, rx) = mpsc::channel();
+    let tx = std::sync::Mutex::new(tx);
+    runner.start(spec, move |e| {
+        let _ = tx.lock().unwrap().send(e);
+    })?;
+    let mut hello = None;
+    loop {
+        // Importing torch the first time can take a while.
+        match rx.recv_timeout(Duration::from_secs(300)) {
+            Ok(job::Event::Hello(h)) => hello = Some(h),
+            Ok(job::Event::Status(job::Status::Done)) => break,
+            Ok(job::Event::Status(s)) if s.is_final() => {
+                return Err(AppError::EngineInstall(format!(
+                    "engine check failed: {s:?}"
+                )));
+            }
+            Ok(_) => {}
+            Err(_) => {
+                runner.kill_now();
+                return Err(AppError::EngineInstall("engine did not answer".into()));
+            }
+        }
+    }
+    hello.ok_or_else(|| AppError::EngineInstall("no hello".into()))
+}
+
+pub fn installed(conn: &Connection) -> AppResult<Option<Installed>> {
+    Ok(settings::repository::get(conn, INSTALLED_KEY)?.and_then(|s| serde_json::from_str(&s).ok()))
+}
+
+/// The lock this engine was installed from differs from the bundled one (ADR-002 decision 9).
+pub fn update_needed(paths: &Paths, v: Variant) -> bool {
+    let installed = sha256_file(&paths.variant(v).join("uv.lock")).ok();
+    installed.is_none() || installed != sha256_file(&paths.bundled_lock(v)).ok()
+}
+
+pub fn status(paths: &Paths, conn: &Connection, installing: bool) -> AppResult<EngineStatus> {
+    let installed = installed(conn)?;
+    Ok(EngineStatus {
+        choice: choose_variant(&detect_platform()),
+        update_needed: installed
+            .as_ref()
+            .is_some_and(|i| update_needed(paths, i.variant)),
+        installed,
+        installing,
+        disk_bytes: dir_bytes(&paths.engine()),
+    })
+}
+
+fn dir_bytes(dir: &Path) -> u64 {
+    let Ok(rd) = fs::read_dir(dir) else { return 0 };
+    rd.flatten()
+        .map(|e| match e.file_type() {
+            Ok(t) if t.is_dir() => dir_bytes(&e.path()),
+            Ok(t) if t.is_file() => e.metadata().map_or(0, |m| m.len()),
+            _ => 0,
+        })
+        .sum()
+}
+
+fn remove_dir(p: &Path) -> AppResult<()> {
+    match fs::remove_dir_all(p) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
+        _ => Ok(()),
+    }
+}
+
+/// Deletes the engine: every build, the managed Python and the cache.
+pub fn remove(paths: &Paths, conn: &Connection) -> AppResult<()> {
+    for v in Variant::ALL {
+        remove_dir(&paths.variant(v))?;
+    }
+    remove_dir(&paths.engine().join("python"))?;
+    remove_dir(&paths.engine().join("uv-cache"))?;
+    conn.execute("DELETE FROM settings WHERE key = ?1", [INSTALLED_KEY])?;
+    Ok(())
+}
+
+/// After switching builds (CPU → GPU): drop the old build, keep Python.
+pub fn remove_variant(paths: &Paths, v: Variant) -> AppResult<()> {
+    remove_dir(&paths.variant(v))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::model::Gpu;
+    use super::*;
+
+    fn gpu(cc: (u32, u32), gb: u64) -> Gpu {
+        Gpu {
+            name: format!("gpu {}.{} {gb}GB", cc.0, cc.1),
+            cc,
+            mem_bytes: gb << 30,
+        }
+    }
+
+    fn win(gpus: Result<Vec<Gpu>, ()>, driver: u32) -> Choice {
+        choose_variant(&Platform::Windows {
+            gpus,
+            driver_major: Some(driver),
+        })
+    }
+
+    #[test]
+    fn mac_needs_15() {
+        let c = choose_variant(&Platform::Mac { major: 14 });
+        assert_eq!((c.variant, c.reason), (None, Some(Reason::OldMacos)));
+        let c = choose_variant(&Platform::Mac { major: 15 });
+        assert_eq!((c.variant, c.reason), (Some(Variant::MacArm64), None));
+    }
+
+    #[test]
+    fn windows_choices() {
+        let pick = |c: Choice| (c.variant.unwrap(), c.reason);
+        assert_eq!(
+            pick(win(Ok(vec![]), 600)),
+            (Variant::WinCpu, Some(Reason::NoGpu))
+        );
+        assert_eq!(
+            pick(win(Err(()), 600)),
+            (Variant::WinCpu, Some(Reason::ReadFailed))
+        );
+        assert_eq!(
+            pick(win(Ok(vec![gpu((7, 0), 8)]), 600)),
+            (Variant::WinCpu, Some(Reason::OldGpu))
+        );
+        assert_eq!(
+            pick(win(Ok(vec![gpu((7, 5), 8)]), 579)),
+            (Variant::WinCpu, Some(Reason::OldDriver))
+        );
+        assert_eq!(
+            pick(win(Ok(vec![gpu((7, 5), 8)]), 580)),
+            (Variant::WinCuda, None)
+        );
+        let c = choose_variant(&Platform::Windows {
+            gpus: Ok(vec![gpu((8, 6), 8)]),
+            driver_major: None,
+        });
+        assert_eq!(c.reason, Some(Reason::OldDriver));
+    }
+
+    #[test]
+    fn windows_picks_best_gpu() {
+        let c = win(Ok(vec![gpu((8, 6), 8), gpu((8, 9), 6)]), 600);
+        assert_eq!(c.gpu.as_deref(), Some("gpu 8.9 6GB"));
+        let c = win(Ok(vec![gpu((8, 6), 8), gpu((8, 6), 24)]), 600);
+        assert_eq!(c.gpu.as_deref(), Some("gpu 8.6 24GB"));
+    }
+
+    fn paths(dir: &Path) -> Paths {
+        Paths {
+            data: dir.join("data"),
+            resources: Path::new(env!("CARGO_MANIFEST_DIR")).join("resources"),
+            uv: dir.join("uv"),
+        }
+    }
+
+    /// Security review fix 3: the user's `UV_*` and uv config never reach the install.
+    #[test]
+    fn sync_command_is_locked_down() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = paths(dir.path());
+        fs::write(
+            &p.uv,
+            "#!/bin/sh\necho \"$@\" > args.txt\n/usr/bin/env > env.txt\n",
+        )
+        .unwrap();
+        fs::set_permissions(&p.uv, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        // SAFETY: these names are read by no other test.
+        unsafe {
+            std::env::set_var("UV_INDEX_URL", "https://evil.example/simple");
+            std::env::set_var("UV_EXTRA_INDEX_URL", "https://evil.example/extra");
+            std::env::set_var("UV_NO_VERIFY_HASHES", "1");
+            std::env::set_var("UV_CONFIG_FILE", "/tmp/evil-uv.toml");
+        }
+        let vdir = p.variant(Variant::MacArm64);
+        fs::create_dir_all(&vdir).unwrap();
+        assert!(
+            sync_command(&p, Variant::MacArm64)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let args = fs::read_to_string(vdir.join("args.txt")).unwrap();
+        for flag in [
+            "sync",
+            "--frozen",
+            "--no-build",
+            "--no-config",
+            "--managed-python",
+        ] {
+            assert!(
+                args.split_whitespace().any(|a| a == flag),
+                "{flag} missing: {args}"
+            );
+        }
+        let env = fs::read_to_string(vdir.join("env.txt")).unwrap();
+        let uv: Vec<_> = env
+            .lines()
+            .filter(|l| l.starts_with("UV_"))
+            .map(|l| l.split('=').next().unwrap())
+            .collect();
+        assert_eq!(uv.len(), 3, "{uv:?}");
+        for k in [
+            "UV_CACHE_DIR",
+            "UV_PYTHON_INSTALL_DIR",
+            "UV_PROJECT_ENVIRONMENT",
+        ] {
+            assert!(uv.contains(&k), "{k} missing: {uv:?}");
+        }
+    }
+
+    #[test]
+    fn expect_reads_bundled_pins() {
+        let dir = tempfile::tempdir().unwrap();
+        let e = expect(&paths(dir.path()), Variant::MacArm64).unwrap();
+        assert_eq!(e.python, "3.13.14");
+        assert_eq!(e.lock_sha256.len(), 64);
+    }
+
+    #[test]
+    fn update_needed_when_bundled_lock_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let res = dir.path().join("res");
+        let bundled = res.join("engine/mac-arm64");
+        fs::create_dir_all(&bundled).unwrap();
+        fs::write(bundled.join("uv.lock"), "lock a").unwrap();
+        let p = Paths {
+            data: dir.path().join("data"),
+            resources: res,
+            uv: "uv".into(),
+        };
+        assert!(
+            update_needed(&p, Variant::MacArm64),
+            "nothing installed yet"
+        );
+        fs::create_dir_all(p.variant(Variant::MacArm64)).unwrap();
+        fs::write(p.variant(Variant::MacArm64).join("uv.lock"), "lock a").unwrap();
+        assert!(!update_needed(&p, Variant::MacArm64));
+        fs::write(bundled.join("uv.lock"), "lock b").unwrap(); // one letter changed in a new build
+        assert!(update_needed(&p, Variant::MacArm64));
+    }
+
+    #[test]
+    fn settings_turn_everything_off() {
+        let dir = tempfile::tempdir().unwrap();
+        write_settings(dir.path()).unwrap();
+        let s: serde_json::Value = serde_json::from_slice(
+            &fs::read(components::ultralytics_dir(dir.path()).join("settings.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(s["sync"], false);
+        assert_eq!(s["api_key"], "");
+        for k in [
+            "clearml",
+            "comet",
+            "dvc",
+            "mlflow",
+            "raytune",
+            "tensorboard",
+            "wandb",
+        ] {
+            assert_eq!(s[k], false, "{k}");
+        }
+        assert_eq!(s.as_object().unwrap().len(), 17);
+    }
+
+    #[test]
+    fn remove_empties_engine() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = paths(dir.path());
+        let conn = crate::shared::db::open_in_memory().unwrap();
+        for d in ["mac-arm64/.venv/bin", "python/cpython", "uv-cache/x"] {
+            fs::create_dir_all(p.engine().join(d)).unwrap();
+            fs::write(p.engine().join(d).join("f"), "x").unwrap();
+        }
+        settings::repository::set(&conn, INSTALLED_KEY, "{}").unwrap();
+        remove(&p, &conn).unwrap();
+        assert!(fs::read_dir(p.engine()).unwrap().next().is_none());
+        assert!(installed(&conn).unwrap().is_none());
+    }
+
+    /// Real network and disk (about 1 GB): install the Mac build into a clean folder with the
+    /// fetched uv sidecar, get the hello, then delete.
+    /// `node scripts/fetch-uv.mjs && cargo test -- --ignored real_engine --nocapture`
+    #[test]
+    #[ignore]
+    #[cfg(target_os = "macos")]
+    fn real_engine() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let p = Paths {
+            data: dir.path().join("data"),
+            resources: root.join("resources"),
+            uv: root.join("binaries/uv-aarch64-apple-darwin"),
+        };
+        let db = std::sync::Mutex::new(crate::shared::db::open_in_memory().unwrap());
+        let runner = job::Runner::default();
+        let t = std::time::Instant::now();
+        let got = install(&p, Variant::MacArm64, &db, &runner, None, |l| {
+            println!("  {l}")
+        })
+        .unwrap();
+        println!(
+            "installed in {:.0?}, {} bytes: {got:#?}",
+            t.elapsed(),
+            dir_bytes(&p.engine())
+        );
+        assert_eq!(got.device, "mps");
+        assert_eq!(got.python, "3.13.14");
+        assert_eq!(
+            got.lock_sha256,
+            sha256_file(&p.bundled_lock(Variant::MacArm64)).unwrap()
+        );
+        assert!(!p.engine().join("uv-cache").exists());
+        let st = status(&p, &db.lock().unwrap(), false).unwrap();
+        assert!(!st.update_needed);
+        remove(&p, &db.lock().unwrap()).unwrap();
+        assert!(fs::read_dir(p.engine()).unwrap().next().is_none());
+    }
+}

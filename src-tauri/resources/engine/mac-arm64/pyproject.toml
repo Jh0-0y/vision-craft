@@ -1,0 +1,23 @@
+[project]
+name = "visioncraft-engine-mac-arm64"
+version = "1.0.0"
+requires-python = "==3.13.14"
+dependencies = [
+  "ultralytics==8.4.215",
+  "torch==2.14.1",
+  "torchvision==0.29.1",
+  "numpy==2.5.5",
+  "opencv-python==4.14.0.94",
+]
+
+[tool.uv]
+package = false
+no-build = true
+environments = ["sys_platform == 'darwin' and platform_machine == 'arm64'"]
+required-environments = ["sys_platform == 'darwin' and platform_machine == 'arm64'"]
+# Mac torch는 PyPI 판(ADR-002 결정 19). 나머지도 PyPI만.
+
+[[tool.uv.index]]
+name = "pypi"
+url = "https://pypi.org/simple"
+default = true

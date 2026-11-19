@@ -17,6 +17,8 @@ const errors = {
   CHECKSUM: "checksum",
   NO_SPACE: "no space",
   DOWNLOADING: "downloading",
+  ENGINE_INSTALL: "engine install",
+  ENGINE_UNSUPPORTED: "engine unsupported",
   UNKNOWN: "unknown",
   dismiss: "dismiss",
 };

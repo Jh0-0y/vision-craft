@@ -24,3 +24,6 @@ src-tauri/gen/
 
 # Python
 __pycache__/
+
+# uv sidecar (scripts/fetch-uv.mjs)
+src-tauri/binaries/

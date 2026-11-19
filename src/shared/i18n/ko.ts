@@ -239,6 +239,10 @@ export const ko: Dict = {
     CHECKSUM: "받은 파일이 원본과 달라 지웠어요. 다시 시도해 주세요.",
     NO_SPACE: "디스크 공간이 모자라요. 공간을 비운 뒤 다시 시도해 주세요.",
     DOWNLOADING: "이미 내려받는 중이에요.",
+    ENGINE_INSTALL:
+      "학습 엔진을 설치하지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요.",
+    ENGINE_UNSUPPORTED:
+      "이 Mac에서는 학습 엔진을 쓸 수 없어요. macOS 15 이상이 필요해요.",
     UNKNOWN: "문제가 발생했어요.",
     dismiss: "닫기",
   },

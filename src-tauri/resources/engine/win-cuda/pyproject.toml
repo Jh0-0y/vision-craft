@@ -1,0 +1,32 @@
+[project]
+name = "visioncraft-engine-win-cuda"
+version = "1.0.0"
+requires-python = "==3.13.14"
+dependencies = [
+  "ultralytics==8.4.215",
+  "torch==2.14.1",
+  "torchvision==0.29.1",
+  "numpy==2.5.5",
+  "opencv-python==4.14.0.94",
+]
+
+[tool.uv]
+package = false
+no-build = true
+environments = ["sys_platform == 'win32' and platform_machine == 'AMD64'"]
+required-environments = ["sys_platform == 'win32' and platform_machine == 'AMD64'"]
+
+# PyTorch 계열은 PyTorch 인덱스에서만, 나머지는 PyPI에서만 (ADR-002 결정 10).
+[[tool.uv.index]]
+name = "pytorch-cu130"
+url = "https://download.pytorch.org/whl/cu130"
+explicit = true
+
+[[tool.uv.index]]
+name = "pypi"
+url = "https://pypi.org/simple"
+default = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu130" }
+torchvision = { index = "pytorch-cu130" }

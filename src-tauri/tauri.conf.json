@@ -82,7 +82,8 @@
     "resources": {
       "resources/worker/": "worker/",
       "resources/engine/": "engine/"
-    }
+    },
+    "externalBin": ["binaries/uv"]
   },
   "plugins": {
     "updater": {

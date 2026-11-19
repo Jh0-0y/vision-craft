@@ -247,6 +247,9 @@ export const en = {
     NO_SPACE:
       "There isn't enough disk space. Free up some space and try again.",
     DOWNLOADING: "This is already downloading.",
+    ENGINE_INSTALL:
+      "The training engine couldn't be installed. Check your internet connection and try again.",
+    ENGINE_UNSUPPORTED: "The training engine needs macOS 15 or later.",
     UNKNOWN: "Something went wrong.",
     dismiss: "Dismiss",
   },
