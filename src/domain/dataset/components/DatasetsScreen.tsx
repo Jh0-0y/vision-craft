@@ -114,6 +114,18 @@ export default function DatasetsScreen({
     await menu.popup();
   };
 
+  const dropOverlay = dropping && (
+    <div className={styles.drop} role="status">
+      <Icon name="upload" size="xl" />
+      <h3>
+        {selected
+          ? t.datasets.dropInto(selected.name)
+          : t.datasets.dropNeedsDataset}
+      </h3>
+      {selected && <p>{t.datasets.dropNote}</p>}
+    </div>
+  );
+
   return (
     <div className={styles.window}>
       {/* Hidden sidebar stays as a 56px icon rail (H17). */}
@@ -129,7 +141,7 @@ export default function DatasetsScreen({
           aria-label={t.datasets.workspaceMenu}
           onClick={() => void workspaceMenu()}
         >
-          <Icon name="folder" />
+          <Icon name="folder" size="sm" />
           <span>VisionCraft</span>
           <Icon name="chevron-down" size="sm" />
         </button>
@@ -154,7 +166,7 @@ export default function DatasetsScreen({
             aria-current={page === "install" ? "page" : undefined}
             onClick={() => setPage("install")}
           >
-            <Icon name="package" />
+            <Icon name="package" size="sm" />
             <span className={styles.label}>{t.install.nav}</span>
             {engine && !engineReady && (
               <span className={styles.needed}>
@@ -206,9 +218,15 @@ export default function DatasetsScreen({
           <UpdateBanner engine={engine} onOpen={() => setPage("install")} />
         )}
         {page === "install" ? null : selected ? (
-          <ImageGrid key={selected.id} session={session} dataset={selected} />
+          <ImageGrid
+            key={selected.id}
+            session={session}
+            dataset={selected}
+            overlay={dropOverlay}
+          />
         ) : (
           <div className={styles.fill}>
+            {dropOverlay}
             <EmptyState
               icon="database-plus"
               title={t.datasets.noDatasetsTitle}
@@ -228,17 +246,7 @@ export default function DatasetsScreen({
             />
           </div>
         )}
-        {dropping && (
-          <div className={styles.drop} role="status">
-            <Icon name="upload" size="xl" />
-            <h3>
-              {selected
-                ? t.datasets.dropInto(selected.name)
-                : t.datasets.dropNeedsDataset}
-            </h3>
-            {selected && <p>{t.datasets.dropNote}</p>}
-          </div>
-        )}
+        {page === "install" && dropOverlay}
         <ImportBar session={session} datasets={datasets} />
         {toast && (
           <Toast

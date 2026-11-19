@@ -72,7 +72,8 @@
 }
 
 .row > :first-child {
-  padding-top: 5px;
+  padding-top: 6px;
+  color: var(--text-muted);
 }
 
 .value {
@@ -88,16 +89,31 @@
   font-size: var(--type-caption-size);
 }
 
-.buttons {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-
 .hint {
   display: flex;
   align-items: flex-start;
   gap: var(--space-2);
   color: var(--text-muted);
   font-size: var(--type-caption-size);
+}
+
+/* S19: the language pop-up is a fixed width. */
+.select {
+  width: 220px;
+}
+
+/* S19b: the update status sits in a card, with its action beside it. */
+.card {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-3) var(--space-4);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-lg);
+  font-size: var(--type-body-size);
+}
+
+.card > span {
+  flex: 1;
 }

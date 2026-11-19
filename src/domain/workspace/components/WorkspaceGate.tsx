@@ -33,9 +33,9 @@ export default function WorkspaceGate({
 
   const busy = isCreating || isPicking || isRetrying;
   const w = t.workspace;
-  const pickButton = (
+  const pickButton = (label: string) => (
     <Button icon="folder-open" disabled={busy} onClick={() => pick()}>
-      {w.pickOther}
+      {label}
     </Button>
   );
 
@@ -57,7 +57,7 @@ export default function WorkspaceGate({
               </div>
               <ErrorAlert />
               <div className={styles.actions}>
-                {pickButton}
+                {pickButton(w.openExisting)}
                 <Button
                   variant="primary"
                   disabled={busy}
@@ -74,14 +74,15 @@ export default function WorkspaceGate({
               <p>
                 {errorMessage({ code: workspace.code, message: "" }, t.errors)}
               </p>
-              <code className={styles.pathBox} data-selectable>
+              <code className={styles.path} data-selectable>
                 {workspace.path}
               </code>
               <ErrorAlert />
               <div className={styles.actions}>
-                {pickButton}
+                {pickButton(w.pickOther)}
                 <Button
                   variant="primary"
+                  icon="refresh"
                   disabled={busy}
                   onClick={() => void retry()}
                 >

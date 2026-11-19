@@ -157,6 +157,7 @@ export default function YoloImport({
       )}
       {s.missingLabels > 0 && (
         <Checkbox
+          className={styles.checkRow}
           label={y.missingAsNegative(s.missingLabels)}
           checked={missingAsNegative}
           onChange={(e) => setMissingAsNegative(e.target.checked)}

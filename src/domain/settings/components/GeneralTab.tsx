@@ -37,22 +37,25 @@ export default function GeneralTab() {
     <>
       <div className={styles.row}>
         <span>{s.theme}</span>
-        <Segmented<ThemePref>
-          label={s.theme}
-          value={theme}
-          onChange={updateTheme}
-          options={[
-            { value: "light", label: s.light },
-            { value: "dark", label: s.dark },
-            { value: "system", label: s.system },
-          ]}
-        />
+        <div className={styles.value}>
+          <Segmented<ThemePref>
+            label={s.theme}
+            value={theme}
+            onChange={updateTheme}
+            options={[
+              { value: "light", label: s.light },
+              { value: "dark", label: s.dark },
+              { value: "system", label: s.system },
+            ]}
+          />
+        </div>
       </div>
       <div className={styles.row}>
         <label htmlFor="language">{s.language}</label>
         <div className={styles.value}>
           <Select
             id="language"
+            className={styles.select}
             value={locale}
             onChange={(e) => updateLocale(e.target.value as LocalePref)}
           >

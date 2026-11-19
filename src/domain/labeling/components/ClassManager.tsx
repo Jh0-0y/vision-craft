@@ -10,10 +10,10 @@ import {
   useRenameClass,
   useSetClassColor,
 } from "@/domain/labeling/queries/labeling";
-import Button, { IconButton } from "@/shared/components/ui/Button";
+import Button from "@/shared/components/ui/Button";
 import Dialog from "@/shared/components/ui/Dialog";
-import { Note } from "@/shared/components/ui/Feedback";
 import { Field, Select } from "@/shared/components/ui/Field";
+import Icon from "@/shared/components/ui/Icon";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 
 import { Menu } from "@tauri-apps/api/menu";
@@ -101,7 +101,7 @@ export default function ClassManager({
 
   return (
     <Dialog
-      title={l.classes}
+      title={l.manageTitle}
       description={l.classSummary(datasetName, classes.length)}
       onClose={onClose}
       footer={
@@ -158,13 +158,12 @@ export default function ClassManager({
                 }
               }}
             />
-            <span className={styles.count}>
-              {c.imageCount.toLocaleString()}
-            </span>
+            <span className={styles.count}>{c.boxCount.toLocaleString()}</span>
             <span className={styles.rowActions}>
               {classes.length > 1 && (
                 <Button
                   variant="plain"
+                  icon="merge"
                   onClick={() =>
                     setPending({
                       kind: "merge",
@@ -176,9 +175,12 @@ export default function ClassManager({
                   {l.merge}
                 </Button>
               )}
-              <IconButton
+              <Button
+                variant="plain"
+                className={styles.danger}
                 icon="trash"
-                label={l.deleteClass(c.name)}
+                aria-label={l.deleteClass(c.name)}
+                title={l.deleteClass(c.name)}
                 onClick={() => setPending({ kind: "delete", cls: c })}
               />
             </span>
@@ -204,7 +206,10 @@ export default function ClassManager({
           {l.addClass}
         </Button>
       </form>
-      <Note>{l.classNote}</Note>
+      <p className={styles.classNote}>
+        <Icon name="info" size="sm" />
+        {l.classNote}
+      </p>
       {pending && (
         <Dialog
           kind="alert"

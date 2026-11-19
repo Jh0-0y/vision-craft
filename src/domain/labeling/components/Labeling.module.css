@@ -56,7 +56,16 @@
   white-space: nowrap;
 }
 
-.saved,
+.fileName span {
+  font-size: var(--type-body-size);
+}
+
+.saved {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
 .failed {
   display: inline-flex;
   align-items: center;
@@ -264,10 +273,11 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: var(--space-2);
   color: var(--text-muted);
   font-size: var(--type-label-size);
   line-height: var(--type-label-line-height);
-  font-weight: var(--type-label-weight);
+  font-weight: var(--type-body-strong-weight);
 }
 
 .sectionHead kbd {
@@ -325,7 +335,14 @@
 }
 
 .key {
-  min-width: 1ch;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-sm);
   color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: var(--type-caption-size);
@@ -406,19 +423,28 @@
 .table {
   display: flex;
   flex-direction: column;
+  overflow: hidden;
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-lg);
 }
 
 .tr {
   display: grid;
-  grid-template-columns: 40px 1fr 64px auto;
+  grid-template-columns: 44px 1fr 72px auto;
   align-items: center;
-  gap: var(--space-2);
-  min-height: 36px;
+  gap: var(--space-3);
+  min-height: var(--list-row-height);
+  padding: var(--space-1) var(--space-3);
   border-bottom: var(--border-width) solid var(--border);
 }
 
+.tr:last-child {
+  border-bottom: 0;
+}
+
 .th {
-  min-height: 28px;
+  min-height: 32px;
+  background: var(--surface-sunken);
   color: var(--text-muted);
   font-size: var(--type-label-size);
   font-weight: var(--type-label-weight);
@@ -433,7 +459,7 @@
   align-items: center;
   justify-content: center;
   width: 28px;
-  height: 28px;
+  height: var(--control-height);
   border: 0;
   border-radius: var(--radius-md);
   background: none;
@@ -444,8 +470,8 @@
 }
 
 .swatchButton .swatch {
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
   border-radius: var(--radius-sm);
 }
 
@@ -476,18 +502,56 @@
   gap: var(--space-1);
 }
 
+.rowActions .danger,
+.rowActions .danger svg {
+  color: var(--danger);
+}
+
+/* The sheet body's 16px gap, closed to the design's 8 (add row) and 12 (note). */
 .addRow {
   display: flex;
   gap: var(--space-2);
+  margin-top: calc(var(--space-2) - var(--space-4));
 }
 
 .addRow .nameInput {
   flex: 1;
 }
 
+.classNote {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: calc(var(--space-3) - var(--space-4)) 0 0;
+  color: var(--text-muted);
+  font-size: var(--type-caption-size);
+}
+
+.classNote svg {
+  flex: none;
+}
+
+/* S06b: the error block, centered over the stage (above the status bar). */
+.broken {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+}
+
+.broken > div {
+  height: auto;
+}
+
 /* Narrow windows: the previous and next buttons show only their arrows. */
 @media (width < 1280px) {
   .navLabel {
     display: none;
+  }
+
+  .group .navButton {
+    width: var(--control-height);
+    padding: 0;
   }
 }

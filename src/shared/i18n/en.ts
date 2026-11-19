@@ -34,6 +34,7 @@ export const en = {
     defaultLocation: "Documents › VisionCraft",
     createHere: "Create Here",
     pickOther: "Choose Another Folder…",
+    openExisting: "Open Existing Workspace…",
     unavailableTitle: "Workspace folder not found",
     retry: "Look Again",
     current: "Workspace folder",
@@ -77,10 +78,11 @@ export const en = {
     dropNeedsDataset: "Create a dataset before dropping images.",
     importing: (done: number, total: number) =>
       `Importing ${done} of ${total}…`,
-    stop: "Stop",
+    stop: "Cancel",
     importDone: (n: number) => `Imported ${n}.`,
     importStopped: (n: number) => `Stopped. Imported ${n}.`,
-    skippedCount: (n: number) => `Skipped ${n}`,
+    skippedCount: (n: number) =>
+      n === 1 ? "Skipped 1 file" : `Skipped ${n} files`,
     skipped: (n: number) => `Skipped ${n}:`,
     /** Keyed by `Reject` (src-tauri/src/domain/dataset/inspect.rs). */
     yolo: {
@@ -168,13 +170,14 @@ export const en = {
     boxClass: "Class",
     boxRect: "Position and size (px)",
     duplicate: "Duplicate",
+    manageTitle: "Manage Classes",
     manageClasses: "Manage Classes…",
     classSummary: (dataset: string, n: number) =>
       `${dataset} · ${n === 1 ? "1 class" : `${n} classes`}`,
     classTable: (n: number) => (n === 1 ? "1 class" : `${n} classes`),
     colorColumn: "Color",
     nameColumn: "Name",
-    countColumn: "Images",
+    countColumn: "Boxes",
     changeColor: (name: string) => `Change color of ${name}`,
     deleteClass: (name: string) => `Delete ${name}`,
     merge: "Merge…",
@@ -188,8 +191,10 @@ export const en = {
     cannotOpenText:
       "This file couldn't be read from the workspace folder. Check that the external disk is connected and the file wasn't moved.",
     otherImages: "← → for other images",
-    back: "Back to Images",
+    back: "Back to List",
     previous: "Previous Image",
+    previousShort: "Previous",
+    nextShort: "Next",
     next: "Next Image",
     nextUnlabeled: "Next Not Labeled",
     position: (i: number, n: number) => `${i} of ${n}`,

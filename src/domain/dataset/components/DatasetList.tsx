@@ -74,7 +74,7 @@ export default function DatasetList({
                 void showMenu(d.id);
               }}
             >
-              <Icon name="database" />
+              <Icon name="database" size="sm" />
               <span className={styles.label}>{d.name}</span>
               <span className={styles.count}>
                 {d.imageCount.toLocaleString()}
@@ -102,7 +102,7 @@ export default function DatasetList({
             className={`${styles.item} ${styles.add}`}
             onClick={() => onAdding(true)}
           >
-            <Icon name="plus" />
+            <Icon name="plus" size="sm" />
             <span className={styles.label}>{t.datasets.newDataset}</span>
           </button>
         )}
@@ -136,7 +136,7 @@ function NameForm({
         }
       }}
     >
-      <Icon name="database" />
+      <Icon name="database" size="sm" />
       <input
         className={styles.nameInput}
         aria-label={t.datasets.name}

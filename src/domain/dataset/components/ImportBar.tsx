@@ -37,8 +37,8 @@ export default function ImportBar({
 
   if (!event.finished) {
     return (
-      <div className={styles.progress} role="status">
-        <Icon name="upload" />
+      <div className={`${styles.progress} ${styles.running}`} role="status">
+        <Icon name="upload" size="lg" />
         <div className={styles.progressText}>
           <b>{t.datasets.importingInto(name)}</b>
           <span>{t.datasets.progress(event.done, event.total)}</span>

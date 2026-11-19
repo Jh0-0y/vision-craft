@@ -51,19 +51,12 @@ export default function UpdatesTab() {
         <span>{u.currentVersion}</span>
         <div className={styles.value}>
           <span data-selectable>{version ?? " "}</span>
-          <span className={styles.note} role="status">
-            {describeUpdateStatus(status, u)}
-          </span>
-          <div className={styles.buttons}>
-            <Button
-              disabled={status.status === "checking"}
-              onClick={checkUpdate}
-            >
-              {u.check}
-            </Button>
+          <div className={styles.card}>
+            <span role="status">{describeUpdateStatus(status, u)}</span>
             {status.status === "ready" && (
               <Button
                 variant="primary"
+                icon="download"
                 disabled={isInstalling}
                 onClick={installUpdate}
               >
@@ -71,6 +64,9 @@ export default function UpdatesTab() {
               </Button>
             )}
           </div>
+          <Button disabled={status.status === "checking"} onClick={checkUpdate}>
+            {u.check}
+          </Button>
         </div>
       </div>
     </>

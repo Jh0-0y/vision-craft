@@ -52,14 +52,16 @@ export default function ClassPanel({
               <span className={styles.swatch} style={swatch(c.color)} />
               <span className={styles.label}>{c.name}</span>
               <span className={styles.count}>
-                {c.imageCount.toLocaleString()}
+                {c.boxCount.toLocaleString()}
               </span>
-              <kbd className={styles.key}>{i < 9 ? i + 1 : ""}</kbd>
+              {i < 9 && <kbd className={styles.key}>{i + 1}</kbd>}
             </button>
           ))}
         </div>
       )}
-      <Button onClick={onManage}>{t.labeling.manageClasses}</Button>
+      <Button icon="tag" onClick={onManage}>
+        {t.labeling.manageClasses}
+      </Button>
     </section>
   );
 }

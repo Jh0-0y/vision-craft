@@ -40,8 +40,8 @@
 .column h1 {
   margin: 0;
   font-size: var(--type-title-size);
-  line-height: var(--type-title-line-height);
-  font-weight: var(--type-title-weight);
+  line-height: var(--type-heading-line-height);
+  font-weight: var(--type-heading-weight);
 }
 
 .column p {
@@ -57,6 +57,7 @@
   padding: var(--space-3) var(--space-4);
   border: var(--border-width) solid var(--border);
   border-radius: var(--radius-lg);
+  background: var(--surface);
   text-align: start;
 }
 
@@ -85,4 +86,16 @@
   justify-content: center;
   gap: var(--space-2);
   margin-top: var(--space-2);
+}
+
+/* S01b: the missing folder's path. */
+.path {
+  max-width: 100%;
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--type-caption-size);
+  overflow-wrap: anywhere;
 }

@@ -54,7 +54,7 @@ export default function SettingsScreen() {
             className={styles.tab}
             onClick={() => setTab(id)}
           >
-            <Icon name={icon} />
+            <Icon name={icon} size="sm" />
             {t.settings.tabs[id]}
           </button>
         ))}

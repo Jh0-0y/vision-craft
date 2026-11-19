@@ -359,6 +359,7 @@ export default function LabelingScreen({
 
   let status = (
     <span className={styles.saved} role="status">
+      <Icon name="check" size="sm" />
       {l.saved}
     </span>
   );
@@ -408,7 +409,7 @@ export default function LabelingScreen({
     <IconButton
       icon={icon}
       label={label}
-      pressed={activeTool === k}
+      pressed={canEdit && activeTool === k}
       disabled={!canEdit || (k === "box" && !current)}
       onClick={() => setTool(k)}
     />
@@ -417,11 +418,7 @@ export default function LabelingScreen({
   return (
     <div className={styles.screen}>
       <div className={styles.bar} role="toolbar" aria-label={l.tools}>
-        <Button
-          variant="plain"
-          icon="chevron-left"
-          onClick={() => void close()}
-        >
+        <Button variant="plain" icon="arrow-left" onClick={() => void close()}>
           {l.list}
         </Button>
         <div className={styles.sep} />
@@ -429,7 +426,7 @@ export default function LabelingScreen({
           <b title={image?.originalName}>{image?.originalName}</b>
           <span>{l.positionShort(index + 1, images.length)}</span>
         </div>
-        {ready && status}
+        {canEdit && status}
         <div className={styles.spacer} />
         <div className={styles.group}>
           {toolButton("select", "pointer", l.selectTool)}
@@ -480,20 +477,24 @@ export default function LabelingScreen({
         <div className={styles.sep} />
         <div className={styles.group}>
           <Button
-            icon="arrow-left"
+            icon="chevron-left"
+            className={styles.navButton}
+            aria-label={`${l.previous} (←)`}
             title={`${l.previous} (←)`}
             disabled={index <= 0}
             onClick={() => step(-1)}
           >
-            <span className={styles.navLabel}>{l.previous}</span>
+            <span className={styles.navLabel}>{l.previousShort}</span>
           </Button>
           <Button
-            icon="arrow-right"
+            className={styles.navButton}
+            aria-label={`${l.next} (→)`}
             title={`${l.next} (→) · ${l.nextUnlabeled} (⇧→)`}
             disabled={index >= images.length - 1}
             onClick={() => step(1)}
           >
-            <span className={styles.navLabel}>{l.next}</span>
+            <span className={styles.navLabel}>{l.nextShort}</span>
+            <Icon name="chevron-right" size="sm" />
           </Button>
         </div>
         <IconButton
@@ -507,25 +508,30 @@ export default function LabelingScreen({
       <div className={styles.work}>
         <div className={styles.stageWrap}>
           {isError || broken || !image ? (
-            <EmptyState
-              icon="image-off"
-              title={l.cannotOpen}
-              text={l.cannotOpenText}
-              actions={
-                <>
-                  <Button onClick={() => void close()}>{l.back}</Button>
-                  <Button
-                    variant="primary"
-                    onClick={() => {
-                      setBroken(false);
-                      void refetch();
-                    }}
-                  >
-                    {l.retry}
-                  </Button>
-                </>
-              }
-            />
+            <div className={styles.broken}>
+              <EmptyState
+                icon="image-off"
+                title={l.cannotOpen}
+                text={l.cannotOpenText}
+                actions={
+                  <>
+                    <Button icon="arrow-left" onClick={() => void close()}>
+                      {l.back}
+                    </Button>
+                    <Button
+                      variant="primary"
+                      icon="refresh"
+                      onClick={() => {
+                        setBroken(false);
+                        void refetch();
+                      }}
+                    >
+                      {l.retry}
+                    </Button>
+                  </>
+                }
+              />
+            </div>
           ) : (
             ready && (
               <>
@@ -630,10 +636,15 @@ export default function LabelingScreen({
                   />
                 </div>
                 <div className={styles.pair}>
-                  <Button title="⌘D" onClick={duplicate}>
+                  <Button icon="copy" title="⌘D" onClick={duplicate}>
                     {l.duplicate}
                   </Button>
-                  <Button variant="danger" title="⌫" onClick={deleteSelected}>
+                  <Button
+                    variant="danger"
+                    icon="trash"
+                    title="⌫"
+                    onClick={deleteSelected}
+                  >
                     {l.delete}
                   </Button>
                 </div>
@@ -656,7 +667,7 @@ export default function LabelingScreen({
               ) : doc.shapes.length === 0 ? (
                 <>
                   <p className={styles.muted}>{l.noBoxes}</p>
-                  <Button onClick={toggleNegative} title="⇧N">
+                  <Button icon="image-off" onClick={toggleNegative} title="⇧N">
                     {l.markNegative}
                   </Button>
                 </>

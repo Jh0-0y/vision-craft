@@ -207,6 +207,7 @@ button.item:active {
 }
 
 .fill {
+  position: relative;
   flex: 1;
   min-height: 0;
   padding: var(--space-4);
@@ -261,7 +262,7 @@ button.item:active {
 }
 
 .search kbd {
-  font-family: var(--font-sans);
+  font-family: var(--font-mono);
   font-size: var(--type-caption-size);
 }
 
@@ -384,7 +385,15 @@ button.item:active {
   font-size: var(--type-caption-size);
 }
 
-/* H03: drop target over the whole main column. */
+/* H03: drop target over the image list (below the toolbar and list tools). */
+.listArea {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
 .drop {
   position: absolute;
   inset: var(--space-2);
@@ -441,6 +450,10 @@ button.item:active {
   color: var(--accent-text);
 }
 
+.running > svg {
+  color: var(--text);
+}
+
 .progressText {
   display: flex;
   flex-direction: column;
@@ -478,9 +491,11 @@ button.item:active {
 .mapping {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
   margin: 0;
   padding: 0;
+  overflow: hidden;
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-lg);
   list-style: none;
 }
 
@@ -489,6 +504,13 @@ button.item:active {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
+  min-height: var(--list-row-height);
+  padding: var(--space-1) var(--space-3);
+  border-bottom: var(--border-width) solid var(--border);
+}
+
+.mapping li:last-child {
+  border-bottom: 0;
 }
 
 .yoloClass {
@@ -505,13 +527,21 @@ button.item:active {
   font-size: var(--type-caption-size);
 }
 
+/* Counts as one line of small text; the import checkbox row is the same size. */
 .summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
   margin: 0;
-  padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-md);
-  background: var(--surface-sunken);
+  padding: 0;
+  color: var(--text-muted);
+  font-size: var(--type-caption-size);
   list-style: none;
-  line-height: 1.7;
+}
+
+.checkRow {
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line-height);
 }
 
 /* Sidebar hidden: 56px icon rail (H17). Names stay for screen readers. */

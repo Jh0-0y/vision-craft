@@ -1,4 +1,10 @@
-import { useDeferredValue, useEffect, useRef, useState } from "react";
+import {
+  type ReactNode,
+  useDeferredValue,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 
 import type {
   Dataset,
@@ -43,7 +49,13 @@ const STATES: StateFilter[] = ["all", "labeled", "none", "negative"];
 export default function ImageGrid({
   session,
   dataset,
-}: Readonly<{ session: string; dataset: Dataset }>) {
+  overlay,
+}: Readonly<{
+  session: string;
+  dataset: Dataset;
+  /** Drop highlight (H03), laid over the list area below the list tools. */
+  overlay?: ReactNode;
+}>) {
   // hooks
   const { t } = useI18n();
   const [search, setSearch] = useState("");
@@ -176,14 +188,17 @@ export default function ImageGrid({
     const byId = new Map(images.map((i) => [i.id, i]));
 
     return (
-      <LabelingScreen
-        session={session}
-        dataset={dataset}
-        images={opened.ids.flatMap((id) => byId.get(id) ?? [])}
-        imageId={opened.id}
-        onOpen={(id) => setOpened({ ...opened, id })}
-        onClose={() => setOpened(null)}
-      />
+      <>
+        <LabelingScreen
+          session={session}
+          dataset={dataset}
+          images={opened.ids.flatMap((id) => byId.get(id) ?? [])}
+          imageId={opened.id}
+          onOpen={(id) => setOpened({ ...opened, id })}
+          onClose={() => setOpened(null)}
+        />
+        {overlay}
+      </>
     );
   }
 
@@ -309,115 +324,118 @@ export default function ImageGrid({
           </Button>
         </div>
       )}
-      {refused > 0 && (
-        <div className={styles.notice}>
-          <Note tone="warning">
-            {t.datasets.negativeRefused(refused)}{" "}
-            <Button variant="plain" onClick={() => setRefused(0)}>
-              {t.errors.dismiss}
-            </Button>
-          </Note>
-        </div>
-      )}
-      {emptyDataset ? (
-        <div className={styles.fill}>
-          <EmptyState
-            icon="images"
-            title={t.datasets.noImagesTitle}
-            text={t.datasets.noImages}
-            actions={
-              <>
-                <Button
-                  variant="primary"
-                  disabled={isPicking}
-                  onClick={() => pickAndImport(dataset.id)}
-                >
-                  {t.datasets.importImages}
-                </Button>
-                <Button disabled={isReading} onClick={pickYolo}>
-                  {t.datasets.yolo.open}
-                </Button>
-              </>
-            }
-          />
-        </div>
-      ) : !isLoading && shown.length === 0 ? (
-        <div className={styles.fill}>
-          <EmptyState
-            icon="search"
-            title={
-              filtering ? t.datasets.filter.noResults : t.datasets.noMatches
-            }
-            actions={
-              filtering && (
-                <Button onClick={() => setFilter(NO_FILTER)}>
-                  {t.datasets.filter.clear}
-                </Button>
-              )
-            }
-          />
-        </div>
-      ) : isLoading ? (
-        <div
-          className={styles.grid}
-          aria-busy="true"
-          aria-label={t.datasets.loadingImages}
-        >
-          {Array.from({ length: 12 }, (_, i) => (
-            <div key={i} className={styles.thumb} aria-hidden="true">
-              <div className={`${styles.pic} ${styles.skel}`} />
-              <div className={styles.meta}>
-                <span className={styles.skelBar} />
-              </div>
-            </div>
-          ))}
-        </div>
-      ) : (
-        <div
-          className={styles.grid}
-          aria-label={t.datasets.imageCount(shown.length)}
-        >
-          {shown.map((img) => (
-            <button
-              key={img.id}
-              type="button"
-              className={styles.thumb}
-              aria-pressed={selected.has(img.id)}
-              aria-label={`${img.originalName}, ${badgeText(img)}`}
-              onClick={() => toggle(img.id)}
-              onDoubleClick={() => open(img.id)}
-              onContextMenu={(e) => {
-                e.preventDefault();
-                void showMenu(img);
-              }}
-            >
-              <div className={styles.pic}>
-                <img
-                  src={mediaUrl(session, img.id, { thumb: true, windows })}
-                  alt=""
-                  loading="lazy"
-                  width={img.width}
-                  height={img.height}
-                />
-              </div>
-              <div className={styles.meta}>
-                <span className={styles.name} title={img.originalName}>
-                  {img.originalName}
-                </span>
-                <span className={`${styles.badge} ${styles[img.labelState]}`}>
-                  {img.labelState === "negative" && (
-                    <Icon name="circle" size="sm" />
-                  )}
-                  {badgeText(img)}
-                </span>
-              </div>
-            </button>
-          ))}
-          <div className={styles.foot}>
-            {t.datasets.filter.result(shown.length)}
+      <div className={styles.listArea}>
+        {refused > 0 && (
+          <div className={styles.notice}>
+            <Note tone="warning">
+              {t.datasets.negativeRefused(refused)}{" "}
+              <Button variant="plain" onClick={() => setRefused(0)}>
+                {t.errors.dismiss}
+              </Button>
+            </Note>
           </div>
-        </div>
-      )}
+        )}
+        {emptyDataset ? (
+          <div className={styles.fill}>
+            <EmptyState
+              icon="images"
+              title={t.datasets.noImagesTitle}
+              text={t.datasets.noImages}
+              actions={
+                <>
+                  <Button
+                    variant="primary"
+                    disabled={isPicking}
+                    onClick={() => pickAndImport(dataset.id)}
+                  >
+                    {t.datasets.importImages}
+                  </Button>
+                  <Button disabled={isReading} onClick={pickYolo}>
+                    {t.datasets.yolo.open}
+                  </Button>
+                </>
+              }
+            />
+          </div>
+        ) : !isLoading && shown.length === 0 ? (
+          <div className={styles.fill}>
+            <EmptyState
+              icon="search"
+              title={
+                filtering ? t.datasets.filter.noResults : t.datasets.noMatches
+              }
+              actions={
+                filtering && (
+                  <Button onClick={() => setFilter(NO_FILTER)}>
+                    {t.datasets.filter.clear}
+                  </Button>
+                )
+              }
+            />
+          </div>
+        ) : isLoading ? (
+          <div
+            className={styles.grid}
+            aria-busy="true"
+            aria-label={t.datasets.loadingImages}
+          >
+            {Array.from({ length: 12 }, (_, i) => (
+              <div key={i} className={styles.thumb} aria-hidden="true">
+                <div className={`${styles.pic} ${styles.skel}`} />
+                <div className={styles.meta}>
+                  <span className={styles.skelBar} />
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div
+            className={styles.grid}
+            aria-label={t.datasets.imageCount(shown.length)}
+          >
+            {shown.map((img) => (
+              <button
+                key={img.id}
+                type="button"
+                className={styles.thumb}
+                aria-pressed={selected.has(img.id)}
+                aria-label={`${img.originalName}, ${badgeText(img)}`}
+                onClick={() => toggle(img.id)}
+                onDoubleClick={() => open(img.id)}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  void showMenu(img);
+                }}
+              >
+                <div className={styles.pic}>
+                  <img
+                    src={mediaUrl(session, img.id, { thumb: true, windows })}
+                    alt=""
+                    loading="lazy"
+                    width={img.width}
+                    height={img.height}
+                  />
+                </div>
+                <div className={styles.meta}>
+                  <span className={styles.name} title={img.originalName}>
+                    {img.originalName}
+                  </span>
+                  <span className={`${styles.badge} ${styles[img.labelState]}`}>
+                    {img.labelState === "negative" && (
+                      <Icon name="circle" size="sm" />
+                    )}
+                    {badgeText(img)}
+                  </span>
+                </div>
+              </button>
+            ))}
+            <div className={styles.foot}>
+              {t.datasets.filter.result(shown.length)}
+            </div>
+          </div>
+        )}
+        {overlay}
+      </div>
       {yolo && (
         <YoloImport
           key={yolo.n}
