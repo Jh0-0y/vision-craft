@@ -420,10 +420,10 @@
 }
 
 /* S07: class management sheet. */
+/* No overflow: hidden here: it clipped the last row's tooltip; the header rounds itself. */
 .table {
   display: flex;
   flex-direction: column;
-  overflow: hidden;
   border: var(--border-width) solid var(--border);
   border-radius: var(--radius-lg);
 }
@@ -444,6 +444,8 @@
 
 .th {
   min-height: 32px;
+  border-radius: calc(var(--radius-lg) - var(--border-width))
+    calc(var(--radius-lg) - var(--border-width)) 0 0;
   background: var(--surface-sunken);
   color: var(--text-muted);
   font-size: var(--type-label-size);

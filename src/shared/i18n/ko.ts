@@ -82,7 +82,7 @@ export const ko: Dict = {
       `${total}장 중 ${done}장 가져오는 중…`,
     stop: "취소",
     importDone: (n: number) => `${n}장을 가져왔습니다.`,
-    importStopped: (n: number) => `중지했습니다. ${n}장을 가져왔습니다.`,
+    importStopped: (n: number) => `취소했습니다. ${n}장을 가져왔습니다.`,
     skippedCount: (n: number) => `파일 ${n}개 건너뜀`,
     skipped: (n: number) => `${n}개는 건너뛰었습니다:`,
     yolo: {

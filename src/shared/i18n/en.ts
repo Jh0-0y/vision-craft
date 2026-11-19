@@ -80,7 +80,7 @@ export const en = {
       `Importing ${done} of ${total}…`,
     stop: "Cancel",
     importDone: (n: number) => `Imported ${n}.`,
-    importStopped: (n: number) => `Stopped. Imported ${n}.`,
+    importStopped: (n: number) => `Cancelled. Imported ${n}.`,
     skippedCount: (n: number) =>
       n === 1 ? "Skipped 1 file" : `Skipped ${n} files`,
     skipped: (n: number) => `Skipped ${n}:`,

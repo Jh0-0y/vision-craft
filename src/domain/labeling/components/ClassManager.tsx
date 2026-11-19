@@ -14,6 +14,7 @@ import Button from "@/shared/components/ui/Button";
 import Dialog from "@/shared/components/ui/Dialog";
 import { Field, Select } from "@/shared/components/ui/Field";
 import Icon from "@/shared/components/ui/Icon";
+import Tooltip from "@/shared/components/ui/Tooltip";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 
 import { Menu } from "@tauri-apps/api/menu";
@@ -175,14 +176,15 @@ export default function ClassManager({
                   {l.merge}
                 </Button>
               )}
-              <Button
-                variant="plain"
-                className={styles.danger}
-                icon="trash"
-                aria-label={l.deleteClass(c.name)}
-                title={l.deleteClass(c.name)}
-                onClick={() => setPending({ kind: "delete", cls: c })}
-              />
+              <Tooltip label={l.deleteClass(c.name)}>
+                <Button
+                  variant="plain"
+                  className={styles.danger}
+                  icon="trash"
+                  aria-label={l.deleteClass(c.name)}
+                  onClick={() => setPending({ kind: "delete", cls: c })}
+                />
+              </Tooltip>
             </span>
           </div>
         ))}
