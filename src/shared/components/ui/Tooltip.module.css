@@ -1,0 +1,50 @@
+/* Wraps a control so its tooltip can sit under it (H22). */
+.wrap {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+
+.tip {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 50%;
+  z-index: var(--z-tooltip);
+  display: none;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--text);
+  box-shadow: var(--shadow-sm);
+  color: var(--bg);
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line-height);
+  white-space: nowrap;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+/* Hidden with display: none so it adds no scroll width until shown. */
+.wrap:hover .tip,
+.wrap:has(:focus-visible) .tip {
+  display: flex;
+  animation: show var(--duration-fast) var(--easing-standard) 500ms both;
+}
+
+.key {
+  font-family: var(--font-mono);
+}
+
+@keyframes show {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wrap:hover .tip,
+  .wrap:has(:focus-visible) .tip {
+    animation-duration: 0s;
+  }
+}

@@ -2,6 +2,7 @@ import type { ButtonHTMLAttributes } from "react";
 
 import styles from "@/shared/components/ui/Button.module.css";
 import Icon, { type IconName } from "@/shared/components/ui/Icon";
+import Tooltip from "@/shared/components/ui/Tooltip";
 
 type Props = ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: "default" | "primary" | "plain" | "danger" | "destructive";
@@ -45,15 +46,16 @@ export function IconButton({
   }
 >) {
   return (
-    <button
-      type={type}
-      aria-label={label}
-      title={label}
-      aria-pressed={pressed}
-      className={`${styles.ibtn} ${className ?? ""}`}
-      {...rest}
-    >
-      <Icon name={icon} />
-    </button>
+    <Tooltip label={label}>
+      <button
+        type={type}
+        aria-label={label}
+        aria-pressed={pressed}
+        className={`${styles.ibtn} ${className ?? ""}`}
+        {...rest}
+      >
+        <Icon name={icon} />
+      </button>
+    </Tooltip>
   );
 }

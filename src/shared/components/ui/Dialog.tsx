@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useId, useRef } from "react";
 
 import styles from "@/shared/components/ui/Dialog.module.css";
 
@@ -25,6 +25,7 @@ export default function Dialog({
   onClose: () => void;
 }>) {
   const ref = useRef<HTMLDialogElement>(null);
+  const id = useId();
 
   useEffect(() => {
     const d = ref.current;
@@ -35,6 +36,9 @@ export default function Dialog({
   return (
     <dialog
       ref={ref}
+      role={kind === "alert" ? "alertdialog" : undefined}
+      aria-labelledby={`${id}-title`}
+      aria-describedby={description ? `${id}-desc` : undefined}
       className={`${styles.dialog} ${styles[kind]}`}
       style={width ? { width } : undefined}
       onCancel={(e) => {
@@ -43,8 +47,8 @@ export default function Dialog({
       }}
     >
       <header className={styles.head}>
-        <h2>{title}</h2>
-        {description && <p>{description}</p>}
+        <h2 id={`${id}-title`}>{title}</h2>
+        {description && <p id={`${id}-desc`}>{description}</p>}
       </header>
       {children && <div className={styles.body}>{children}</div>}
       {footer && <footer className={styles.foot}>{footer}</footer>}
