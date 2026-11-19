@@ -225,8 +225,14 @@ export const en = {
     mergeInto: "Merge into…",
     confirm: "Confirm",
     cancel: "Cancel",
-    confirmDelete: (name: string, n: number) =>
-      `Delete “${name}”? Its boxes are removed from ${n === 1 ? "1 image" : `${n} images`}.`,
+    confirmDelete: (boxes: number, images: number) =>
+      `${boxes === 1 ? "1 box is" : `${boxes.toLocaleString("en-US")} boxes are`} deleted with it (${images === 1 ? "1 image" : `${images.toLocaleString("en-US")} images`}).`,
+    deleteWithBoxes: (n: number) =>
+      n === 0
+        ? "Delete"
+        : n === 1
+          ? "Delete with 1 box"
+          : `Delete with ${n.toLocaleString("en-US")} boxes`,
     confirmMerge: (from: string, into: string, n: number) =>
       `Merge “${from}” into “${into}”? ${n === 1 ? "1 image changes" : `${n} images change`}.`,
     imageCount: (n: number) => `${n}`,

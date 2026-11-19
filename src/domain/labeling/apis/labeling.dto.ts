@@ -21,6 +21,7 @@ export interface LabelClass {
   name: string;
   color: number;
   imageCount: number;
+  boxCount: number;
 }
 
 export interface NegativeResult {

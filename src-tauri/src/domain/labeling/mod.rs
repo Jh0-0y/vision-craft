@@ -206,6 +206,7 @@ pub fn create_class(conn: &Connection, dataset_id: &str, name: &str) -> AppResul
         name: name.to_owned(),
         color,
         image_count: 0,
+        box_count: 0,
     })
 }
 
@@ -531,18 +532,32 @@ mod tests {
             &mut e.conn,
             "a",
             None,
-            &[bx(&person.id, 0.0, 0.0, 5.0, 5.0)],
+            &[
+                bx(&person.id, 0.0, 0.0, 5.0, 5.0),
+                bx(&person.id, 6.0, 6.0, 9.0, 9.0),
+            ],
             false,
         )
         .unwrap();
         let counts: Vec<_> = classes(&e.conn, &e.ds)
             .unwrap()
             .into_iter()
-            .map(|c| (c.name, c.image_count))
+            .map(|c| (c.name, c.image_count, c.box_count))
             .collect();
-        assert_eq!(counts, [("car".into(), 0), ("person".into(), 1)]);
+        assert_eq!(counts, [("car".into(), 0, 0), ("person".into(), 1, 2)]);
+        // An older revision's boxes don't count.
+        save(
+            &mut e.conn,
+            "a",
+            Some(1),
+            &[bx(&person.id, 0.0, 0.0, 5.0, 5.0)],
+            false,
+        )
+        .unwrap();
+        assert_eq!(classes(&e.conn, &e.ds).unwrap()[1].box_count, 1);
         dataset::hide(&mut e.conn, &e.ds, &["a".into()]).unwrap();
-        assert_eq!(classes(&e.conn, &e.ds).unwrap()[1].image_count, 0);
+        let person = &classes(&e.conn, &e.ds).unwrap()[1];
+        assert_eq!((person.image_count, person.box_count), (0, 0));
     }
 
     fn revs(conn: &Connection, id: &str) -> Vec<String> {

@@ -62,6 +62,8 @@ pub struct Class {
     pub color: i64,
     /// Visible images whose current labels use this class.
     pub image_count: i64,
+    /// Boxes of this class in those images' current labels.
+    pub box_count: i64,
 }
 
 /// Result of marking or unmarking many images as negative.

@@ -215,7 +215,7 @@ export default function ClassManager({
           }
           description={
             pending.kind === "delete"
-              ? l.confirmDelete(pending.cls.name, pending.cls.imageCount)
+              ? l.confirmDelete(pending.cls.boxCount, pending.cls.imageCount)
               : l.confirmMerge(
                   pending.cls.name,
                   classes.find((x) => x.id === pending.into)?.name ?? "",
@@ -230,7 +230,9 @@ export default function ClassManager({
                 variant={pending.kind === "delete" ? "destructive" : "primary"}
                 onClick={() => void confirm()}
               >
-                {pending.kind === "delete" ? l.delete : l.mergeButton}
+                {pending.kind === "delete"
+                  ? l.deleteWithBoxes(pending.cls.boxCount)
+                  : l.mergeButton}
               </Button>
             </>
           }

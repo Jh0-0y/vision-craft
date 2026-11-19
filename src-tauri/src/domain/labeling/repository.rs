@@ -164,7 +164,10 @@ pub fn list_classes(conn: &Connection, dataset_id: &str) -> AppResult<Vec<Class>
     let mut st = conn.prepare_cached(
         "SELECT c.id, c.name, c.color,
                 (SELECT COUNT(*) FROM image_classes ic JOIN images i ON i.id = ic.image_id
-                 WHERE ic.class_id = c.id AND i.hidden_at IS NULL)
+                 WHERE ic.class_id = c.id AND i.hidden_at IS NULL),
+                (SELECT COUNT(*) FROM annotations a JOIN images i
+                   ON i.id = a.image_id AND a.rev = i.current_rev
+                 WHERE a.class_id = c.id AND i.hidden_at IS NULL)
          FROM classes c WHERE c.dataset_id = ?1 AND c.deleted_at IS NULL
          ORDER BY c.created_at, c.rowid",
     )?;
@@ -174,6 +177,7 @@ pub fn list_classes(conn: &Connection, dataset_id: &str) -> AppResult<Vec<Class>
             name: r.get(1)?,
             color: r.get(2)?,
             image_count: r.get(3)?,
+            box_count: r.get(4)?,
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
