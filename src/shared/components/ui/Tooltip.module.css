@@ -48,3 +48,10 @@
     animation-duration: 0s;
   }
 }
+
+/* The last control in a bar sits at the window edge: open the tip leftwards. */
+.wrap:last-child .tip {
+  right: 0;
+  left: auto;
+  transform: none;
+}
