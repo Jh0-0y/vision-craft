@@ -16,10 +16,12 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # -I drops the script dir
 
 import guard  # noqa: E402
+from job import JobFailed  # noqa: E402
 
 PROTOCOL = 1
 ENGINE_RESOURCES = Path(__file__).resolve().parents[1] / "engine"
 INTEGRATIONS = ("clearml", "comet", "dvc", "mlflow", "raytune", "tensorboard", "wandb")
+JOBS = {"train": "train", "tile": "tile"}  # kind -> module next to this file (see job.py)
 
 proto = guard.split_stdout()  # 1
 guard.block_network()  # 2
@@ -35,7 +37,7 @@ def send(type_: str, **fields) -> None:
 
 
 starts: "queue.Queue[dict]" = queue.Queue()
-stop = threading.Event()  # jobs check this between batches (P4+)
+stop = threading.Event()  # jobs check this between batches
 
 
 def read_stdin() -> None:  # 3
@@ -102,6 +104,37 @@ def lock_sha256() -> str:
     return hashlib.sha256(lock.read_bytes()).hexdigest() if lock.exists() else ""
 
 
+def emit(msg: dict) -> None:
+    """For job modules: progress only; done/failed come from `run`'s return or `JobFailed`."""
+    if msg.get("type") != "progress":
+        raise ValueError(f"jobs emit progress only, got {msg.get('type')!r}")
+    send("progress", **{k: v for k, v in msg.items() if k != "type"})
+
+
+def run_job(start: dict) -> None:
+    max_bytes = start.get("max_bytes")
+    # The .pt size cap comes from the app (resources/engine/safeload.json); never guessed here.
+    if type(max_bytes) is not int or max_bytes <= 0:
+        send("failed", code="bad_start", message="max_bytes")
+        return
+    kind = start.get("kind")
+    if kind == "hello":
+        send("done", result={})
+        return
+    if kind not in JOBS:
+        send("failed", code="unsupported_kind", message=str(kind))
+        return
+    import importlib
+
+    module = importlib.import_module(JOBS[kind])
+    try:
+        result = module.run(start, emit, stop)
+    except JobFailed as e:
+        send("failed", code=e.code, message=e.message, **e.fields)
+        return
+    send("done", result=result)
+
+
 def main() -> None:
     import torch
     import ultralytics
@@ -123,10 +156,8 @@ def main() -> None:
     job_id = start.get("job", "")
     if problems:
         send("failed", code="settings", message=", ".join(problems))
-    elif start.get("kind") == "hello":
-        send("done", result={})
     else:
-        send("failed", code="unsupported_kind", message=str(start.get("kind")))
+        run_job(start)
 
 
 if __name__ == "__main__":

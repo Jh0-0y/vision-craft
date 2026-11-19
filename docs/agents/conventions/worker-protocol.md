@@ -19,6 +19,8 @@ description: Python 작업자를 띄우고 말을 주고받고 멈추는 규칙.
 - 작업자는 자기 프로세스 그룹(unix) 또는 Job Object(Windows, `KILL_ON_JOB_CLOSE`)에 넣고, 죽일 때 그룹째 죽인다. 앱이 끝날 때(`RunEvent::Exit`) `Runner::kill_now`.
 - 작업자는 시작할 때 `guard.block_network`로 바깥 주소 연결을 막는다(로컬만 허용, 막으면 stderr에 `[guard] blocked network`).
 - `.pt` 파일은 `safeload.check_checkpoint`를 거친 뒤에만 연다. 0단계 크기(`resources/engine/safeload.json`의 `max_bytes`), 1단계 zip 모양, 2단계 TorchScript 거부, 4단계 pickle REDUCE 이름 검사(`allowlist-reduce.txt` + `-extra.txt`). 3·5단계는 ai가 채운다.
+- 크기 상한은 Rust `engine::job_spec`이 `safeload.json`에서 읽어 모든 시작 메시지에 `max_bytes`로 넣는다. 작업자는 이 값이 양의 정수가 아니면 `failed bad_start`로 끝내고, 값을 짐작해서 채우지 않는다.
+- 작업 종류는 `main.py`의 `JOBS`(kind → 같은 폴더의 모듈)로 나눈다. 모듈은 `run(start, emit, stop) -> dict`를 둔다(`job.py`). `emit`은 `progress`만 보내고, 돌려준 dict가 `done.result`가 된다. 예상한 실패는 `JobFailed(code, message, **fields)`를 던진다. 시험용 가짜 모듈은 `src-tauri/tests/worker/fake_jobs/`에 있다.
 
 ## 왜
 - 사용자 환경이 작업자에 새면 다른 Python 모듈이나 프록시가 섞여 같은 앱이 기기마다 다르게 돈다. 오프라인 변수는 Ultralytics가 몰래 받거나 설치하지 못하게 한다.

@@ -230,6 +230,18 @@ fn pinned_python(paths: &Paths, v: Variant) -> AppResult<String> {
         .ok_or_else(|| AppError::InvalidInput("pyproject has no exact requires-python".into()))
 }
 
+/// The `.pt` size cap every job gets as `max_bytes` (resources/engine/safeload.json).
+fn max_bytes(paths: &Paths) -> AppResult<u64> {
+    let json: serde_json::Value = serde_json::from_slice(&fs::read(
+        paths.resources.join("engine").join("safeload.json"),
+    )?)
+    .map_err(|e| AppError::InvalidInput(format!("safeload.json: {e}")))?;
+    json["max_bytes"]
+        .as_u64()
+        .filter(|n| *n > 0)
+        .ok_or_else(|| AppError::InvalidInput("safeload.json has no max_bytes".into()))
+}
+
 pub fn expect(paths: &Paths, v: Variant) -> AppResult<job::Expect> {
     Ok(job::Expect {
         lock_sha256: sha256_file(&paths.bundled_lock(v))?,
@@ -251,8 +263,9 @@ pub fn job_spec(
     paths: &Paths,
     v: Variant,
     id: String,
-    start: serde_json::Map<String, serde_json::Value>,
+    mut start: serde_json::Map<String, serde_json::Value>,
 ) -> AppResult<job::Spec> {
+    start.insert("max_bytes".into(), max_bytes(paths)?.into());
     Ok(job::Spec {
         id,
         program: venv_python(paths, v),
@@ -734,6 +747,19 @@ mod tests {
                 "{v:?}"
             );
         }
+    }
+
+    /// Every job gets the bundled `.pt` size cap (security P3: never guessed by the worker).
+    #[test]
+    fn job_spec_carries_the_size_cap() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = paths(dir.path());
+        let spec = job_spec(&p, Variant::MacArm64, "j".into(), serde_json::Map::new()).unwrap();
+        let file: serde_json::Value =
+            serde_json::from_slice(&fs::read(p.resources.join("engine/safeload.json")).unwrap())
+                .unwrap();
+        assert_eq!(spec.start["max_bytes"], file["max_bytes"]);
+        assert_eq!(spec.start["max_bytes"], 805_306_368);
     }
 
     #[test]
