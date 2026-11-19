@@ -21,3 +21,6 @@ src-tauri/gen/
 # AI / agent local workspaces
 # .claude/ is ignored wholesale; narrow to .claude/settings.local.json to commit shared settings or skills
 .claude/
+
+# Python
+__pycache__/

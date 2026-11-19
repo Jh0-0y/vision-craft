@@ -1,0 +1,2 @@
+ultralytics.nn.modules.block.C2f	yolov8
+ultralytics.nn.modules.block.DFL	yolo11,yolov8

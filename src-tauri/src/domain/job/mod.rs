@@ -290,6 +290,10 @@ fn drive(
                 started = true;
                 emit(Event::Status(Status::Running));
             }
+            // A worker that can't even start (no torch, broken engine) says so before hello.
+            WorkerMsg::Failed { code, message } if !started => {
+                last = Some(Status::Failed { code, message });
+            }
             _ if !started => {
                 last = fail("first message was not hello".into());
                 break;
@@ -504,6 +508,20 @@ echo '{"type":"done","job":"j","seq":2,"result":{"ok":true}}'"#,
     fn non_json_line_is_protocol_error() {
         let (s, _d) = run(&script("echo 'Ultralytics 8.4 🚀'\n/bin/sleep 30"));
         assert!(matches!(s, Status::ProtocolError { .. }), "{s:?}");
+    }
+
+    #[test]
+    fn failed_before_hello_is_failed() {
+        let (s, _d) = run(
+            r#"echo '{"type":"failed","job":"","seq":0,"code":"internal","message":"no torch"}'"#,
+        );
+        assert_eq!(
+            s,
+            Status::Failed {
+                code: "internal".into(),
+                message: "no torch".into()
+            }
+        );
     }
 
     #[test]
