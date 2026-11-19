@@ -68,6 +68,7 @@ export const en = {
     imageCount: (n: number) => (n === 1 ? "1 image" : `${n} images`),
     empty: "Create a dataset to start.",
     importImages: "Import Images…",
+    loadingImages: "Loading images",
     search: "Search file names",
     hideSelected: (n: number) => `Hide ${n} Selected`,
     noImages: "No images yet. Import images or drop them here.",
@@ -111,7 +112,10 @@ export const en = {
         `Skipped lines with other shapes (polygons, keypoints): ${n}`,
       missingAsNegative: (n: number) =>
         `Also import the ${n === 1 ? "image" : `${n} images`} without a label file as negative`,
-      import: "Import",
+      import: (n: number) =>
+        n === 1
+          ? "Import 1 image"
+          : `Import ${n.toLocaleString("en-US")} images`,
       cancel: "Cancel",
     },
     filter: {

@@ -16,6 +16,7 @@ import {
 } from "@/domain/labeling/queries/labeling";
 import Button, { IconButton } from "@/shared/components/ui/Button";
 import { EmptyState, Note } from "@/shared/components/ui/Feedback";
+import Icon from "@/shared/components/ui/Icon";
 import { Select } from "@/shared/components/ui/Field";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 import useMenuEvent, { MENU } from "@/shared/hooks/useMenuEvent";
@@ -380,6 +381,7 @@ export default function LabelingScreen({
   } else if (error) {
     status = (
       <span className={styles.failed} role="alert">
+        <Icon name="alert-circle" size="sm" />
         {l.saveFailed}
         <button
           type="button"

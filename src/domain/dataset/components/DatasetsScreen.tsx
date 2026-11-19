@@ -116,50 +116,55 @@ export default function DatasetsScreen({
 
   return (
     <div className={styles.window}>
-      {sidebar && (
-        <aside className={styles.side} aria-label={t.datasets.title}>
-          <div className={styles.sideTop} data-tauri-drag-region />
+      {/* Hidden sidebar stays as a 56px icon rail (H17). */}
+      <aside
+        className={`${styles.side} ${sidebar ? "" : styles.rail}`}
+        aria-label={t.datasets.title}
+      >
+        <div className={styles.sideTop} data-tauri-drag-region />
+        <button
+          type="button"
+          className={styles.ws}
+          aria-haspopup="menu"
+          aria-label={t.datasets.workspaceMenu}
+          onClick={() => void workspaceMenu()}
+        >
+          <Icon name="folder" />
+          <span>VisionCraft</span>
+          <Icon name="chevron-down" size="sm" />
+        </button>
+        <DatasetList
+          session={session}
+          datasets={datasets}
+          selectedId={page === "datasets" ? selected?.id : undefined}
+          onSelect={(id) => {
+            setSelectedId(id);
+            setPage("datasets");
+          }}
+          adding={adding}
+          onAdding={(v) => {
+            if (v) setSidebar(true);
+            setAdding(v);
+          }}
+        />
+        <nav className={styles.sideBottom} aria-label={t.install.nav}>
           <button
             type="button"
-            className={styles.ws}
-            aria-haspopup="menu"
-            aria-label={t.datasets.workspaceMenu}
-            onClick={() => void workspaceMenu()}
+            className={styles.item}
+            aria-current={page === "install" ? "page" : undefined}
+            onClick={() => setPage("install")}
           >
-            <Icon name="folder" />
-            <span>VisionCraft</span>
-            <Icon name="chevron-down" size="sm" />
+            <Icon name="package" />
+            <span className={styles.label}>{t.install.nav}</span>
+            {engine && !engineReady && (
+              <span className={styles.needed}>
+                <Icon name="alert-triangle" size="sm" />
+                {t.install.needed(1)}
+              </span>
+            )}
           </button>
-          <DatasetList
-            session={session}
-            datasets={datasets}
-            selectedId={page === "datasets" ? selected?.id : undefined}
-            onSelect={(id) => {
-              setSelectedId(id);
-              setPage("datasets");
-            }}
-            adding={adding}
-            onAdding={setAdding}
-          />
-          <nav className={styles.sideBottom} aria-label={t.install.nav}>
-            <button
-              type="button"
-              className={styles.item}
-              aria-current={page === "install" ? "page" : undefined}
-              onClick={() => setPage("install")}
-            >
-              <Icon name="package" />
-              <span className={styles.label}>{t.install.nav}</span>
-              {engine && !engineReady && (
-                <span className={styles.needed}>
-                  <Icon name="alert-triangle" size="sm" />
-                  {t.install.needed(1)}
-                </span>
-              )}
-            </button>
-          </nav>
-        </aside>
-      )}
+        </nav>
+      </aside>
       <main className={styles.main}>
         <header className={styles.toolbar} data-tauri-drag-region>
           <IconButton
@@ -208,6 +213,18 @@ export default function DatasetsScreen({
               icon="database-plus"
               title={t.datasets.noDatasetsTitle}
               text={t.datasets.empty}
+              actions={
+                <Button
+                  variant="primary"
+                  icon="plus"
+                  onClick={() => {
+                    setSidebar(true);
+                    setAdding(true);
+                  }}
+                >
+                  {t.datasets.newDataset}
+                </Button>
+              }
             />
           </div>
         )}

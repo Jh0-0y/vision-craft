@@ -311,6 +311,19 @@ button.item:active {
   outline: var(--border-width) solid var(--border);
 }
 
+/* S03d loading placeholders. */
+.skel {
+  background: var(--surface-hover);
+  outline: 0;
+}
+
+.skelBar {
+  width: 70%;
+  height: 10px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-hover);
+}
+
 .pic img {
   display: block;
   width: 100%;
@@ -501,13 +514,74 @@ button.item:active {
   line-height: 1.7;
 }
 
+/* Sidebar hidden: 56px icon rail (H17). Names stay for screen readers. */
+.side.rail {
+  width: 56px;
+}
+
+.rail .group,
+.rail .ws > svg:last-child,
+.rail .ws span {
+  display: none;
+}
+
+.rail .ws,
+.rail .item {
+  position: relative;
+  justify-content: center;
+  padding: 0;
+}
+
+.rail .label,
+.rail .count,
+.rail .needed {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.rail .item:has(.needed)::after {
+  content: "";
+  position: absolute;
+  top: 6px;
+  right: 10px;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-full);
+  background: var(--warning);
+}
+
 /* Minimum window (1024×640). */
 @media (width < 1280px) {
   .side {
     width: 200px;
   }
 
+  /* Narrow window: only the magnifier (34px) until the field is in use. */
   .search {
+    flex: none;
+    width: 34px;
+    padding: 0 var(--space-2);
+  }
+
+  .search input:placeholder-shown {
+    flex: 0;
+    width: 0;
+  }
+
+  .search:has(input:placeholder-shown) kbd {
+    display: none;
+  }
+
+  .search:focus-within,
+  .search:has(input:not(:placeholder-shown)) {
     width: 160px;
+  }
+
+  .search:focus-within input {
+    flex: 1;
   }
 }

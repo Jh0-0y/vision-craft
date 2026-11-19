@@ -68,7 +68,8 @@ export const ko: Dict = {
     cancel: "취소",
     imageCount: (n: number) => `이미지 ${n}장`,
     empty: "데이터셋을 만들어 시작하세요.",
-    importImages: "이미지 가져오기…",
+    importImages: "이미지 넣기…",
+    loadingImages: "이미지를 불러오는 중",
     search: "파일 이름 검색",
     hideSelected: (n: number) => `선택한 ${n}장 숨기기`,
     noImages:
@@ -84,9 +85,9 @@ export const ko: Dict = {
     skippedCount: (n: number) => `${n}개 건너뜀`,
     skipped: (n: number) => `${n}개는 건너뛰었어요:`,
     yolo: {
-      open: "YOLO 데이터셋 가져오기…",
+      open: "YOLO 데이터셋 넣기…",
       reading: "폴더를 읽는 중…",
-      title: (folder: string) => `YOLO 데이터셋 “${folder}” 가져오기`,
+      title: (folder: string) => `YOLO 데이터셋 “${folder}” 넣기`,
       problems: {
         NO_DATA_YAML:
           "이 폴더에 data.yaml이 없어요. data.yaml, images, labels가 함께 있는 폴더를 고르세요.",
@@ -112,7 +113,7 @@ export const ko: Dict = {
         `다른 모양(다각형, 키포인트)이라 건너뛴 줄 ${n}개`,
       missingAsNegative: (n: number) =>
         `라벨 파일이 없는 이미지 ${n}장도 네거티브로 넣기`,
-      import: "가져오기",
+      import: (n: number) => `${n.toLocaleString("ko-KR")}장 넣기`,
       cancel: "취소",
     },
     filter: {

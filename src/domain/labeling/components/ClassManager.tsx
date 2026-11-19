@@ -227,7 +227,7 @@ export default function ClassManager({
             <>
               <Button onClick={() => setPending(null)}>{l.cancel}</Button>
               <Button
-                variant={pending.kind === "delete" ? "danger" : "primary"}
+                variant={pending.kind === "delete" ? "destructive" : "primary"}
                 onClick={() => void confirm()}
               >
                 {pending.kind === "delete" ? l.delete : l.mergeButton}

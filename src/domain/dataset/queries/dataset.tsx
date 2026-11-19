@@ -73,6 +73,9 @@ export function useImages(session: string, datasetId: string, search: string) {
   const { data, isLoading } = useQuery<ImageItem[]>({
     queryKey: ["dataset", session, "images", datasetId, search],
     queryFn: () => listImages(datasetId, search),
+    // Typing in search keeps the old list instead of flashing the skeleton (S03d).
+    placeholderData: (prev, prevQuery) =>
+      prevQuery?.queryKey[3] === datasetId ? prev : undefined,
   });
 
   return { images: data ?? [], isLoading };

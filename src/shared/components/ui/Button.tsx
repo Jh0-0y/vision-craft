@@ -4,7 +4,7 @@ import styles from "@/shared/components/ui/Button.module.css";
 import Icon, { type IconName } from "@/shared/components/ui/Icon";
 
 type Props = ButtonHTMLAttributes<HTMLButtonElement> & {
-  variant?: "default" | "primary" | "plain" | "danger";
+  variant?: "default" | "primary" | "plain" | "danger" | "destructive";
   icon?: IconName;
 };
 

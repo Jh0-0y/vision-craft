@@ -357,6 +357,21 @@ export default function ImageGrid({
             }
           />
         </div>
+      ) : isLoading ? (
+        <div
+          className={styles.grid}
+          aria-busy="true"
+          aria-label={t.datasets.loadingImages}
+        >
+          {Array.from({ length: 12 }, (_, i) => (
+            <div key={i} className={styles.thumb} aria-hidden="true">
+              <div className={`${styles.pic} ${styles.skel}`} />
+              <div className={styles.meta}>
+                <span className={styles.skelBar} />
+              </div>
+            </div>
+          ))}
+        </div>
       ) : (
         <div
           className={styles.grid}

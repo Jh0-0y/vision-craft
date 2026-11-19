@@ -41,6 +41,17 @@
   color: var(--on-accent);
 }
 
+/* Confirms a destructive action (H09). */
+.destructive {
+  background: var(--danger-solid);
+  color: var(--on-danger);
+  box-shadow: none;
+}
+
+.destructive svg {
+  color: var(--on-danger);
+}
+
 .plain {
   background: none;
   box-shadow: none;
@@ -61,7 +72,9 @@
 }
 
 .primary:disabled,
-.primary:disabled:hover {
+.primary:disabled:hover,
+.destructive:disabled,
+.destructive:disabled:hover {
   background: var(--surface-active);
 }
 

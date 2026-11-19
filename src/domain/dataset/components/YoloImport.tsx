@@ -50,7 +50,7 @@ export default function YoloImport({
   if (preview.problem) {
     return (
       <Dialog
-        kind="alert"
+        width={520}
         title={y.title(preview.folderName)}
         description={y.problems[preview.problem]}
         onClose={close}
@@ -96,7 +96,7 @@ export default function YoloImport({
               )
             }
           >
-            {y.import}
+            {y.import(s.images)}
           </Button>
         </>
       }

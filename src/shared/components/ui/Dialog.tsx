@@ -8,6 +8,7 @@ import styles from "@/shared/components/ui/Dialog.module.css";
  */
 export default function Dialog({
   kind = "sheet",
+  width,
   title,
   description,
   footer,
@@ -15,6 +16,8 @@ export default function Dialog({
   onClose,
 }: Readonly<{
   kind?: "sheet" | "alert";
+  /** Overrides the kind's width in px (S05b sheet is 520). */
+  width?: number;
   title: ReactNode;
   description?: ReactNode;
   footer?: ReactNode;
@@ -33,6 +36,7 @@ export default function Dialog({
     <dialog
       ref={ref}
       className={`${styles.dialog} ${styles[kind]}`}
+      style={width ? { width } : undefined}
       onCancel={(e) => {
         e.preventDefault();
         onClose();

@@ -99,7 +99,11 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let next = item("next_image", with_key(l.next_image, "D, →", "D, →"), None)?;
     let duplicate = item("duplicate", with_key(l.duplicate, "⌘D", "Ctrl+D"), None)?;
     let delete = item("delete_box", with_key(l.delete_box, "⌫", "Delete"), None)?;
-    let negative = item("mark_negative", l.mark_negative.into(), None)?;
+    let negative = item(
+        "mark_negative",
+        with_key(l.mark_negative, "⇧N", "Shift+N"),
+        None,
+    )?;
     let manage = item("manage_classes", l.manage_classes.into(), None)?;
     let label = Submenu::with_items(
         app,
