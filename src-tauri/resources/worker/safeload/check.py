@@ -50,6 +50,19 @@ def stage1_open(path: Path, max_bytes: int) -> tuple[zipfile.ZipFile, str] | Rej
         return Rejected(1, "corrupt", (type(e).__name__,))
 
 
+def stage1_entries(z: zipfile.ZipFile, max_bytes: int) -> Rejected | None:
+    """Security S1: every entry stored (torch.save never compresses) and the entries' sizes
+    adding up to at most `max_bytes`. Runs after stage 2, which reads only names, so a
+    TorchScript archive (it deflates `code/`) is still reported as TorchScript."""
+    infos = z.infolist()
+    packed = [i.filename for i in infos if i.compress_type != zipfile.ZIP_STORED]
+    if packed:
+        return Rejected(1, "corrupt", ("compressed", *packed[: MAX_NAMES - 1]))
+    if sum(i.file_size for i in infos) > max_bytes:
+        return Rejected(1, "corrupt", ("entries too large",))
+    return None
+
+
 def stage2_torchscript(z: zipfile.ZipFile) -> Rejected | None:
     """TorchScript archives carry `code/` or `constants.pkl`; they run code on load."""
     hits = [n for n in z.namelist() if n.split("/")[1:2] in (["code"], ["constants.pkl"])]
@@ -88,6 +101,8 @@ def run_stages(
     z, pkl = opened
     with z:
         if r := stage2_torchscript(z):
+            return r
+        if r := stage1_entries(z, max_bytes):
             return r
         # Stage 4 runs before 3: it is the one that stops code paths in torch's own loader.
         if r := stage4_reduce(z, pkl, reduce_allowlist() if allow is None else allow):

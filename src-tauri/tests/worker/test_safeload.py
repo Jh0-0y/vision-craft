@@ -177,6 +177,28 @@ class Stages(unittest.TestCase):
                 z.writestr("b/data.pkl", b"")
             self.assertEqual(verdict(p), (1, "corrupt"))
 
+    def test_compressed_entry(self):
+        """Security S1: torch.save stores entries; a compressed one could unpack to anything."""
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d, "x.pt")
+            with zipfile.ZipFile(p, "w") as z:
+                z.writestr("archive/data.pkl", pickle.dumps({}, protocol=2))
+                z.writestr("archive/data/0", b"\0" * 4096, compress_type=zipfile.ZIP_DEFLATED)
+            r = run_stages(p, CAP, upto=P3)
+            self.assertEqual((r.stage, r.reason, r.names), (1, "corrupt", ("compressed", "archive/data/0")))
+
+    def test_entry_sizes_over_cap(self):
+        """Security S1: a small file whose directory claims more than the cap unpacked."""
+        with tempfile.TemporaryDirectory() as d:
+            p = torch_zip(Path(d, "x.pt"), pickle.dumps({}, protocol=2), {"data/0": b"\0" * 16})
+            raw = bytearray(p.read_bytes())
+            cd = raw.rindex(b"PK\x01\x02")  # central directory record of the last entry
+            raw[cd + 24 : cd + 28] = (CAP).to_bytes(4, "little")  # its uncompressed size
+            p.write_bytes(bytes(raw))
+            self.assertLess(p.stat().st_size, 1000)
+            r = run_stages(p, CAP, upto=P3)
+            self.assertEqual((r.stage, r.reason, r.names), (1, "corrupt", ("entries too large",)))
+
     def test_allowlist_is_read_from_resources(self):
         allow = reduce_allowlist()
         self.assertIn("collections.OrderedDict", allow)
