@@ -76,6 +76,9 @@ const ADDED = [
   "stop",
 ];
 
+const PAINT =
+  'fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"';
+
 const symbol = (name, file) => {
   const svg = readFileSync(file, "utf8");
   const viewBox = /viewBox="([^"]+)"/.exec(svg)?.[1];
@@ -83,7 +86,9 @@ const symbol = (name, file) => {
   if (viewBox !== "0 0 24 24" || !inner) {
     throw new Error(`unexpected icon file: ${file}`);
   }
-  return `<symbol id="${name}" viewBox="${viewBox}">${inner}</symbol>`;
+  // Paint goes on each symbol: <use> clones only the symbol, so attributes on the sprite root
+  // never reach it and the paths would render as black fills with no stroke.
+  return `<symbol id="${name}" viewBox="${viewBox}" ${PAINT}>${inner}</symbol>`;
 };
 
 const symbols = [
@@ -92,6 +97,6 @@ const symbols = [
 ];
 writeFileSync(
   "public/icons.svg",
-  `<svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">\n${symbols.join("\n")}\n</svg>\n`,
+  `<svg xmlns="http://www.w3.org/2000/svg">\n${symbols.join("\n")}\n</svg>\n`,
 );
 console.log(`public/icons.svg: ${symbols.length} icons`);
