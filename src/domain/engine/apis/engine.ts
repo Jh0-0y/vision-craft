@@ -10,6 +10,11 @@ export async function installEngine(variant?: Variant) {
   return call<void>("install_engine", { variant: variant ?? null });
 }
 
+/** Stops the running install; the finished event then carries `CANCELLED`. */
+export async function cancelEngineInstall() {
+  return call<void>("cancel_engine_install");
+}
+
 export async function deleteEngine() {
   return call<void>("delete_engine");
 }

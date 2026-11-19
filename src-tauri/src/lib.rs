@@ -105,6 +105,7 @@ pub fn run() {
             components::commands::delete_component,
             engine::commands::get_engine_status,
             engine::commands::install_engine,
+            engine::commands::cancel_engine_install,
             engine::commands::delete_engine,
             engine::commands::copy_engine_status,
             job::commands::stop_job,

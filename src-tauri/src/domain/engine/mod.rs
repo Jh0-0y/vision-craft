@@ -16,8 +16,9 @@ use sha2::{Digest, Sha256};
 use std::fs;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::sync::mpsc;
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, mpsc};
 use std::time::Duration;
 
 const INSTALLED_KEY: &str = "engine.installed";
@@ -42,6 +43,56 @@ impl Paths {
     }
     fn bundled_lock(&self, v: Variant) -> PathBuf {
         self.resources.join("engine").join(v.dir()).join("uv.lock")
+    }
+}
+
+/// Lets another thread cancel an install: uv is signalled, later steps see the flag.
+#[derive(Default)]
+pub struct Cancel {
+    requested: AtomicBool,
+    /// uv while its output is being read; taken back before `wait`.
+    uv: Mutex<Option<Child>>,
+}
+
+impl Cancel {
+    fn requested(&self) -> bool {
+        self.requested.load(Ordering::SeqCst)
+    }
+
+    fn check(&self) -> AppResult<()> {
+        if self.requested() {
+            Err(AppError::Cancelled)
+        } else {
+            Ok(())
+        }
+    }
+
+    /// TERM to uv's process group now, KILL after 5 s if it is still running.
+    pub fn cancel(self: &std::sync::Arc<Self>) {
+        self.requested.store(true, Ordering::SeqCst);
+        self.signal(false);
+        let me = self.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs(5));
+            me.signal(true);
+        });
+    }
+
+    fn signal(&self, hard: bool) {
+        let mut uv = self.uv.lock().unwrap();
+        let Some(child) = uv.as_mut() else { return };
+        #[cfg(unix)]
+        // uv leads its own process group (see `install`).
+        unsafe {
+            libc::kill(
+                -(child.id() as i32),
+                if hard { libc::SIGKILL } else { libc::SIGTERM },
+            );
+        }
+        // shortcut: Windows kills uv alone, not its children (they die with the app's job object); add a per-install job if leftovers show up.
+        #[cfg(windows)]
+        let _ = child.kill();
+        let _ = hard;
     }
 }
 
@@ -281,6 +332,7 @@ pub fn install(
     db: &std::sync::Mutex<Connection>,
     runner: &job::Runner,
     gpu: Option<String>,
+    cancel: &Cancel,
     mut on_line: impl FnMut(&str),
 ) -> AppResult<Installed> {
     let dir = paths.variant(v);
@@ -290,21 +342,33 @@ pub fn install(
         fs::copy(src.join(f), dir.join(f))?;
     }
 
-    let mut child = sync_command(paths, v)
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()?;
+    cancel.check()?;
+    let mut cmd = sync_command(paths, v);
+    cmd.stdout(Stdio::null()).stderr(Stdio::piped());
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
+    let mut child = cmd.spawn()?;
+    #[cfg(windows)]
+    job::winjob::assign(&child);
+    let stderr = child.stderr.take().expect("piped");
+    *cancel.uv.lock().unwrap() = Some(child);
+    // A cancel that came before uv was stored saw no child to signal.
+    if cancel.requested() {
+        cancel.signal(false);
+    }
     let mut tail: Vec<String> = vec![];
-    for line in BufReader::new(child.stderr.take().expect("piped")).lines() {
-        let line = line?;
+    for line in BufReader::new(stderr).lines() {
+        let Ok(line) = line else { break };
         on_line(&line);
         tail.push(line);
         if tail.len() > 20 {
             tail.remove(0);
         }
     }
+    let mut child = cancel.uv.lock().unwrap().take().expect("stored above");
     let ok = child.wait()?.success();
     let _ = fs::remove_dir_all(paths.engine().join("uv-cache"));
+    cancel.check()?;
     if !ok {
         return Err(AppError::EngineInstall(tail.join("\n")));
     }
@@ -312,12 +376,15 @@ pub fn install(
     write_settings(&paths.data)?;
     let catalog = components::catalog(&paths.resources)?;
     for font in catalog.iter().filter(|c| c.kind == components::Kind::Font) {
+        cancel.check()?;
         on_line(&format!("font {}", font.filename));
         components::install(db, &paths.data, font, |_| {})?;
     }
 
+    cancel.check()?;
     on_line("hello");
-    let hello = hello(paths, v, runner)?;
+    let hello = hello(paths, v, runner, cancel)?;
+    cancel.check()?;
     let installed = Installed {
         variant: v,
         lock_sha256: hello.lock_sha256,
@@ -334,7 +401,12 @@ pub fn install(
 }
 
 /// Starts the engine once and waits for its hello (ADR-003 decision 5).
-pub fn hello(paths: &Paths, v: Variant, runner: &job::Runner) -> AppResult<job::Hello> {
+pub fn hello(
+    paths: &Paths,
+    v: Variant,
+    runner: &job::Runner,
+    cancel: &Cancel,
+) -> AppResult<job::Hello> {
     let mut start = serde_json::Map::new();
     start.insert("kind".into(), "hello".into());
     let spec = job_spec(paths, v, crate::domain::dataset::new_id(), start)?;
@@ -344,9 +416,16 @@ pub fn hello(paths: &Paths, v: Variant, runner: &job::Runner) -> AppResult<job::
         let _ = tx.lock().unwrap().send(e);
     })?;
     let mut hello = None;
+    // Importing torch the first time can take a while.
+    let deadline = std::time::Instant::now() + Duration::from_secs(300);
     loop {
-        // Importing torch the first time can take a while.
-        match rx.recv_timeout(Duration::from_secs(300)) {
+        if cancel.requested() {
+            runner.kill_now();
+            return Err(AppError::Cancelled);
+        }
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        match rx.recv_timeout(left.min(Duration::from_millis(250))) {
+            Err(mpsc::RecvTimeoutError::Timeout) if !left.is_zero() => {}
             Ok(job::Event::Hello(h)) => hello = Some(h),
             Ok(job::Event::Status(job::Status::Done)) => break,
             Ok(job::Event::Status(s)) if s.is_final() => {
@@ -450,6 +529,23 @@ pub fn remove(paths: &Paths, conn: &Connection) -> AppResult<()> {
     remove_dir(&paths.engine().join("uv-cache"))?;
     conn.execute("DELETE FROM settings WHERE key = ?1", [INSTALLED_KEY])?;
     Ok(())
+}
+
+/// Undoes a cancelled install (plan 2026-11-19 table). `switching`: another build is installed
+/// and stays in use, so only the new build goes. Otherwise (first install, or an update that
+/// left the venv half changed) the whole engine goes; fonts stay.
+pub fn undo_install(
+    paths: &Paths,
+    conn: &Connection,
+    v: Variant,
+    switching: bool,
+) -> AppResult<()> {
+    if switching {
+        remove_variant(paths, v)?;
+        remove_dir(&paths.engine().join("uv-cache"))
+    } else {
+        remove(paths, conn)
+    }
 }
 
 /// After switching builds (CPU → GPU): drop the old build, keep Python.
@@ -662,6 +758,87 @@ mod tests {
         assert_eq!(s.as_object().unwrap().len(), 17);
     }
 
+    /// Cancel TERMs uv's whole group: a fake uv that waits on a child `sleep` ends at once.
+    /// ("started" comes after the fork so the TERM can't land before `sleep` exists.)
+    #[test]
+    #[cfg(unix)]
+    fn cancel_stops_uv() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = paths(dir.path());
+        fs::write(&p.uv, "#!/bin/sh\nsleep 30 &\necho started >&2\nwait\n").unwrap();
+        fs::set_permissions(&p.uv, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        let db = Mutex::new(crate::shared::db::open_in_memory().unwrap());
+        let runner = job::Runner::default();
+        let cancel = std::sync::Arc::new(Cancel::default());
+        let (tx, rx) = mpsc::channel();
+        let t = std::time::Instant::now();
+        let got = std::thread::scope(|s| {
+            let h = s.spawn(|| {
+                install(&p, Variant::MacArm64, &db, &runner, None, &cancel, |l| {
+                    let _ = tx.send(l.to_string());
+                })
+            });
+            assert_eq!(rx.recv_timeout(Duration::from_secs(5)).unwrap(), "started");
+            cancel.cancel();
+            h.join().unwrap()
+        });
+        assert!(matches!(got, Err(AppError::Cancelled)), "{got:?}");
+        assert!(t.elapsed() < Duration::from_secs(4), "{:?}", t.elapsed());
+    }
+
+    fn fake_engine(p: &Paths, conn: &Connection) {
+        for d in [
+            "mac-arm64/.venv",
+            "win-cpu/.venv",
+            "python/cpython",
+            "uv-cache/x",
+        ] {
+            fs::create_dir_all(p.engine().join(d)).unwrap();
+        }
+        settings::repository::set(conn, INSTALLED_KEY, "{}").unwrap();
+    }
+
+    fn left(p: &Paths) -> Vec<String> {
+        let mut v: Vec<_> = fs::read_dir(p.engine())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        v.sort();
+        v
+    }
+
+    /// Plan 2026-11-19 table: a cancelled switch keeps the build in use and Python.
+    #[test]
+    fn undo_cancelled_switch_keeps_old_build() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = paths(dir.path());
+        let conn = crate::shared::db::open_in_memory().unwrap();
+        fake_engine(&p, &conn);
+        undo_install(&p, &conn, Variant::MacArm64, true).unwrap();
+        assert_eq!(left(&p), ["python", "win-cpu"]);
+        assert!(
+            settings::repository::get(&conn, INSTALLED_KEY)
+                .unwrap()
+                .is_some()
+        );
+    }
+
+    /// A cancelled first install or update leaves no engine (the update's venv is half changed).
+    #[test]
+    fn undo_cancelled_first_install_or_update_removes_engine() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = paths(dir.path());
+        let conn = crate::shared::db::open_in_memory().unwrap();
+        fake_engine(&p, &conn);
+        let font = components::ultralytics_dir(&p.data).join("Arial.ttf");
+        fs::create_dir_all(font.parent().unwrap()).unwrap();
+        fs::write(&font, "x").unwrap();
+        undo_install(&p, &conn, Variant::MacArm64, false).unwrap();
+        assert!(left(&p).is_empty());
+        assert!(installed(&conn).unwrap().is_none());
+        assert!(font.exists());
+    }
+
     #[test]
     fn remove_empties_engine() {
         let dir = tempfile::tempdir().unwrap();
@@ -675,6 +852,58 @@ mod tests {
         remove(&p, &conn).unwrap();
         assert!(fs::read_dir(p.engine()).unwrap().next().is_none());
         assert!(installed(&conn).unwrap().is_none());
+    }
+
+    /// Real uv: cancel 15 s into the install, then no uv is left, the engine folder is empty,
+    /// and a fresh install still works.
+    /// `cargo test -- --ignored real_cancel --nocapture`
+    #[test]
+    #[ignore]
+    #[cfg(target_os = "macos")]
+    fn real_cancel() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let p = Paths {
+            data: dir.path().join("data"),
+            resources: root.join("resources"),
+            uv: root.join("binaries/uv-aarch64-apple-darwin"),
+        };
+        let db = Mutex::new(crate::shared::db::open_in_memory().unwrap());
+        let runner = job::Runner::default();
+        let cancel = std::sync::Arc::new(Cancel::default());
+        let got = std::thread::scope(|s| {
+            let h = s.spawn(|| install(&p, Variant::MacArm64, &db, &runner, None, &cancel, |_| {}));
+            std::thread::sleep(Duration::from_secs(15));
+            let t = std::time::Instant::now();
+            cancel.cancel();
+            let got = h.join().unwrap();
+            println!("ended {:.1?} after cancel", t.elapsed());
+            got
+        });
+        assert!(matches!(got, Err(AppError::Cancelled)), "{got:?}");
+        let uv = Command::new("pgrep").arg("-f").arg(&p.uv).output().unwrap();
+        assert!(uv.stdout.is_empty(), "uv left: {:?}", uv.stdout);
+        println!(
+            "left before undo: {:?}",
+            fs::read_dir(p.engine())
+                .unwrap()
+                .flatten()
+                .map(|e| e.file_name())
+                .collect::<Vec<_>>()
+        );
+        undo_install(&p, &db.lock().unwrap(), Variant::MacArm64, false).unwrap();
+        assert!(fs::read_dir(p.engine()).unwrap().next().is_none());
+        let again = install(
+            &p,
+            Variant::MacArm64,
+            &db,
+            &runner,
+            None,
+            &Cancel::default(),
+            |_| {},
+        );
+        assert_eq!(again.unwrap().device, "mps");
+        println!("installed again, {} bytes", dir_bytes(&p.engine()));
     }
 
     /// Real network and disk (about 1 GB): install the Mac build into a clean folder with the
@@ -694,9 +923,15 @@ mod tests {
         let db = std::sync::Mutex::new(crate::shared::db::open_in_memory().unwrap());
         let runner = job::Runner::default();
         let t = std::time::Instant::now();
-        let got = install(&p, Variant::MacArm64, &db, &runner, None, |l| {
-            println!("  {l}")
-        })
+        let got = install(
+            &p,
+            Variant::MacArm64,
+            &db,
+            &runner,
+            None,
+            &Cancel::default(),
+            |l| println!("  {l}"),
+        )
         .unwrap();
         println!(
             "installed in {:.0?}, {} bytes: {got:#?}",

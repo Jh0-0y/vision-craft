@@ -38,6 +38,9 @@ pub enum AppError {
     /// uv or the first engine start failed; the message carries uv's last lines.
     #[error("engine install failed: {0}")]
     EngineInstall(String),
+    /// The user cancelled the engine install; not a failure.
+    #[error("cancelled")]
+    Cancelled,
     /// This Mac is older than macOS 15 (ADR-002 decision 20).
     #[error("this OS can't run the training engine")]
     EngineUnsupported,
@@ -61,6 +64,7 @@ impl AppError {
             AppError::Downloading => "DOWNLOADING",
             AppError::EngineInstall(_) => "ENGINE_INSTALL",
             AppError::EngineUnsupported => "ENGINE_UNSUPPORTED",
+            AppError::Cancelled => "CANCELLED",
         }
     }
 }

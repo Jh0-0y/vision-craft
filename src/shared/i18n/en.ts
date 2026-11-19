@@ -244,6 +244,7 @@ export const en = {
   },
   /** Keyed by `AppError.code` (src-tauri/src/shared/error.rs). */
   install: {
+    cancel: "Cancel",
     title: "Setup",
     nav: "Setup",
     needed: (n: number) => `${n} needed`,

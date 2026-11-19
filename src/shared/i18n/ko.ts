@@ -232,6 +232,7 @@ export const ko: Dict = {
     imageCount: (n: number) => `${n}장`,
   },
   install: {
+    cancel: "취소",
     title: "설치",
     nav: "설치",
     needed: (n: number) => `${n}개 필요`,

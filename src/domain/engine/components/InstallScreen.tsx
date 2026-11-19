@@ -107,13 +107,16 @@ function EngineCard({
   let size = null;
   if (busy) {
     actions = (
-      <div
-        className={styles.busy}
-        role="progressbar"
-        aria-label={t.install.installing}
-      >
-        <i />
-      </div>
+      <>
+        <div
+          className={styles.busy}
+          role="progressbar"
+          aria-label={t.install.installing}
+        >
+          <i />
+        </div>
+        <Button onClick={engineInstall.cancel}>{t.install.cancel}</Button>
+      </>
     );
     size = (
       <span className={`${styles.size} ${styles.line}`}>

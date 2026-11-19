@@ -6,6 +6,7 @@ import {
   deleteEngine,
   getEngineStatus,
   installEngine,
+  cancelEngineInstall,
 } from "@/domain/engine/apis/engine";
 import {
   ENGINE_FINISHED_EVENT,
@@ -42,7 +43,8 @@ export function useEngineInstall(onFinished?: (e: EngineFinished) => void) {
     );
     const unFinished = listen<EngineFinished>(ENGINE_FINISHED_EVENT, (e) => {
       setLine(null);
-      setError(e.payload.error);
+      // A cancel is the user's choice: back to the start, not a failure.
+      setError(e.payload.error?.code === "CANCELLED" ? null : e.payload.error);
       void queryClient.invalidateQueries({ queryKey: ENGINE_QUERY_KEY });
       // Fonts come with the engine.
       void queryClient.invalidateQueries({ queryKey: COMPONENTS_QUERY_KEY });
@@ -70,7 +72,12 @@ export function useEngineInstall(onFinished?: (e: EngineFinished) => void) {
     },
   });
 
-  return { line, error, install: (v?: Variant) => mutate(v) };
+  return {
+    line,
+    error,
+    install: (v?: Variant) => mutate(v),
+    cancel: () => void cancelEngineInstall(),
+  };
 }
 
 export function useDeleteEngine() {

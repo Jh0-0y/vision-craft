@@ -1,20 +1,21 @@
 //! Thin Tauri adapters over the engine domain API.
 
-use super::{EngineStatus, Paths, Variant};
+use super::{Cancel, EngineStatus, Paths, Variant};
 use crate::app::state::AppState;
 use crate::domain::job;
 use crate::shared::error::{AppError, AppResult};
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 pub const PROGRESS: &str = "engine://progress";
 /// Sent once per install with `error: null` on success.
 pub const FINISHED: &str = "engine://finished";
 
-/// An install is running.
+/// An install is running, and the handle that cancels it.
 #[derive(Default)]
-pub struct Installing(AtomicBool);
+pub struct Installing(AtomicBool, Mutex<Option<Arc<Cancel>>>);
 
 #[derive(Clone, Serialize)]
 struct Finished {
@@ -66,19 +67,30 @@ pub fn install_engine(
     if installing.0.swap(true, Ordering::SeqCst) {
         return Err(AppError::Downloading);
     }
+    let cancel = Arc::new(Cancel::default());
+    *installing.1.lock().unwrap() = Some(cancel.clone());
     std::thread::spawn(move || {
-        let result = super::install(
+        let db = &app.state::<AppState>().db;
+        let mut result = super::install(
             &p,
             v,
-            &app.state::<AppState>().db,
+            db,
             &app.state::<job::Runner>(),
             choice.gpu,
+            &cancel,
             |line| {
                 let _ = app.emit(PROGRESS, line);
             },
         )
         .and_then(|_| old.map_or(Ok(()), |o| super::remove_variant(&p, o)));
-        app.state::<Installing>().0.store(false, Ordering::SeqCst);
+        if let Err(AppError::Cancelled) = result
+            && let Err(e) = super::undo_install(&p, &db.lock().unwrap(), v, old.is_some())
+        {
+            result = Err(e);
+        }
+        let installing = app.state::<Installing>();
+        *installing.1.lock().unwrap() = None;
+        installing.0.store(false, Ordering::SeqCst);
         if let Err(e) = &result {
             log::warn!("engine install failed: {e}");
         }
@@ -88,6 +100,14 @@ pub fn install_engine(
         let _ = app.emit(FINISHED, Finished { error });
     });
     Ok(())
+}
+
+/// Stops the running install; `FINISHED` then comes with `CANCELLED`. No-op when none runs.
+#[tauri::command]
+pub fn cancel_engine_install(installing: State<Installing>) {
+    if let Some(c) = installing.1.lock().unwrap().as_ref() {
+        c.cancel();
+    }
 }
 
 #[tauri::command]

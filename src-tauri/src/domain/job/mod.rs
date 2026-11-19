@@ -6,7 +6,7 @@
 pub mod commands;
 mod model;
 #[cfg(windows)]
-mod winjob;
+pub(crate) mod winjob;
 
 pub use model::{Event, Expect, Hello, Outdated, PROTOCOL, Status, WorkerMsg};
 
