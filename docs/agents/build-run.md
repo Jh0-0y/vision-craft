@@ -23,6 +23,7 @@ description: 빌드·실행·테스트 명령. 명령을 실행할 때
 | Rust 린트 | `cd src-tauri && cargo clippy --all-targets -- -D warnings` |
 | 작업자 Python 시험 | `cd src-tauri && <엔진 python> -I -B -m unittest discover -s tests/worker -t tests/worker` |
 | 고아 프로세스 시험 | `cd src-tauri && VC_ENGINE_PYTHON=<엔진 python> cargo test -- --ignored job_orphan` |
+| 엔진 받기 크기 다시 재기 | `node scripts/engine-size.mjs` (`resources/engine/*/uv.lock`이나 Python 고정 버전을 바꾼 뒤. 인터넷·uv 사이드카 필요. 안 하면 `yarn test`가 실패) |
 | 진짜 받기·설치 시험 | `cd src-tauri && cargo test -- --ignored real_components --nocapture`, `… real_engine --nocapture` (인터넷 필요, 엔진은 macOS만, 약 1 GB) |
 
 - `package.json`의 `prettier` 스크립트는 `src/`만 `--write`한다. 저장소 전체는 위 `yarn exec prettier` 명령을 쓴다.
