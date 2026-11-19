@@ -81,7 +81,8 @@
     "createUpdaterArtifacts": true,
     "resources": {
       "resources/worker/": "worker/",
-      "resources/engine/": "engine/"
+      "resources/engine/": "engine/",
+      "resources/components.json": "components.json"
     },
     "externalBin": ["binaries/uv"],
     "macOS": {
