@@ -13,6 +13,10 @@ const errors = {
   NOT_A_WORKSPACE: "not a workspace",
   STALE_LABELS: "stale",
   JOB_BUSY: "busy",
+  NETWORK: "network",
+  CHECKSUM: "checksum",
+  NO_SPACE: "no space",
+  DOWNLOADING: "downloading",
   UNKNOWN: "unknown",
   dismiss: "dismiss",
 };

@@ -240,6 +240,13 @@ export const en = {
       "Choose an empty folder or an existing VisionCraft workspace.",
     STALE_LABELS: "These labels changed elsewhere. Reload to see the latest.",
     JOB_BUSY: "Another task is running. Try again when it finishes.",
+    NETWORK:
+      "The download failed. Check your internet connection and try again.",
+    CHECKSUM:
+      "The downloaded file didn't match the original, so it was removed. Try again.",
+    NO_SPACE:
+      "There isn't enough disk space. Free up some space and try again.",
+    DOWNLOADING: "This is already downloading.",
     UNKNOWN: "Something went wrong.",
     dismiss: "Dismiss",
   },

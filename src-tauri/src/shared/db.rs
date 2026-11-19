@@ -6,7 +6,10 @@ use std::path::Path;
 
 /// One entry per schema version, applied in order. Never edit a shipped entry; append a new file.
 /// App DB (`<app data>/app.db`): app-wide settings.
-pub const APP: &[&str] = &[include_str!("migrations/app/0001_init.sql")];
+pub const APP: &[&str] = &[
+    include_str!("migrations/app/0001_init.sql"),
+    include_str!("migrations/app/0002_components.sql"),
+];
 /// Workspace DB (`<workspace>/visioncraft.db`): datasets, images, labels.
 pub const WORKSPACE: &[&str] = &[include_str!("migrations/workspace/0001_init.sql")];
 

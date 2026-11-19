@@ -26,6 +26,15 @@ pub enum AppError {
     /// Only one worker job runs at a time (ADR-001 decision 5).
     #[error("another job is running")]
     JobBusy,
+    #[error("download failed: {0}")]
+    Network(String),
+    /// Downloaded bytes don't match the pinned size or sha256; the partial file is gone.
+    #[error("downloaded file does not match its checksum")]
+    Checksum,
+    #[error("not enough disk space: need {need} bytes, {free} free")]
+    NoSpace { need: u64, free: u64 },
+    #[error("already downloading")]
+    Downloading,
 }
 
 impl AppError {
@@ -40,6 +49,10 @@ impl AppError {
             AppError::NotAWorkspace => "NOT_A_WORKSPACE",
             AppError::StaleLabels => "STALE_LABELS",
             AppError::JobBusy => "JOB_BUSY",
+            AppError::Network(_) => "NETWORK",
+            AppError::Checksum => "CHECKSUM",
+            AppError::NoSpace { .. } => "NO_SPACE",
+            AppError::Downloading => "DOWNLOADING",
         }
     }
 }

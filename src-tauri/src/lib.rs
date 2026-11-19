@@ -3,7 +3,7 @@ mod domain;
 mod shared;
 
 use app::state::AppState;
-use domain::{dataset, job, labeling, media, settings, workspace};
+use domain::{components, dataset, job, labeling, media, settings, workspace};
 use std::sync::{Mutex, RwLock};
 use tauri::Manager;
 
@@ -38,6 +38,7 @@ pub fn run() {
         .manage(app::updater::UpdateState::default())
         .manage(dataset::commands::Imports::default())
         .manage(job::Runner::default())
+        .manage(components::commands::Downloads::default())
         .setup(|app| {
             // A DB open failure aborts setup; add an error dialog (tauri-plugin-dialog)
             // once real user data is at stake.
@@ -97,6 +98,9 @@ pub fn run() {
             labeling::commands::set_class_color,
             labeling::commands::delete_class,
             labeling::commands::merge_class,
+            components::commands::list_components,
+            components::commands::download_component,
+            components::commands::delete_component,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

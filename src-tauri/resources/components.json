@@ -1,0 +1,74 @@
+[
+  {
+    "name": "yolo26n",
+    "kind": "weight",
+    "filename": "yolo26n.pt",
+    "url": "https://github.com/ultralytics/assets/releases/download/v8.4.0/yolo26n.pt",
+    "bytes": 5544453,
+    "sha256": "9b09cc8bf347f0fc8a5f7657480587f25db09b34bf33b0652110fb03a8ad4fef",
+    "version": "v8.4.0"
+  },
+  {
+    "name": "yolo26s",
+    "kind": "weight",
+    "filename": "yolo26s.pt",
+    "url": "https://github.com/ultralytics/assets/releases/download/v8.4.0/yolo26s.pt",
+    "bytes": 20422725,
+    "sha256": "646f8bc3fe0a656803d95c294f7852321748cb29d13466a1af8862e2db384a1b",
+    "version": "v8.4.0"
+  },
+  {
+    "name": "yolo26m",
+    "kind": "weight",
+    "filename": "yolo26m.pt",
+    "url": "https://github.com/ultralytics/assets/releases/download/v8.4.0/yolo26m.pt",
+    "bytes": 44255705,
+    "sha256": "401cea9ab23ad19246ff7744859816bc599f350e93c9dd30367b6f0a0745d0b7",
+    "version": "v8.4.0"
+  },
+  {
+    "name": "yolo26l",
+    "kind": "weight",
+    "filename": "yolo26l.pt",
+    "url": "https://github.com/ultralytics/assets/releases/download/v8.4.0/yolo26l.pt",
+    "bytes": 53211173,
+    "sha256": "9fe3c544f2b19bebad7ea41e76d7ad3d88b7c2f10d11d24430c5311f6b32db26",
+    "version": "v8.4.0"
+  },
+  {
+    "name": "yolo26x",
+    "kind": "weight",
+    "filename": "yolo26x.pt",
+    "url": "https://github.com/ultralytics/assets/releases/download/v8.4.0/yolo26x.pt",
+    "bytes": 118667365,
+    "sha256": "9fdd44a31c504547ffb81d2c6d9e6dac3493c8eaa8b0398d3f43bae6c7003e92",
+    "version": "v8.4.0"
+  },
+  {
+    "name": "arial",
+    "kind": "font",
+    "filename": "Arial.ttf",
+    "url": "https://github.com/ultralytics/assets/releases/download/v0.0.0/Arial.ttf",
+    "bytes": 773236,
+    "sha256": "525979822591a3447cfc49d943d6f7683508e25543407871c0ed8fed05fd2bd9",
+    "version": "v0.0.0"
+  },
+  {
+    "name": "arial-unicode",
+    "kind": "font",
+    "filename": "Arial.Unicode.ttf",
+    "url": "https://github.com/ultralytics/assets/releases/download/v0.0.0/Arial.Unicode.ttf",
+    "bytes": 23278008,
+    "sha256": "876af2cd4854644e7f3e7feb2f688997fdb3343c6df6693611209c9dfb47ccec",
+    "version": "v0.0.0"
+  },
+  {
+    "name": "ffmpeg",
+    "kind": "ffmpeg",
+    "filename": "",
+    "url": null,
+    "bytes": 0,
+    "sha256": "",
+    "version": ""
+  }
+]

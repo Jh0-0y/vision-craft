@@ -1,0 +1,106 @@
+//! Thin Tauri adapters over the components domain API.
+
+use super::{Component, Progress};
+use crate::app::state::AppState;
+use crate::shared::error::{AppError, AppResult};
+use serde::Serialize;
+use std::collections::HashSet;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+use tauri::{AppHandle, Emitter, Manager, State};
+
+pub const PROGRESS: &str = "components://progress";
+/// Sent once per download with `error: null` on success.
+pub const FINISHED: &str = "components://finished";
+
+/// Names being downloaded right now.
+#[derive(Default)]
+pub struct Downloads(Mutex<HashSet<String>>);
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Finished {
+    name: String,
+    error: Option<serde_json::Value>,
+}
+
+fn find(app: &AppHandle, name: &str) -> AppResult<Component> {
+    super::catalog(&app.path().resource_dir().map_err(io)?)?
+        .into_iter()
+        .find(|c| c.name == name)
+        .ok_or_else(|| AppError::InvalidInput(format!("unknown component {name}")))
+}
+
+fn io(e: tauri::Error) -> AppError {
+    AppError::Io(std::io::Error::other(e.to_string()))
+}
+
+fn data_dir(app: &AppHandle) -> AppResult<std::path::PathBuf> {
+    app.path().app_data_dir().map_err(io)
+}
+
+#[tauri::command]
+pub fn list_components(app: AppHandle, state: State<AppState>) -> AppResult<Vec<super::State>> {
+    let catalog = super::catalog(&app.path().resource_dir().map_err(io)?)?;
+    super::states(&state.db.lock().unwrap(), &data_dir(&app)?, &catalog)
+}
+
+/// Starts a download (or resumes one) and returns at once; watch `PROGRESS` and `FINISHED`.
+#[tauri::command]
+pub fn download_component(
+    app: AppHandle,
+    downloads: State<Downloads>,
+    name: String,
+) -> AppResult<()> {
+    let c = find(&app, &name)?;
+    let data = data_dir(&app)?;
+    if !downloads.0.lock().unwrap().insert(name.clone()) {
+        return Err(AppError::Downloading);
+    }
+    std::thread::spawn(move || {
+        let mut last = Instant::now();
+        let total = c.bytes;
+        let result = super::install(&app.state::<AppState>().db, &data, &c, |done| {
+            if last.elapsed() >= Duration::from_millis(150) || done == total {
+                last = Instant::now();
+                let _ = app.emit(
+                    PROGRESS,
+                    Progress {
+                        name: c.name.clone(),
+                        done,
+                        total,
+                    },
+                );
+            }
+        });
+        app.state::<Downloads>().0.lock().unwrap().remove(&c.name);
+        if let Err(e) = &result {
+            log::warn!("download {} failed: {e}", c.name);
+        }
+        let error = result
+            .err()
+            .map(|e| serde_json::to_value(e).unwrap_or_default());
+        let _ = app.emit(
+            FINISHED,
+            Finished {
+                name: c.name,
+                error,
+            },
+        );
+    });
+    Ok(())
+}
+
+#[tauri::command]
+pub fn delete_component(
+    app: AppHandle,
+    state: State<AppState>,
+    downloads: State<Downloads>,
+    name: String,
+) -> AppResult<()> {
+    if downloads.0.lock().unwrap().contains(&name) {
+        return Err(AppError::Downloading);
+    }
+    let c = find(&app, &name)?;
+    super::remove(&state.db.lock().unwrap(), &data_dir(&app)?, &c)
+}

@@ -27,12 +27,16 @@ uuid = { version = "1.28.0", features = ["v4"] }
 image = { version = "=0.25.10", default-features = false, features = ["jpeg", "png", "bmp", "webp"] }
 serde-saphyr = "2.2.0"
 tauri-plugin-window-state = "2.5.0"
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "rustls-no-provider"] }
+# TLS provider for reqwest (installed in components::client); the updater already builds ring.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+sha2 = "0.10"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_JobObjects"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_JobObjects", "Win32_Storage_FileSystem"] }
 
 [dev-dependencies]
 tempfile = "3"
