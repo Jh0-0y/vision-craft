@@ -13,6 +13,10 @@ description: 설정 파일과 비밀값 다루는 규칙. 설정을 바꾸거나
 - 화면 코드에는 `VITE_`, `TAURI_ENV_`로 시작하는 환경 변수만 들어간다(`vite.config.ts`의 `envPrefix`).
 - 업데이트 서명 비밀키와 암호, Apple 인증서·API 키는 저장소에 넣지 않는다. 릴리스 스크립트가 macOS 키체인·Windows 자격 증명 관리자·`~/.config/apple/`에서 읽는다.
 - 도구 버전은 `mise.toml`에서만 바꾼다.
+- uv 사이드카 버전과 압축 파일 sha256은 `scripts/fetch-uv.mjs`의 `VERSION`·`RELEASES` 표에 둔다. 지금 0.11.30. 버전을 바꿀 때는 대상마다 해시를 함께 바꾸고 `node scripts/fetch-uv.mjs --all`로 받아 본다.
+- `.pt` 검사 크기 상한은 `src-tauri/resources/engine/safeload.json`의 `max_bytes`(지금 805,306,368 B = 768 MiB)다.
+- 받을 구성 요소의 주소·크기·sha256은 `src-tauri/resources/components.json`, 엔진 패키지는 변형별 `uv.lock`에 둔다([components](conventions/components.md), [uv](lib/uv.md)).
+- macOS 최소 버전은 `bundle.macOS.minimumSystemVersion`(`15.0`)이다.
 
 ## 주의
 - 식별자(`identifier`)를 바꾸면 앱 데이터 폴더가 바뀐다 → 이미 설치된 앱의 설정이 초기화된 것처럼 보인다.

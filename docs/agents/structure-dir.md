@@ -28,9 +28,17 @@ description: 폴더별 역할. 파일을 어디에 둘지 정할 때
 | `src-tauri/src/domain/<이름>/` | `commands.rs`(Tauri 명령), `mod.rs`(로직), `model.rs`, `repository.rs`(SQL) |
 | `src-tauri/src/shared/` | `db.rs`(연결·마이그레이션), `migrations/app/`(앱 DB), `migrations/workspace/`(작업 폴더 DB), `error.rs` |
 | `src-tauri/src/domain/media/` | 미디어 프로토콜 `vcmedia` |
+| `src-tauri/src/domain/job/` | Python 작업자 띄우기·말 주고받기·멈추기(`winjob.rs`: Windows Job Object) |
+| `src-tauri/src/domain/engine/` | 학습 엔진 변형 고르기·설치·상태 |
+| `src-tauri/src/domain/components/` | 가중치·글꼴·ffmpeg 받기 |
+| `src-tauri/resources/worker/` | Python 작업자(`main.py`, `guard.py`, `safeload/`). 앱에 들어감 |
+| `src-tauri/resources/engine/` | 변형별 `pyproject.toml`·`uv.lock`, `.pt` 검사 목록(`allowlist-*.txt`)과 `safeload.json`. 앱에 들어감 |
+| `src-tauri/resources/components.json` | 받을 구성 요소 목록(주소·크기·sha256) |
+| `src-tauri/tests/worker/` | 작업자 Python 시험과 `.pt` 시료. 앱에 넣지 않음 |
+| `src-tauri/binaries/` | uv 사이드카(`fetch-uv.mjs`가 받음, 저장소에 없음) |
 | `src-tauri/capabilities/` | 창별 권한 |
 | `src-tauri/icons/` | 앱·트레이 아이콘 |
-| `scripts/` | 릴리스 스크립트, 아이콘 스프라이트 만들기, 색 값 검사와 그 테스트 |
+| `scripts/` | 릴리스 스크립트, 아이콘 스프라이트 만들기, 색 값 검사, uv 받기(`fetch-uv.mjs`), 번들 리소스 검사와 그 테스트 |
 | `docs/agents/` | 이 지침 |
 
 `@/`는 `src/`를 가리킨다(`tsconfig.json`, `vite.config.ts`).

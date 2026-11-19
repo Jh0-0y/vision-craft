@@ -11,6 +11,7 @@ description: 빌드·실행·테스트 명령. 명령을 실행할 때
 |---|---|
 | 도구 설치 | `mise install` |
 | 의존성 설치 | `yarn install` |
+| uv 사이드카 받기 | `node scripts/fetch-uv.mjs` (이 기기용. `--all`은 모든 대상) |
 | 개발 실행 | `yarn tauri dev` (Vite 1420 포트 + Rust 빌드 후 앱 실행) |
 | 타입 검사 | `yarn typecheck` |
 | 프런트·스크립트 테스트 | `yarn test` (`node --test`) |
@@ -19,7 +20,14 @@ description: 빌드·실행·테스트 명령. 명령을 실행할 때
 | 포맷 고치기 | `yarn exec prettier --write .` |
 | Rust 검사 | `cd src-tauri && cargo check` |
 | Rust 테스트 | `cd src-tauri && cargo test` |
+| Rust 린트 | `cd src-tauri && cargo clippy --all-targets -- -D warnings` |
+| 작업자 Python 시험 | `cd src-tauri && <엔진 python> -I -B -m unittest discover -s tests/worker -t tests/worker` |
+| 고아 프로세스 시험 | `cd src-tauri && VC_ENGINE_PYTHON=<엔진 python> cargo test -- --ignored job_orphan` |
+| 진짜 받기·설치 시험 | `cd src-tauri && cargo test -- --ignored real_components --nocapture`, `… real_engine --nocapture` (인터넷 필요, 엔진은 macOS만, 약 1 GB) |
 
 - `package.json`의 `prettier` 스크립트는 `src/`만 `--write`한다. 저장소 전체는 위 `yarn exec prettier` 명령을 쓴다.
 - macOS 빌드에는 Xcode Command Line Tools가 필요하다.
+- Rust 빌드(`cargo check`·`test`·`tauri dev`)는 `src-tauri/binaries/`에 uv가 있어야 한다(`externalBin`). 처음 한 번 `node scripts/fetch-uv.mjs`.
+- `<엔진 python>`은 설치된 엔진의 `.venv/bin/python`(Windows는 `.venv\Scripts\python.exe`)이다. torch가 없는 Python이면 torch 시험은 건너뛴다.
+- 큰 `.pt` 시료로 검사하려면 `VC_BAD_PT_DIR=<시료 폴더>`를 주고 작업자 Python 시험을 돌린다(시료는 저장소에 없음).
 - 릴리스 빌드: 미정([versioning](version/versioning.md))

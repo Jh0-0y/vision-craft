@@ -18,3 +18,7 @@ description: 하면 안 되는 것. 작업을 시작하기 전에, 커밋·PR을
 - 가져온 YOLO 데이터셋의 YAML을 Ultralytics에 넘기거나 그 경로를 따라가지 않는다. `names`만 읽는다([labels](conventions/labels.md)).
 - 넣은 사용자 이미지를 다시 인코딩하거나 다시 저장하지 않는다. 바이트 그대로 `media/`에 복사하고 읽기 전용으로 둔다. 썸네일은 `cache/`에 따로 만든다.
 - 라벨 행을 고치거나 지우지 않는다. 새 리비전을 더한다([labels](conventions/labels.md)).
+- Python 작업자에 사용자 환경 변수를 물려주지 않는다. `job::worker_env`의 허용 목록만 준다([worker-protocol](conventions/worker-protocol.md)).
+- `.pt`를 REDUCE 검사(`safeload.check_checkpoint`) 전에 `torch.load`나 Ultralytics로 열지 않는다.
+- 고정 목록(`allowlist-*.txt`, `uv.lock`, `components.json`의 해시, `fetch-uv.mjs`의 해시)을 점검 없이 바꾸지 않는다. 목록은 ai·security, lock은 ai가 정한다.
+- 시험 시료(`.pt` 등)나 `tests/` 폴더를 `src-tauri/resources/`에 두지 않는다. 앱에 그대로 들어간다(`scripts/bundle-resources.test.mjs`가 잡음).

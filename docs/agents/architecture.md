@@ -14,6 +14,10 @@ React 화면 (src/)
                                                     └─ SQL (domain/<이름>/repository.rs) ─▶ app.db / 작업 폴더 visioncraft.db
   ◀─ 이벤트 (<영역>://<이름>) ── app.emit ───  Rust
   <img src="vcmedia://…"> ── 미디어 프로토콜 ──▶  Rust (domain/media) ─▶ 작업 폴더 media/
+
+Rust (domain/job) ── stdin/stdout JSON Lines ──▶ Python 작업자 (resources/worker, 엔진 .venv)
+Rust (domain/engine) ── uv 사이드카 ──▶ 앱 데이터 engine/<변형>/
+Rust (domain/components) ── HTTPS 받기 ──▶ 앱 데이터 components/
 ```
 
 - 화면은 Rust 명령으로만 데이터를 읽고 쓴다. 화면에는 시스템 권한(`core:default` 밖)을 열지 않는다.
@@ -26,6 +30,8 @@ React 화면 (src/)
 - 메인 창은 작업 폴더가 열리기 전에는 처음 고르기 또는 다시 연결 화면을 보인다.
 - 화면은 작업 폴더의 파일을 미디어 프로토콜 `vcmedia`로만 읽는다([media-protocol](conventions/media-protocol.md)).
 - 자동 업데이트는 GitHub Releases의 `latest.json`을 확인한다([versioning](version/versioning.md)).
+- 학습·추론은 Python 작업자가 한다. 작업자는 학습 엔진(uv로 설치한 Python·PyTorch·Ultralytics) 위에서 돌고, 한 번에 하나만 뜬다([worker-protocol](conventions/worker-protocol.md), [uv](lib/uv.md)).
+- 엔진·가중치·글꼴은 앱에 넣지 않고 설치 페이지(S17)에서 받는다. 받는 곳과 해시는 `resources/components.json`과 엔진 lock에 있다([components](conventions/components.md)).
 
 ## 그 밖의 영역
 
