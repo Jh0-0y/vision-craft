@@ -187,7 +187,12 @@ function EngineCard({
   if (!busy && installed) {
     size = (
       <span className={styles.size}>
-        {t.install.used(formatBytes(engine.diskBytes))}
+        {engine.updateNeeded && engine.downloadBytes !== null
+          ? t.install.updateSize(
+              formatBytes(engine.downloadBytes),
+              formatBytes(engine.diskBytes),
+            )
+          : t.install.used(formatBytes(engine.diskBytes))}
       </span>
     );
   } else if (!busy && engine.downloadBytes !== null) {
@@ -203,7 +208,11 @@ function EngineCard({
       <Icon name="cpu" size="lg" />
       <div className={styles.body}>
         <b>{t.install.engine}</b>
-        <p className={styles.desc}>{t.install.engineDesc}</p>
+        <p className={styles.desc}>
+          {installed && engine.updateNeeded && !busy
+            ? t.install.updateNote
+            : t.install.engineDesc}
+        </p>
       </div>
       <div className={styles.side}>
         <div className={styles.acts}>{actions}</div>

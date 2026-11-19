@@ -269,6 +269,8 @@ export const en = {
     installing: "Installing…",
     used: (size: string) => `${size} used`,
     downloadSize: (size: string) => `About ${size} to download`,
+    updateSize: (download: string, used: string) =>
+      `About ${download} to download · ${used} used now`,
     progress: (done: string, total: string) => `${done} of ${total}`,
     resumeNote: (done: string, total: string) =>
       `Resumes from where it stopped (${done} of ${total}).`,
