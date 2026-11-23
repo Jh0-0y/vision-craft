@@ -4,8 +4,8 @@ mod shared;
 
 use app::state::AppState;
 use domain::{
-    components, dataset, engine, job, labeling, media, model_import, run, settings, training,
-    validation, workspace,
+    components, dataset, engine, inference, job, labeling, media, model_import, run, settings,
+    training, validation, workspace,
 };
 use std::sync::{Mutex, RwLock};
 use tauri::Manager;
@@ -128,6 +128,8 @@ pub fn run() {
             model_import::commands::import_model,
             validation::commands::start_validation,
             validation::commands::list_val_scores,
+            inference::commands::pick_probe_image,
+            inference::commands::predict_image,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

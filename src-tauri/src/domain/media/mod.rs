@@ -7,7 +7,7 @@
 //! No paths in URLs: Rust looks the image up in the open workspace DB on every request, and a
 //! closed or switched workspace has a new session, so old URLs stop working.
 
-mod repository;
+pub(crate) mod repository;
 mod thumbs;
 
 use crate::app::state::AppState;

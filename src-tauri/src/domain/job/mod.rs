@@ -300,15 +300,6 @@ impl Runner {
         Ok(Ending(rx))
     }
 
-    /// [`Runner::start_waiting`] and wait; call it off the main thread.
-    pub fn run_to_end(
-        &self,
-        spec: Spec,
-        on_event: impl Fn(&Event) + Send + Sync + 'static,
-    ) -> AppResult<(Status, Option<serde_json::Value>)> {
-        Ok(self.start_waiting(spec, on_event)?.wait())
-    }
-
     /// App exit (`RunEvent::Exit`): no grace, the worker must not outlive the app.
     pub fn kill_now(&self) {
         if let Some(live) = self.cur.lock().unwrap().as_ref() {
@@ -535,12 +526,12 @@ mod tests {
     }
 
     #[test]
-    fn run_to_end_returns_the_result_and_still_reports_progress() {
+    fn waiting_returns_the_result_and_still_reports_progress() {
         let dir = tempfile::tempdir().unwrap();
         let seen = Arc::new(AtomicU64::new(0));
         let n = seen.clone();
         let (s, done) = Runner::default()
-            .run_to_end(
+            .start_waiting(
                 spec_in(
                     dir.path(),
                     &script(
@@ -554,15 +545,17 @@ echo '{"type":"done","job":"j","seq":2,"result":{"ok":true}}'"#,
                     }
                 },
             )
-            .unwrap();
+            .unwrap()
+            .wait();
         assert_eq!(
             (s, done),
             (Status::Done, Some(serde_json::json!({"ok": true})))
         );
         assert_eq!(seen.load(Ordering::SeqCst), 1);
         let (s, done) = Runner::default()
-            .run_to_end(spec_in(dir.path(), &script("exit 3")), |_| {})
-            .unwrap();
+            .start_waiting(spec_in(dir.path(), &script("exit 3")), |_| {})
+            .unwrap()
+            .wait();
         assert_eq!((s, done), (Status::Aborted, None));
     }
 

@@ -3,6 +3,7 @@
 pub mod components;
 pub mod dataset;
 pub mod engine;
+pub mod inference;
 pub mod job;
 pub mod labeling;
 pub mod media;
