@@ -26,14 +26,23 @@ class _Any:
         pass
 
 
+class Storage:
+    """What a persistent id says about a tensor storage: its type name and element count."""
+
+    def __init__(self, kind: str, numel):
+        self.kind, self.numel = kind, numel
+
+
 def reduce_targets(pkl: IO[bytes]) -> set[str]:
     """Names called by REDUCE (and INST/OBJ, which call the class the same way)."""
     return scan(pkl)[1]
 
 
-def scan(pkl: IO[bytes]) -> tuple[object, set[str]]:
+def scan(pkl: IO[bytes], tensors: list | None = None) -> tuple[object, set[str]]:
     """The stub skeleton of data.pkl and the names called while building it.
-    Every stub's type `__name__` is its full global name, e.g. `ultralytics.nn.tasks.DetectionModel`."""
+    Every stub's type `__name__` is its full global name, e.g. `ultralytics.nn.tasks.DetectionModel`.
+    Called stubs keep their arguments in `_args`; `tensors` (if given) gets the argument tuple
+    of every `_rebuild_tensor_v2` call, with persistent ids as `Storage`."""
     called: set[str] = set()
 
     def stub(full: str) -> type:
@@ -41,7 +50,11 @@ def scan(pkl: IO[bytes]) -> tuple[object, set[str]]:
             # Calling the class is REDUCE/INST/OBJ; NEWOBJ only calls __new__ and skips this.
             def __call__(cls, *args, **kwargs):
                 called.add(full)
-                return object.__new__(cls)
+                if tensors is not None and full == "torch._utils._rebuild_tensor_v2":
+                    tensors.append(args)
+                obj = object.__new__(cls)
+                obj._args = args
+                return obj
 
         return Meta(full, (_Any,), {})
 
@@ -50,6 +63,9 @@ def scan(pkl: IO[bytes]) -> tuple[object, set[str]]:
             return stub(f"{module}.{name}")
 
         def persistent_load(self, pid):
+            # torch zip format: ("storage", <storage type>, key, location, numel)
+            if isinstance(pid, tuple) and len(pid) == 5 and pid[0] == "storage":
+                return Storage(getattr(pid[1], "__name__", ""), pid[4])
             return None
 
     # fix_imports=False keeps py2 names (`__builtin__`) as written.

@@ -9,7 +9,7 @@ import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from .reduce import read_allowlist, reduce_targets, scan
+from .reduce import Storage, read_allowlist, reduce_targets, scan
 
 ENGINE_RESOURCES = Path(__file__).resolve().parents[2] / "engine"
 MAX_NAMES = 20
@@ -122,13 +122,60 @@ def stage3_names(z: zipfile.ZipFile, pkl: str, allow: frozenset[str] | None = No
     return Rejected(3, "unsupported_kind" if kind else "unsafe", tuple(bad[:MAX_NAMES]))
 
 
-def stage5_model(z: zipfile.ZipFile, pkl: str) -> Rejected | None:
-    """The object Ultralytics will use (`ema or model`) is a detection model."""
+# Bytes per element by storage type (torch.save writes the legacy typed-storage names).
+ITEMSIZE = {
+    "torch.FloatStorage": 4, "torch.DoubleStorage": 8, "torch.HalfStorage": 2, "torch.BFloat16Storage": 2,
+    "torch.LongStorage": 8, "torch.IntStorage": 4, "torch.ShortStorage": 2, "torch.CharStorage": 1,
+    "torch.ByteStorage": 1, "torch.BoolStorage": 1, "torch.ComplexFloatStorage": 8, "torch.ComplexDoubleStorage": 16,
+}
+
+
+def _ints(v) -> tuple[int, ...] | None:
+    if type(v).__name__ == "torch.Size":  # a stub called with one tuple
+        v = (getattr(v, "_args", None) or (None,))[0]
+    if isinstance(v, tuple) and all(type(i) is int and i >= 0 for i in v):
+        return v
+    return None
+
+
+def tensor_problem(args, max_bytes: int | None, total: list[int]) -> str | None:
+    """A rebuilt tensor may only view elements its storage holds, once (S8: stride 0 or a big
+    size on a tiny storage makes the later `.float()` allocate gigabytes)."""
+    if len(args) < 4 or not isinstance(args[0], Storage):
+        return "args"
+    storage, offset, size, stride = args[0], args[1], _ints(args[2]), _ints(args[3])
+    if storage.kind not in ITEMSIZE or type(storage.numel) is not int or storage.numel < 0:
+        return "storage"
+    if type(offset) is not int or offset < 0 or size is None or stride is None or len(size) != len(stride):
+        return "shape"
+    numel = 1
+    for n in size:
+        numel *= n
+    if numel == 0:
+        return None
+    if any(n > 1 and st == 0 for n, st in zip(size, stride)):
+        return "stride0"
+    if numel > storage.numel or offset + sum((n - 1) * st for n, st in zip(size, stride)) >= storage.numel:
+        return "out_of_storage"
+    total[0] += numel * ITEMSIZE[storage.kind]
+    if max_bytes is not None and total[0] > max_bytes:
+        return "too_big"
+    return None
+
+
+def stage5_model(z: zipfile.ZipFile, pkl: str, max_bytes: int | None = None) -> Rejected | None:
+    """The object Ultralytics will use (`ema or model`) is a detection model, and every tensor
+    fits its storage."""
+    tensors: list = []
     try:
         with z.open(pkl) as f:
-            root = scan(f)[0]
+            root = scan(f, tensors)[0]
     except Exception as e:  # noqa: BLE001
         return Rejected(5, "corrupt", (type(e).__name__,))
+    total = [0]
+    bad = sorted({f"{why}:{i}" for i, a in enumerate(tensors) if (why := tensor_problem(a, max_bytes, total))})
+    if bad:
+        return Rejected(5, "bad_tensor", tuple(bad[:MAX_NAMES]))
     if not isinstance(root, dict):
         return Rejected(5, "no_model", (type(root).__name__,))
     model = root.get("ema") or root.get("model")
@@ -157,7 +204,7 @@ def run_stages(
             return r
         if upto < 5:
             return None
-        return stage3_names(z, pkl) or stage5_model(z, pkl)
+        return stage3_names(z, pkl) or stage5_model(z, pkl, max_bytes)
 
 
 def check_checkpoint(path: Path, *, max_bytes: int) -> Rejected | None:

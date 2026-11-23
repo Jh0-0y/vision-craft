@@ -237,6 +237,56 @@ class Stage5(unittest.TestCase):
         self.assertEqual(self.model(pickle.dumps([1], protocol=2)), (5, "no_model", ("list",)))
 
 
+@unittest.skipUnless(torch, "torch not installed")
+class Stage5Tensors(unittest.TestCase):
+    """S8 (security recheck 2026-11-23): a tensor may only view what its storage holds."""
+
+    def saved(self, obj):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        p = Path(d.name, "x.pt")
+        torch.save(obj, p)
+        with zipfile.ZipFile(p) as z:
+            pkl = next(n for n in z.namelist() if n.endswith("data.pkl"))
+            r = stage5_model(z, pkl, CAP)
+        return (r.stage, r.reason, r.names) if r else None
+
+    def test_stride_zero_view_is_refused(self):
+        self.assertEqual(self.saved({"model": torch.zeros(1).expand(1000)}), (5, "bad_tensor", ("stride0:0",)))
+
+    def test_normal_tensors_and_shared_storage_pass_to_the_model_check(self):
+        base = torch.arange(12.0)
+        r = self.saved({"model": [base, base[2:6], base.view(3, 4).t(), torch.zeros(0)]})
+        self.assertEqual(r[:2], (5, "no_model"))  # tensors fine; no detection model
+
+    def test_tensor_problem(self):
+        from safeload.check import tensor_problem
+        from safeload.reduce import Storage
+
+        st = Storage("torch.FloatStorage", 10)
+        ok = lambda *a, cap=None: tensor_problem((st, *a), cap, [0])  # noqa: E731
+        self.assertIsNone(ok(0, (2, 5), (5, 1)))
+        self.assertIsNone(ok(9, (1, 1), (0, 0)))  # stride 0 on a size-1 axis is how torch writes it
+        self.assertEqual(ok(0, (2, 5), (0, 1)), "stride0")
+        self.assertEqual(ok(0, (11,), (1,)), "out_of_storage")
+        self.assertEqual(ok(6, (5,), (1,)), "out_of_storage")
+        self.assertEqual(ok(0, (5,), (-1,)), "shape")
+        self.assertEqual(ok(0, (5,), (1,), cap=19), "too_big")  # 5 floats = 20 bytes
+        self.assertEqual(tensor_problem((None, 0, (1,), (1,)), None, [0]), "args")
+        self.assertEqual(tensor_problem((Storage("torch.Foo", 1), 0, (1,), (1,)), None, [0]), "storage")
+        total = [0]  # the byte cap is over all tensors, not each
+        self.assertIsNone(tensor_problem((st, 0, (5,), (1,)), 39, total))
+        self.assertEqual(tensor_problem((st, 0, (5,), (1,)), 39, total), "too_big")
+
+    def test_newobj_with_arguments_stays_refused(self):
+        """Security note: torch.Tensor(65536, 65536) via NEWOBJ args fails stage 4's stub today."""
+        with tempfile.TemporaryDirectory() as d:
+            p = torch_zip(Path(d, "x.pt"), ckpt(model=b"ctorch\nTensor\nM\x00\x01M\x00\x01\x86\x81"))
+            r = run_stages(p, CAP)
+            self.assertIsNotNone(r)
+            self.assertEqual(r.stage, 4)
+
+
 class Stages(unittest.TestCase):
     def test_too_large_is_never_read(self):
         with tempfile.TemporaryDirectory() as d:
