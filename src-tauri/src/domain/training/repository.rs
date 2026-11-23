@@ -188,3 +188,47 @@ pub fn set_images(conn: &Connection, set_id: &str) -> AppResult<Vec<SetImage>> {
     }
     Ok(out.into_iter().map(|(_, i)| i).collect())
 }
+
+/// What building the YOLO folder needs per image.
+pub struct BuildRow {
+    pub image_id: String,
+    pub file: String,
+    pub width: u32,
+    pub height: u32,
+    pub bytes: u64,
+    pub rev: i64,
+    pub split: String,
+}
+
+pub fn build_rows(conn: &Connection, set_id: &str) -> AppResult<Vec<BuildRow>> {
+    let mut stmt = conn.prepare(
+        "SELECT s.image_id, i.file, i.width, i.height, i.bytes, s.rev, s.split
+         FROM training_set_images s JOIN images i ON i.id = s.image_id
+         WHERE s.set_id = ?1 ORDER BY s.image_id",
+    )?;
+    let rows = stmt.query_map([set_id], |r| {
+        Ok(BuildRow {
+            image_id: r.get(0)?,
+            file: r.get(1)?,
+            width: r.get(2)?,
+            height: r.get(3)?,
+            bytes: r.get::<_, i64>(4)?.max(0) as u64,
+            rev: r.get(5)?,
+            split: r.get(6)?,
+        })
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+pub fn set_files(
+    conn: &Connection,
+    id: &str,
+    files: &str,
+    link_mode: Option<&str>,
+) -> AppResult<()> {
+    conn.execute(
+        "UPDATE training_sets SET files = ?2, link_mode = coalesce(?3, link_mode) WHERE id = ?1",
+        params![id, files, link_mode],
+    )?;
+    Ok(())
+}

@@ -2,8 +2,12 @@
 //! written as a YOLO folder. ADR-004 decisions 6, 7, 10 and 14.
 
 pub mod commands;
+pub mod files;
 mod model;
 mod repository;
+// shortcut: tile positions are unused until tile building lands with vc-ai's final tiling-v1.
+#[allow(dead_code)]
+pub mod tiling;
 
 pub use model::{NewTrainingSet, Summary, TrainingSet};
 

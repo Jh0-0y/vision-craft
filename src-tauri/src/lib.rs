@@ -112,6 +112,7 @@ pub fn run() {
             job::commands::stop_job,
             training::commands::create_training_set,
             training::commands::get_training_set_summary,
+            training::commands::build_training_set_files,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

@@ -47,6 +47,11 @@ pub fn get(conn: &Connection, image_id: &str) -> AppResult<Labels> {
     })
 }
 
+/// Shapes of one revision (training sets read the revision they snapshotted).
+pub fn shapes_at(conn: &Connection, image_id: &str, rev: i64) -> AppResult<Vec<Shape>> {
+    repository::shapes(conn, image_id, rev)
+}
+
 /// Saves a new revision unless the labels moved on since `base_rev` was read.
 /// Returns the new revision number.
 pub fn save(
