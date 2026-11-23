@@ -419,9 +419,27 @@ impl Tracker {
     }
 }
 
-/// Marks this app's run as the one training now (`None` when it ended).
-pub fn set_active(id: Option<String>) {
-    *ACTIVE.lock().unwrap() = id;
+/// Marks `id` as the run training now; another run already training means `JOB_BUSY`.
+pub fn claim_active(id: &str) -> AppResult<()> {
+    let mut active = ACTIVE.lock().unwrap();
+    if active.is_some() {
+        return Err(AppError::JobBusy);
+    }
+    *active = Some(id.into());
+    Ok(())
+}
+
+/// `id` ended (or never started); another run's mark stays.
+pub fn release_active(id: &str) {
+    let mut active = ACTIVE.lock().unwrap();
+    if active.as_deref() == Some(id) {
+        *active = None;
+    }
+}
+
+/// The installed engine, or `ENGINE_MISSING` (the screen points to installing it).
+pub fn engine(conn: &Connection) -> AppResult<crate::domain::engine::Installed> {
+    crate::domain::engine::installed(conn)?.ok_or(AppError::EngineMissing)
 }
 
 /// On workspace open: runs left `running` with no job behind them become `cut`/`no_model`.
@@ -937,6 +955,22 @@ mod tests {
         let mut odd = start.clone();
         odd["project"] = json!("/my runs/it's");
         assert!(yolo_command(&odd).contains(r"project='/my runs/it'\''s'"));
+    }
+
+    #[test]
+    fn a_second_start_leaves_the_training_run_marked() {
+        claim_active("a").unwrap();
+        assert!(matches!(claim_active("b"), Err(AppError::JobBusy)));
+        release_active("b");
+        assert_eq!(ACTIVE.lock().unwrap().as_deref(), Some("a"));
+        release_active("a");
+        assert_eq!(*ACTIVE.lock().unwrap(), None);
+    }
+
+    #[test]
+    fn no_engine_means_engine_missing() {
+        let conn = crate::shared::db::open_in_memory().unwrap();
+        assert!(matches!(engine(&conn), Err(AppError::EngineMissing)));
     }
 
     fn set_state(t: &T, id: &str, state: &str, ckpt: Option<u32>) {

@@ -40,8 +40,8 @@ fn check(new: &NewTrainingSet) -> AppResult<()> {
     if !(1..=50).contains(&new.val_pct) {
         return Err(bad("val_pct must be 1..=50"));
     }
-    if !(10..=90).contains(&new.bg_warn_pct) {
-        return Err(bad("bg_warn_pct must be 10..=90"));
+    if !(10..=90).contains(&new.bg_warn_pct) || !new.bg_warn_pct.is_multiple_of(5) {
+        return Err(bad("bg_warn_pct must be 10..=90 in steps of 5"));
     }
     if let Some(t) = &new.tile {
         if t.size % 32 != 0 || !(320..=1280).contains(&t.size) {
@@ -50,13 +50,13 @@ fn check(new: &NewTrainingSet) -> AppResult<()> {
         if !(1..=t.size).contains(&t.stride) {
             return Err(bad("tile stride must be 1..=size"));
         }
-        if !(5..=100).contains(&t.keep_pct) {
-            return Err(bad("keep_pct must be 5..=100"));
+        if !(5..=100).contains(&t.keep_pct) || !t.keep_pct.is_multiple_of(5) {
+            return Err(bad("keep_pct must be 5..=100 in steps of 5"));
         }
         if let EmptyTiles::Some { target_pct } = t.empty
-            && !(5..=50).contains(&target_pct)
+            && (!(5..=50).contains(&target_pct) || !target_pct.is_multiple_of(5))
         {
-            return Err(bad("empty tile target must be 5..=50"));
+            return Err(bad("empty tile target must be 5..=50 in steps of 5"));
         }
     }
     Ok(())
@@ -580,6 +580,18 @@ mod tests {
             },
             NewTrainingSet {
                 bg_warn_pct: 95,
+                ..new(&e.ds, 0)
+            },
+            NewTrainingSet {
+                bg_warn_pct: 52,
+                ..new(&e.ds, 0)
+            },
+            NewTrainingSet {
+                tile: tile(640, 512, 12, EmptyTiles::All),
+                ..new(&e.ds, 0)
+            },
+            NewTrainingSet {
+                tile: tile(640, 512, 10, EmptyTiles::Some { target_pct: 7 }),
                 ..new(&e.ds, 0)
             },
             NewTrainingSet {

@@ -16,7 +16,7 @@ pub const JOB_PROGRESS: &str = "job://progress";
 #[tauri::command]
 pub fn start_training(app: AppHandle, new: NewRun) -> AppResult<Started> {
     let state = app.state::<AppState>();
-    let installed = engine::installed(&state.db.lock().unwrap())?.ok_or(AppError::EngineMissing)?;
+    let installed = super::engine(&state.db.lock().unwrap())?;
     let paths = engine::commands::paths(&app)?;
     let catalog = components::catalog(&paths.resources)?;
     let pretrained = |file: &str| {
@@ -79,10 +79,10 @@ pub fn list_models(state: State<AppState>) -> AppResult<Vec<Model>> {
 /// Starts the train job and records its events on the run (new and resumed runs alike).
 fn launch(app: &AppHandle, tracker: Tracker, spec: job::Spec) -> AppResult<()> {
     let (root, id) = (tracker.root.clone(), tracker.id.clone());
-    super::set_active(Some(id.clone()));
+    super::claim_active(&id)?;
     let tracker = Mutex::new(tracker);
     let conn = Mutex::new(None);
-    let (emitter, run_id) = (app.clone(), id);
+    let (emitter, run_id) = (app.clone(), id.clone());
     let started = app.state::<job::Runner>().start(spec, move |e| {
         match &e {
             job::Event::Status(s) => {
@@ -105,15 +105,18 @@ fn launch(app: &AppHandle, tracker: Tracker, spec: job::Spec) -> AppResult<()> {
                 .map_err(|e| log::error!("run {run_id}: {e}"))
                 .ok();
         }
-        let Some(c) = conn.as_ref() else { return };
-        match tracker.lock().unwrap().on_event(c, &e) {
-            Ok(Some(_)) => super::set_active(None),
-            Ok(None) => {}
-            Err(err) => log::error!("run {run_id}: recording {e:?} failed: {err}"),
+        if let Some(c) = conn.as_ref()
+            && let Err(err) = tracker.lock().unwrap().on_event(c, &e)
+        {
+            log::error!("run {run_id}: recording {e:?} failed: {err}");
+        }
+        // Even when recording failed, or the next start would be JOB_BUSY for good.
+        if matches!(&e, job::Event::Status(s) if s.is_final()) {
+            super::release_active(&run_id);
         }
     });
     if started.is_err() {
-        super::set_active(None);
+        super::release_active(&id);
     }
     started
 }
@@ -125,7 +128,7 @@ pub fn resume_training(app: AppHandle, id: String) -> AppResult<Run> {
     if app.state::<job::Runner>().busy() {
         return Err(AppError::JobBusy);
     }
-    let installed = engine::installed(&state.db.lock().unwrap())?.ok_or(AppError::EngineMissing)?;
+    let installed = super::engine(&state.db.lock().unwrap())?;
     let paths = engine::commands::paths(&app)?;
     let (root, old) = with_conn(&state.workspace, |ws, c| {
         let old = super::check_resume(
