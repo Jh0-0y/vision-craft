@@ -230,6 +230,7 @@ pub fn start_message(
         "limits": {
             "max_width": probe::MAX_SIDE,
             "max_height": probe::MAX_SIDE,
+            "max_pixels": probe::MAX_PIXELS,
             "max_frames": p.packets.min(probe::MAX_FRAMES) + 2,
             "max_out_bytes": free - RESERVE,
             "min_free_bytes": RESERVE,

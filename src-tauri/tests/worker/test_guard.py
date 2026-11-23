@@ -184,6 +184,8 @@ class Guard(unittest.TestCase):
             # Security review of P5: the whole shape must match, not two substrings.
             "         (None, q(sys.executable, '-c', 'import os  # ' + code, '--multiprocessing-fork')),\n"
             "         (None, q(sys.executable, '-c', 'pass', *tail)), (None, q(sys.executable, 'evil.py', *tail)),\n"
+            # Security P6 check: flags that run other code.
+            "         (None, q(sys.executable, '-ic', *tail)), (None, q(sys.executable, '-B', '-m', *tail)),\n"
             "         (None, q('/bin/sh', *tail)), (None, f'{sys.executable} -c \"{code}\" --multiprocessing-fork'),\n"
             "         (None, q(sys.executable, *tail) + ' x'),\n"
             "         ('/bin/sh', 'x'), (None, 'cmd.exe /c calc'),\n"
@@ -203,7 +205,7 @@ class Guard(unittest.TestCase):
             "        print('blocked')\n"
         )
         # This Python only as a spawn child, only by an absolute name (security S10 rest); nvidia-smi never by bare name.
-        self.assertEqual(r.stdout.split(), ["ran"] * 3 + ["blocked"] * 17, r.stderr)
+        self.assertEqual(r.stdout.split(), ["ran"] * 3 + ["blocked"] * 19, r.stderr)
         self.assertIn("allowed process _winapi.CreateProcess", r.stderr)
         self.assertIn("blocked process _winapi.CreateProcess cmd.exe", r.stderr)
         self.assertIn("blocked process os.startfile a.txt", r.stderr)

@@ -266,7 +266,7 @@ fn real_predict_video_matches_yolo_predict() {
             "kind": "predict-video", "weights": weights, "cleaned": false, "video": video,
             "out": root.join("jobs").join(name), "imgsz": 640, "conf": 0.001, "iou": 0.7,
             "max_det": 300, "device": "cpu", "slice": null, "probe": p.probe.worker(),
-            "limits": {"max_width": 8192, "max_height": 8192,
+            "limits": {"max_width": 8192, "max_height": 8192, "max_pixels": 33_177_600,
                        "max_frames": p.probe.frames().0 + 2},
         });
         let Value::Object(start) = start else {

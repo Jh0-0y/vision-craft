@@ -18,7 +18,7 @@ from job import JobFailed
 EVERY = 0.2  # seconds between progress messages (and free-disk checks)
 CHUNK = 1000  # or this many new frames
 # Area and the 10 px minimum are checked by Rust before import (PM 2026-11-23 18:47).
-LIMITS = ("max_width", "max_height", "max_frames", "max_out_bytes", "min_free_bytes")
+LIMITS = ("max_width", "max_height", "max_pixels", "max_frames", "max_out_bytes", "min_free_bytes")
 FRAME_SLACK = 2  # decoded frames vs ffprobe packet count (security 4)
 FPS_SLACK = 1e-4  # measured 0 difference on 29.97 and variable fps files; security allows 1e-3
 # ffprobe codec_name -> what OpenCV's CAP_PROP_FOURCC may say (security 4; h264, hevc, VP90, AV01 measured)
@@ -107,7 +107,7 @@ def open_video(video: Path, probe: dict, limits: dict):
         w, h, mismatch = opened(cap, probe)
         if mismatch:
             raise fail("probe_mismatch", ", ".join(mismatch), mismatch=mismatch)
-        if w > limits["max_width"] or h > limits["max_height"]:
+        if w > limits["max_width"] or h > limits["max_height"] or w * h > limits["max_pixels"]:
             raise fail("too_large", f"{w}x{h}", width=w, height=h)
     except BaseException:
         cap.release()

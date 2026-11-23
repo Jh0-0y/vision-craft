@@ -16,7 +16,7 @@ from engine_case import CALL, CAP, WORKER, EngineCase
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 VIDEO_ENV = {"OPENCV_FFMPEG_CAPTURE_OPTIONS": "protocol_whitelist;file"}  # as job::worker_env
 ready = bool(os.environ.get("VC_FFMPEG") and os.environ.get("VC_FFPROBE"))
-LIMITS = {"max_width": 8192, "max_height": 8192, "max_frames": 1_000_000}
+LIMITS = {"max_width": 8192, "max_height": 8192, "max_pixels": 33_177_600, "max_frames": 1_000_000}
 LINE = 1 << 20
 
 REF = r"""
@@ -147,6 +147,7 @@ class PredictVideo(EngineCase):
         cases = {
             "probe_mismatch": self.start(probe={**p, "fps": [25, 1]}),
             "too_large": self.start(limits={**LIMITS, "max_width": 319}),
+            "too_large ": self.start(limits={**LIMITS, "max_pixels": 76_799}),
             "too_many_frames": self.start(limits={**LIMITS, "max_frames": 59}),
             "frame_count": self.start(probe={**p, "frames": 63, "frames_from": "packets"}),
             "cannot_open": self.start(video=str(self.v["noise.mp4"])),
@@ -154,8 +155,8 @@ class PredictVideo(EngineCase):
         for reason, start in cases.items():
             with self.subTest(reason):
                 m = self.job(start)[-1]
-                self.assertEqual((m["type"], m["code"], m["reason"]), ("failed", "data_error", reason))
-        for change in ({"max_det": 1001}, {"limits": {"max_width": 1}}, {"probe": {**p, "codec": "mpeg4"}}):
+                self.assertEqual((m["type"], m["code"], m["reason"]), ("failed", "data_error", reason.strip()))
+        for change in ({"max_det": 1001}, {"limits": {"max_width": 1}}, {"limits": {**LIMITS, "max_pixels": 0}}, {"probe": {**p, "codec": "mpeg4"}}):
             with self.subTest(change):
                 m = self.job(self.start(**change))[-1]
                 self.assertEqual((m["type"], m["code"]), ("failed", "bad_start"))

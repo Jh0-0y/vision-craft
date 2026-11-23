@@ -22,7 +22,7 @@ sys.path.insert(0, str(HERE))
 os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = "protocol_whitelist;file"  # as job::worker_env
 
 ready = bool(importlib.util.find_spec("cv2") and os.environ.get("VC_FFMPEG") and os.environ.get("VC_FFPROBE"))
-LIMITS = {"max_width": 8192, "max_height": 8192, "max_frames": 1_000_000, "max_out_bytes": 1 << 40, "min_free_bytes": 1}
+LIMITS = {"max_width": 8192, "max_height": 8192, "max_pixels": 33_177_600, "max_frames": 1_000_000, "max_out_bytes": 1 << 40, "min_free_bytes": 1}
 
 
 class StopAfter(threading.Event):
@@ -140,7 +140,7 @@ class ExtractFrames(unittest.TestCase):
                 self.assertEqual(list(out.iterdir()), [])
 
     def test_limits_leave_nothing(self):
-        cases = {"too_large": {"max_width": 319}, "too_large ": {"max_height": 239},
+        cases = {"too_large": {"max_width": 319}, "too_large ": {"max_height": 239}, "too_large  ": {"max_pixels": 76_799},
                  "too_many_frames": {"max_frames": 59}, "out_too_big": {"max_out_bytes": 500_000},
                  "disk_full": {"min_free_bytes": 1 << 60}}
         for reason, limits in cases.items():
@@ -148,7 +148,8 @@ class ExtractFrames(unittest.TestCase):
                 r, _, out = self.run_job("cfr30.mp4", limits=limits)
                 self.assertEqual((r["failed"], r["reason"], r["cleaned"]), ("data_error", reason.strip(), True))
                 self.assertEqual(list(out.iterdir()), [])
-        r, _, _ = self.run_job("cfr30.mp4", limits={"max_width": 320, "max_height": 240, "max_frames": 60})
+        r, _, _ = self.run_job("cfr30.mp4", limits={"max_width": 320, "max_height": 240, "max_pixels": 76_800,
+                                                     "max_frames": 60})
         self.assertEqual(r["decoded"], 60)
 
     def test_frame_count_off_by_more_than_two_is_refused(self):

@@ -15,7 +15,7 @@ import slicing
 from job import JobFailed
 
 KEYS = ("weights", "video", "out", "imgsz", "conf", "iou", "max_det", "device")
-LIMITS = ("max_width", "max_height", "max_frames")
+LIMITS = ("max_width", "max_height", "max_pixels", "max_frames")
 MAX_DET = 1000  # keeps one frame near 50 KB, far under the 1 MiB line
 EVERY = 0.25  # seconds between progress lines
 MAX_FRAMES_BYTES = 512 * 1024  # `frames` part of one line

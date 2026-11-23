@@ -96,7 +96,7 @@ fn start_message_has_the_agreed_shape_and_checks_space() {
     );
     assert_eq!(
         m["limits"],
-        json!({"max_width": 8192, "max_height": 8192, "max_frames": 62,
+        json!({"max_width": 8192, "max_height": 8192, "max_pixels": 33_177_600, "max_frames": 62,
                "max_out_bytes": free - RESERVE, "min_free_bytes": RESERVE})
     );
     assert!(matches!(

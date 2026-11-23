@@ -74,7 +74,9 @@ def _absolute(exe) -> bool:
 
 
 _SPAWN_CODE = re.compile(r"from multiprocessing\.spawn import spawn_main; spawn_main\(parent_pid=\d+, pipe_handle=\d+\)")
-_FLAG = re.compile(r"-[A-Za-z]+")
+# Argument-free flags subprocess._args_from_interpreter_flags writes, verbatim. Never `-i`, `-m`, `-W`,
+# `-X` or bundles like `-ic`: those run other code (security P6 check, S10 rest).
+_FLAGS = {"-B", "-I", "-E", "-s", "-S", "-O", "-OO", "-u", "-b", "-bb", "-q", "-v", "-d", "-P"}
 
 
 def _spawn_child(cmd) -> bool:
@@ -88,7 +90,7 @@ def _spawn_child(cmd) -> bool:
         return False
     flags = parts[1:-3]
     return (_real(parts[0]) in PYTHONS and _SPAWN_CODE.fullmatch(parts[-2]) is not None
-            and all(_FLAG.fullmatch(f) and f != "-c" for f in flags))
+            and all(f in _FLAGS for f in flags))
 
 
 def _launched(event: str, args: tuple):

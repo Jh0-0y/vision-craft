@@ -407,6 +407,7 @@ pub fn start_message(
         "limits": {
             "max_width": probe::MAX_SIDE,
             "max_height": probe::MAX_SIDE,
+            "max_pixels": probe::MAX_PIXELS,
             "max_frames": frames.min(probe::MAX_FRAMES) + 2,
         },
     });
