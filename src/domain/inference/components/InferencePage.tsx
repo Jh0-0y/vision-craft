@@ -93,7 +93,11 @@ export default function InferencePage({
   const [choosing, setChoosing] = useState(false);
   const [pickError, setPickError] = useState<AppError | null>(null);
   // The video frame on screen (S16); its boxes are `vrun.frames.current[frame]`.
-  const [frame, setFrame] = useState(0);
+  const [frame, setFrame] = useState(vrun.lastFrame);
+  const showFrame = (k: number) => {
+    vrun.keepFrame(k);
+    setFrame(k);
+  };
   const svgRef = useRef<SVGSVGElement>(null);
   // Image units per screen pixel: labels keep one size whatever the window size.
   const [unit, setUnit] = useState(1);
@@ -127,7 +131,7 @@ export default function InferencePage({
   const runVideo = (v: ProbeVideo | null = video) => {
     if (!model || !v || busy || (slice && !okThreshold)) return;
     setHidden([]);
-    setFrame(0);
+    showFrame(0);
     vrun.start(
       {
         modelId: model.id,
@@ -508,7 +512,7 @@ export default function InferencePage({
               frame={frame}
               boxes={visible}
               name={name}
-              onFrame={setFrame}
+              onFrame={showFrame}
               onStop={() => void stopJob()}
             />
           ) : isVideo ? (

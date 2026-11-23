@@ -24,7 +24,7 @@
 /* The model popup must not push the toolbar onto two lines at 1024 px (S15). Select wraps the
    <select> in a span, so the width goes on both. */
 .model {
-  max-width: 232px;
+  max-width: 160px;
 }
 
 .model > select {
@@ -373,6 +373,13 @@
 .legend {
   display: flex;
   gap: var(--space-3);
+}
+
+/* At 1024 px the time row would wrap (and jump when the stop button goes); the legend goes first. */
+@media (width < 1200px) {
+  .legend {
+    display: none;
+  }
 }
 
 .legend span {

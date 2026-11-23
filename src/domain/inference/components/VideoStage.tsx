@@ -145,6 +145,11 @@ export default function VideoStage({
             }}
             onPause={() => setPlaying(false)}
             onEnded={() => setPlaying(false)}
+            // Back from another tab: show the frame that was on screen.
+            onLoadedMetadata={(e) => {
+              if (frame > 0)
+                e.currentTarget.currentTime = timeOf(frame, video.fps);
+            }}
           />
           <svg
             ref={svgRef}

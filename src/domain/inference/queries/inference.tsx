@@ -95,6 +95,8 @@ const BROKEN = ["frame_count", "too_many_frames"];
 function useVideoRun(session: string) {
   const queryClient = useQueryClient();
   const frames = useRef<VideoBox[][]>([]);
+  // The frame on screen, kept here so a tab switch comes back to it.
+  const at = useRef(0);
   const [run, setRun] = useState<VideoRun | null>(null);
   // Share 0..1 while a picked video is copied, checked and converted; null otherwise.
   const [preparing, setPreparing] = useState<number | null>(null);
@@ -125,6 +127,7 @@ function useVideoRun(session: string) {
 
   const start = (request: NewPredictVideo, key: string) => {
     frames.current = [];
+    at.current = 0;
     setRun({ key, ready: 0, total: 0, fps: null, names: [], outcome: null });
     void mutateAsync({ request, key }).then(
       (outcome) => {
@@ -154,6 +157,10 @@ function useVideoRun(session: string) {
 
   return {
     frames,
+    lastFrame: () => at.current,
+    keepFrame: (k: number) => {
+      at.current = k;
+    },
     run,
     clear: () => setRun(null),
     isPending,
