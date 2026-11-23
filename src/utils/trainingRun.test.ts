@@ -4,6 +4,7 @@ import { test } from "node:test";
 import type { Epoch, Run } from "../domain/training/apis/run.dto.ts";
 import {
   bestEpoch,
+  busyJob,
   failKey,
   lendsWeights,
   linePoints,
@@ -149,4 +150,26 @@ test("quit confirm follows only the run that sends progress", () => {
   // A resumed run starting at epoch 5 holds checkpoint 4.
   a = quitAt(a, { runId: "resumed", epoch: 5 });
   assert.deepEqual(a, { runId: "resumed", epoch: 5, done: 4 });
+});
+
+void test("busyJob names the one job holding the worker", () => {
+  const idle = {
+    runs: [{ state: "done" as const }],
+    sets: [{ set: { files: "ready" } }],
+    validating: false,
+    predicting: false,
+    importing: false,
+  };
+  assert.equal(busyJob(idle), null);
+  assert.equal(
+    busyJob({ ...idle, runs: [{ state: "running" as const }] }),
+    "training",
+  );
+  assert.equal(
+    busyJob({ ...idle, sets: [{ set: { files: "building" } }] }),
+    "tiles",
+  );
+  assert.equal(busyJob({ ...idle, validating: true }), "validation");
+  assert.equal(busyJob({ ...idle, predicting: true }), "inference");
+  assert.equal(busyJob({ ...idle, importing: true }), "import");
 });

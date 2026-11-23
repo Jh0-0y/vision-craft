@@ -1,13 +1,19 @@
 import { useCallback, useEffect, useState } from "react";
 
+import { useIsMutating } from "@tanstack/react-query";
+
 import DatasetList from "@/domain/dataset/components/DatasetList";
 import styles from "@/domain/dataset/components/Datasets.module.css";
 import ImageGrid from "@/domain/dataset/components/ImageGrid";
 import InferencePage from "@/domain/inference/components/InferencePage";
 import TrainingPage from "@/domain/training/components/TrainingPage";
 import TrainingSetsPage from "@/domain/training/components/TrainingSetsPage";
-import { useRunLive } from "@/domain/training/queries/run";
-import { progressOf } from "@/utils/trainingRun";
+import { PREDICT_KEY } from "@/domain/inference/queries/inference";
+import { IMPORT_KEY } from "@/domain/model_import/queries/model_import";
+import { useRunLive, useRuns } from "@/domain/training/queries/run";
+import { useTrainingSets } from "@/domain/training/queries/training";
+import { useValidation } from "@/domain/validation/queries/validation";
+import { busyJob, progressOf } from "@/utils/trainingRun";
 import ImportBar from "@/domain/dataset/components/ImportBar";
 import { DROPPED_EVENT } from "@/domain/dataset/apis/dataset.dto";
 import {
@@ -59,6 +65,8 @@ export default function DatasetsScreen({
   const [inferModel, setInferModel] = useState<string | null>(null);
   const [startingRun, setStartingRun] = useState(false);
   const runProgress = useRunLive(session);
+  // Above the tabs like the run: a validation outlives the tab that started it.
+  const validation = useValidation(session);
   const [creatingSet, setCreatingSet] = useState(false);
 
   // queries
@@ -66,6 +74,15 @@ export default function DatasetsScreen({
   const { pick } = usePickWorkspace();
   const selected = datasets.find((d) => d.id === selectedId) ?? datasets[0];
   const dropping = useDropImport(selected?.id);
+  const { runs } = useRuns(session);
+  const { all: allSets } = useTrainingSets(session, "");
+  const busy = busyJob({
+    runs,
+    sets: allSets,
+    validating: !!validation.live && !validation.live.end,
+    predicting: useIsMutating({ mutationKey: PREDICT_KEY }) > 0,
+    importing: useIsMutating({ mutationKey: IMPORT_KEY }) > 0,
+  });
   const { engine } = useEngineStatus();
   // Live here, not in the Setup page, so progress survives leaving it (H23 toast too).
   const downloads = useDownloads(
@@ -267,6 +284,8 @@ export default function DatasetsScreen({
             session={session}
             dataset={selected}
             progress={runProgress}
+            validation={validation}
+            busy={busy}
             device={engine?.installed?.device ?? ""}
             engineReady={engineReady}
             starting={startingRun}
@@ -285,8 +304,10 @@ export default function DatasetsScreen({
             dataset={selected}
             engineReady={engineReady}
             initialModelId={inferModel}
+            busy={busy}
             onNeedEngine={() => setMissing("train")}
             onSeeTraining={() => setTab("train")}
+            onSeeSets={() => setTab("sets")}
           />
         ) : selected && tab === "sets" ? (
           <TrainingSetsPage

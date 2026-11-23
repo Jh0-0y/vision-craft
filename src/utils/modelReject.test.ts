@@ -6,8 +6,8 @@ import { failureBranch, jobFailKey, rejectBranch } from "./modelReject.ts";
 test("reject table rows map to their branch", () => {
   const rows: [number, string, string][] = [
     [0, "too_large", "tooLarge"],
-    [0, "symlink", "unknown"],
-    [0, "not_file", "unknown"],
+    [0, "symlink", "link"],
+    [0, "not_file", "notFile"],
     [1, "corrupt", "corrupt"],
     [3, "corrupt", "corrupt"],
     [4, "corrupt", "corrupt"],

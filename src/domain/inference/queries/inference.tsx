@@ -1,5 +1,8 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
+/** Read app-wide (`useIsMutating`): the prediction outlives the tab that started it. */
+export const PREDICT_KEY = ["inference", "predict"];
+
 import {
   pickProbeImage,
   predictImage,
@@ -25,6 +28,7 @@ export function usePredict(session: string) {
     AppError,
     NewPredict
   >({
+    mutationKey: PREDICT_KEY,
     mutationFn: predictImage,
     // The job may have scrubbed an imported model (`cleaned`).
     onSettled: () =>

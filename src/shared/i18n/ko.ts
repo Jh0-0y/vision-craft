@@ -619,6 +619,8 @@ export const ko: Dict = {
       unsafe: "이 파일에는 안전하게 열 수 없는 내용이 들어 있습니다.",
       noModel: "이 파일에는 모델 구조가 없고 가중치만 들어 있습니다.",
       unknown: "알 수 없는 이유로 이 파일을 열지 못했습니다.",
+      link: "이 파일은 링크(별칭)라 열지 않았습니다. 링크가 가리키는 원본 파일을 골라 주세요.",
+      notFile: "고른 항목이 파일이 아닙니다. 모델 파일(.pt)을 골라 주세요.",
     },
     leftAsIs: "파일은 그대로 두었습니다.",
     foundNames: (names: string) => `파일 안에서 찾은 이름: ${names}`,
@@ -665,7 +667,7 @@ export const ko: Dict = {
     tileNote:
       "타일로 잘라 잰 값입니다. 원본 이미지 기준은 슬라이스 점수를 보세요.",
     differNote:
-      "두 점수는 재는 방법(타일과 원본, 묶음 모양)이 달라 0.04~0.11쯤 차이 날 수 있습니다.",
+      "두 점수는 재는 단위(타일과 원본 이미지)가 달라 값이 다를 수 있습니다. 실제로 쓸 때와 가까운 것은 슬라이스 점수입니다.",
     notYet: "아직 재지 않았습니다",
     measure: "점수 재기",
     measureAgain: "다시 재기",
@@ -690,7 +692,7 @@ export const ko: Dict = {
     failed: {
       classMismatch: "모델과 학습 데이터의 클래스 수가 다릅니다.",
       data: "학습 데이터나 이미지를 읽지 못했습니다. 학습 데이터를 다시 만들어 주세요.",
-      memory: "장치 메모리가 모자랍니다.",
+      memory: "장치 메모리가 모자랍니다. 다른 앱을 닫은 뒤 다시 재 주세요.",
       update: "학습 엔진을 업데이트해야 합니다. 설정을 열어 주세요.",
       failed: "작업을 끝내지 못했습니다. 다시 시도해 주세요.",
     },
@@ -702,16 +704,25 @@ export const ko: Dict = {
     advanced: "고급 설정",
     conf: "신뢰도",
     openFile: "파일 열기…",
+    openImage: "이미지 열기",
+    fromFile: "파일에서…",
     fromDataset: "데이터셋에서…",
     run: "추론",
     emptyTitle: "이미지를 열어 결과를 보세요",
     emptyText: "데이터셋의 이미지가 아니어도 됩니다.",
     noModelTitle: "아직 모델이 없습니다",
     noModelText: "학습을 끝내거나 모델을 가져오면 여기서 시험할 수 있습니다.",
-    busyTitle: "학습 중에는 추론 테스트를 할 수 없습니다",
+    busy: {
+      training: "학습 중에는 추론 테스트를 할 수 없습니다",
+      validation: "점수를 재는 중에는 추론 테스트를 할 수 없습니다",
+      tiles: "학습 데이터를 만드는 중에는 추론 테스트를 할 수 없습니다",
+    },
     busyText:
       "작업은 한 번에 하나만 돌 수 있습니다. 학습이 끝나면 바로 쓸 수 있습니다.",
+    busyOtherText:
+      "작업은 한 번에 하나만 돌 수 있습니다. 작업이 끝나면 바로 쓸 수 있습니다.",
     seeTraining: "학습 진행 보기",
+    seeSets: "학습 데이터 보기",
     running: "추론 중…",
     results: "결과",
     time: "걸린 시간",
@@ -732,7 +743,7 @@ export const ko: Dict = {
     },
     rejected: (why: string) => `이미지를 열지 못했습니다: ${why}.`,
     modelOption: (when: string, what: string) => `${when} · ${what}`,
-    confBad: "0.25~1 사이 값을 넣으세요.",
+    confBad: "0.25~1 사이의 값을 넣으세요.",
   },
   quit: {
     title: "학습을 중지하고 끝낼까요?",
@@ -770,8 +781,9 @@ export const ko: Dict = {
       "학습 데이터 파일이 없습니다. 학습 데이터를 다시 만들어 주세요.",
     NO_TRAIN_BOXES: "train에 경계 상자가 없어 학습할 수 없습니다.",
     WEIGHTS_MISSING: "시작 가중치 파일이 없습니다.",
+    MODEL_MISSING: "모델 파일이 없습니다.",
     TRAINING_SET_IN_USE:
-      "이 학습 데이터로 학습하거나 검증하고 있어 파일을 지우거나 다시 만들 수 없습니다.",
+      "이 학습 데이터로 학습하거나 점수를 재고 있어 파일을 지우거나 다시 만들 수 없습니다. 끝난 뒤 다시 해 주세요.",
     TRAINING_SET_HAS_RUNS:
       "학습 기록이 이 학습 데이터를 쓰고 있어 지울 수 없습니다. 파일만 지울 수 있습니다.",
     RUN_NOT_RESUMABLE: "이 학습은 이어 할 수 없습니다.",

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import styles from "@/domain/inference/components/Inference.module.css";
 import sets from "@/domain/training/components/TrainingSets.module.css";
@@ -13,6 +13,7 @@ import ImportModel from "@/domain/model_import/components/ImportModel";
 import type { Model } from "@/domain/training/apis/run.dto";
 import { stopJob } from "@/domain/training/apis/training";
 import { useModels, useRuns } from "@/domain/training/queries/run";
+import type { BusyJob } from "@/utils/trainingRun";
 import { useTrainingSets } from "@/domain/training/queries/training";
 import type { Match } from "@/domain/validation/apis/validation.dto";
 import Button from "@/shared/components/ui/Button";
@@ -25,6 +26,8 @@ import { mediaUrl } from "@/utils/media";
 import { failureBranch, jobFailKey } from "@/utils/modelReject";
 import { confOk, shortName, sliceThresholdOk } from "@/utils/scores";
 
+import { Menu } from "@tauri-apps/api/menu";
+
 const windows = navigator.userAgent.includes("Windows");
 const color = (cls: number) => `var(--category-${(cls % 8) + 1})`;
 
@@ -34,22 +37,26 @@ export default function InferencePage({
   dataset,
   engineReady,
   initialModelId,
+  busy,
   onNeedEngine,
   onSeeTraining,
+  onSeeSets,
 }: Readonly<{
   session: string;
   dataset: Dataset;
   engineReady: boolean;
   initialModelId: string | null;
+  /** The app-wide job (this page's own prediction too). */
+  busy: BusyJob | null;
   onNeedEngine: () => void;
   onSeeTraining: () => void;
+  onSeeSets: () => void;
 }>) {
   const { t, locale } = useI18n();
   const ti = t.inference;
   const models = useModels(session);
   const { runs } = useRuns(session);
   const { all } = useTrainingSets(session, dataset.id);
-  const trainingRunning = runs.some((r) => r.state === "running");
   const probe = usePickProbe();
   const predictor = usePredict(session);
   // "My models" are finished runs' best models (handoff 6); imported ones are all usable.
@@ -70,10 +77,14 @@ export default function InferencePage({
   const [hidden, setHidden] = useState<number[]>([]);
   const [rejected, setRejected] = useState<string | null>(null);
   const [choosing, setChoosing] = useState(false);
+  // The result of one request; another model, image or slice setting hides it.
   const [shown, setShown] = useState<{
-    imageId: string;
+    key: string;
     outcome: PredictOutcome;
   } | null>(null);
+  const svgRef = useRef<SVGSVGElement>(null);
+  // Image units per screen pixel: labels keep one size whatever the window size.
+  const [unit, setUnit] = useState(1);
 
   const when = (ms: number) =>
     new Date(ms).toLocaleString(locale, {
@@ -90,12 +101,15 @@ export default function InferencePage({
           all.find((s) => s.set.id === m.setId)?.set.name ?? m.kind,
         );
   const okThreshold = sliceThresholdOk(threshold);
-  const canRun =
-    !!model && !!image && !predictor.isPending && (!slice || okThreshold);
+  const keyOf = (imageId: string | undefined) =>
+    JSON.stringify([model?.id, imageId, slice && [match, threshold]]);
+  // One job at a time: a second prediction would race the first (and JOB_BUSY the others).
+  const canRun = !!model && !!image && !busy && (!slice || okThreshold);
 
   const run = (img: ProbeImage | null = image) => {
-    if (!model || !img || (slice && !okThreshold)) return;
+    if (!model || !img || busy || (slice && !okThreshold)) return;
     setHidden([]);
+    const key = keyOf(img.id);
     predictor
       .predict({
         modelId: model.id,
@@ -103,16 +117,43 @@ export default function InferencePage({
         slice: slice ? { match, threshold } : null,
       })
       .then(
-        (outcome) => setShown({ imageId: img.id, outcome }),
+        (outcome) => setShown({ key, outcome }),
         () => setShown(null),
       );
   };
   const open = (img: ProbeImage) => {
+    if (busy) return;
     setRejected(null);
     setImage(img);
     setShown(null);
     run(img);
   };
+  const openMenu = async () => {
+    const menu = await Menu.new({
+      items: [
+        { id: "file", text: ti.fromFile, action: pickFile },
+        {
+          id: "dataset",
+          text: ti.fromDataset,
+          action: () => setChoosing(true),
+        },
+      ],
+    });
+    await menu.popup();
+  };
+  useEffect(() => {
+    const el = svgRef.current;
+    if (!el || !image) return;
+    const measure = () => {
+      const r = el.getBoundingClientRect();
+      if (r.width && r.height)
+        setUnit(Math.max(image.width / r.width, image.height / r.height));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [image, busy]);
   const pickFile = () =>
     void probe.pick().then(
       (p) => {
@@ -130,16 +171,22 @@ export default function InferencePage({
       () => {},
     );
 
-  if (trainingRunning) {
+  // Jobs that run long hold the page; a prediction or an import only disables its buttons.
+  if (busy === "training" || busy === "validation" || busy === "tiles") {
+    const tiles = busy === "tiles";
     return (
       <div className={sets.page}>
         <EmptyState
           icon="hourglass"
-          title={ti.busyTitle}
-          text={ti.busyText}
+          title={ti.busy[busy]}
+          text={busy === "training" ? ti.busyText : ti.busyOtherText}
           actions={
-            <Button variant="primary" icon="chart-line" onClick={onSeeTraining}>
-              {ti.seeTraining}
+            <Button
+              variant="primary"
+              icon={tiles ? "layers" : "chart-line"}
+              onClick={tiles ? onSeeSets : onSeeTraining}
+            >
+              {tiles ? ti.seeSets : ti.seeTraining}
             </Button>
           }
         />
@@ -171,6 +218,7 @@ export default function InferencePage({
           actions={
             <ImportModel
               session={session}
+              disabled={!!busy}
               onImported={(m) => setModelId(m.id)}
             />
           }
@@ -179,7 +227,7 @@ export default function InferencePage({
     );
   }
 
-  const outcome = shown && shown.imageId === image?.id ? shown.outcome : null;
+  const outcome = shown?.key === keyOf(image?.id) ? shown.outcome : null;
   const prediction = outcome?.kind === "done" ? outcome.prediction : null;
   const failure =
     outcome?.kind === "failed"
@@ -187,9 +235,13 @@ export default function InferencePage({
           const b = failureBranch(outcome.failure);
           if (b) return t.models.reasons[b];
           const k = jobFailKey(outcome.failure.code);
-          return k === "data"
-            ? ti.rejected(t.datasets.rejects.UNREADABLE)
-            : t.scores.failed[k];
+          if (k !== "data") return t.scores.failed[k];
+          // The worker's image check: too many pixels, or a file it can't decode.
+          return ti.rejected(
+            outcome.failure.reason === "image_too_large"
+              ? t.datasets.rejects.TOO_LARGE
+              : t.datasets.rejects.UNREADABLE,
+          );
         })()
       : null;
   const minConf = confOk(conf) ? conf : 0.25;
@@ -206,7 +258,7 @@ export default function InferencePage({
       : null;
   const w = prediction?.width ?? image?.width ?? 1;
   const h = prediction?.height ?? image?.height ?? 1;
-  const font = Math.max(w, h) / 60;
+  const font = 12 * unit;
 
   return (
     <div className={sets.page}>
@@ -251,15 +303,14 @@ export default function InferencePage({
             }
           />
         </label>
-        <Button icon="images" onClick={() => setChoosing(true)}>
-          {ti.fromDataset}
-        </Button>
         <Button
           icon="folder-open"
-          disabled={probe.isPending}
-          onClick={pickFile}
+          aria-haspopup="menu"
+          disabled={probe.isPending || !!busy}
+          onClick={() => void openMenu()}
         >
-          {ti.openFile}
+          {ti.openImage}
+          <Icon name="chevron-down" size="sm" />
         </Button>
         <Button
           variant="primary"
@@ -330,6 +381,7 @@ export default function InferencePage({
           {image ? (
             <div className={styles.canvas}>
               <svg
+                ref={svgRef}
                 className={styles.svg}
                 viewBox={`0 0 ${w} ${h}`}
                 preserveAspectRatio="xMidYMid meet"
@@ -385,7 +437,7 @@ export default function InferencePage({
                 <Button
                   variant="primary"
                   icon="folder-open"
-                  disabled={probe.isPending}
+                  disabled={probe.isPending || !!busy}
                   onClick={pickFile}
                 >
                   {ti.openFile}

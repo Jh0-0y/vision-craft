@@ -642,6 +642,8 @@ export const en = {
       unsafe: "This file contains content that can't be opened safely.",
       noModel: "This file has only weights, without the model structure.",
       unknown: "This file couldn't be opened for an unknown reason.",
+      link: "This file is a link (alias), so it wasn't opened. Choose the original file it points to.",
+      notFile: "The chosen item isn't a file. Choose a model file (.pt).",
     },
     leftAsIs: "The file was left as it is.",
     foundNames: (names: string) => `Names found in the file: ${names}`,
@@ -728,16 +730,25 @@ export const en = {
     advanced: "Advanced",
     conf: "Confidence",
     openFile: "Open File…",
+    openImage: "Open Image",
+    fromFile: "From File…",
     fromDataset: "From Dataset…",
     run: "Run",
     emptyTitle: "Open an image to see the results",
     emptyText: "It doesn't have to be an image from a dataset.",
     noModelTitle: "No model yet",
     noModelText: "Finish a training or import a model to test it here.",
-    busyTitle: "Inference Test isn't available during training",
+    busy: {
+      training: "Inference Test isn't available during training",
+      validation: "Inference Test isn't available while scores are measured",
+      tiles: "Inference Test isn't available while training data is built",
+    },
     busyText:
       "Only one job can run at a time. You can use it as soon as the training ends.",
+    busyOtherText:
+      "Only one job can run at a time. You can use it as soon as the job ends.",
     seeTraining: "See Training Progress",
+    seeSets: "See Training Data",
     running: "Running inference…",
     results: "Results",
     time: "Time",
@@ -799,6 +810,7 @@ export const en = {
       "The training set files are missing. Build the training set again.",
     NO_TRAIN_BOXES: "There are no boxes in train, so training can't start.",
     WEIGHTS_MISSING: "The start weights file is missing.",
+    MODEL_MISSING: "The model file is missing.",
     TRAINING_SET_IN_USE:
       "A training or validation is using this training set, so its files can't be deleted or rebuilt.",
     TRAINING_SET_HAS_RUNS:

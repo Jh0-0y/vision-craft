@@ -177,3 +177,22 @@ export function quitAt(a: QuitAt, p: RunProgress): QuitAt {
     done: cur.done ?? (p.epoch > 1 ? p.epoch - 1 : null),
   };
 }
+
+/** The job holding the one worker, as the screen can tell (Rust still refuses with JOB_BUSY). */
+export type BusyJob =
+  "training" | "tiles" | "validation" | "inference" | "import";
+
+export function busyJob(s: {
+  runs: readonly { state: RunState }[];
+  sets: readonly { set: { files: string } }[];
+  validating: boolean;
+  predicting: boolean;
+  importing: boolean;
+}): BusyJob | null {
+  if (s.runs.some((r) => r.state === "running")) return "training";
+  if (s.sets.some((i) => i.set.files === "building")) return "tiles";
+  if (s.validating) return "validation";
+  if (s.predicting) return "inference";
+  if (s.importing) return "import";
+  return null;
+}

@@ -13,7 +13,7 @@ import { Note } from "@/shared/components/ui/Feedback";
 import Icon from "@/shared/components/ui/Icon";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 import { failureBranch, jobFailKey } from "@/utils/modelReject";
-import { sliceThresholdOk } from "@/utils/scores";
+import { pickSet, sliceThresholdOk } from "@/utils/scores";
 
 const f3 = (v: number) => v.toFixed(3);
 const f2 = (v: number) => v.toFixed(2);
@@ -41,10 +41,15 @@ export default function ScoresPanel({
   const { t, locale } = useI18n();
   const ts = t.scores;
   const scores = useValScores(session, model.id);
-  const [picked, setPicked] = useState(candidates[0]?.set.id ?? "");
+  const [picked, setPicked] = useState("");
   const [match, setMatch] = useState<Match>("ios");
   const [threshold, setThreshold] = useState(0.5);
-  const setId = fixedSetId ?? picked;
+  const setId =
+    fixedSetId ??
+    pickSet(
+      candidates.map((s) => s.set.id),
+      picked,
+    );
   const item = candidates.find((s) => s.set.id === setId);
   const tiled = !!item?.set.tile;
   const latest = (mode: ValScore["mode"]) =>

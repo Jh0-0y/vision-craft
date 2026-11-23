@@ -3,11 +3,24 @@ import type { Failure } from "@/domain/model_import/apis/model_import.dto";
 
 /** Screen branches of a refused model file (handoff.md 6, vc-ai reject table). */
 export type RejectBranch =
-  "tooLarge" | "corrupt" | "format" | "kind" | "unsafe" | "noModel" | "unknown";
+  | "tooLarge"
+  | "link"
+  | "notFile"
+  | "corrupt"
+  | "format"
+  | "kind"
+  | "unsafe"
+  | "noModel"
+  | "unknown";
+
+/** Branches about what was picked, not the file's content: no "what you can do", no names. */
+export const pickBranch = (b: RejectBranch) => b === "link" || b === "notFile";
 
 /** `(stage, reason)` from the worker (or Rust's stage 0) → branch. */
 export function rejectBranch(stage: number, reason: string): RejectBranch {
   if (stage === 0 && reason === "too_large") return "tooLarge";
+  if (stage === 0 && reason === "symlink") return "link";
+  if (stage === 0 && reason === "not_file") return "notFile";
   if (reason === "corrupt" && [1, 3, 4, 5].includes(stage)) return "corrupt";
   if (stage === 5 && reason === "bad_tensor") return "corrupt";
   if (stage === 2 && reason === "torchscript") return "format";
@@ -15,7 +28,7 @@ export function rejectBranch(stage: number, reason: string): RejectBranch {
     return "kind";
   if (reason === "unsafe" && [3, 4, 6].includes(stage)) return "unsafe";
   if (stage === 5 && reason === "no_model") return "noModel";
-  // symlink, not_file, (6, unknown) and anything new.
+  // (6, unknown) and anything new.
   return "unknown";
 }
 

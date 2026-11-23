@@ -9,7 +9,12 @@ import Button from "@/shared/components/ui/Button";
 import Dialog from "@/shared/components/ui/Dialog";
 import Icon from "@/shared/components/ui/Icon";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
-import { failureBranch, jobFailKey, rejectBranch } from "@/utils/modelReject";
+import {
+  failureBranch,
+  jobFailKey,
+  pickBranch,
+  rejectBranch,
+} from "@/utils/modelReject";
 
 /** Classes as "0 ball · 1 player" (names are file text; React renders them as text). */
 export const classLine = (names: string[]) =>
@@ -134,14 +139,14 @@ export default function ImportModel({
             <span>
               {reason} {tm.leftAsIs}
             </span>
-            {names.length > 0 && (
+            {names.length > 0 && !(branch && pickBranch(branch)) && (
               <span className={sets.muted}>
                 {tm.foundNames(names.join(", "))}
               </span>
             )}
           </div>
         </div>
-        {branch && (
+        {branch && !pickBranch(branch) && (
           <div className={styles.todo}>
             <span className={styles.todoLabel}>{tm.canDo}</span>
             <ul>

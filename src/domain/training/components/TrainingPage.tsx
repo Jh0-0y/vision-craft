@@ -10,7 +10,7 @@ import ImportModel, {
   classLine,
 } from "@/domain/model_import/components/ImportModel";
 import ScoresPanel from "@/domain/validation/components/ScoresPanel";
-import { useValidation } from "@/domain/validation/queries/validation";
+import type { useValidation } from "@/domain/validation/queries/validation";
 import type {
   Model,
   NewRun,
@@ -40,6 +40,7 @@ import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 import { errorMessage } from "@/utils/errorMessage";
 import {
   RUN_CHIP,
+  type BusyJob,
   bestEpoch,
   failKey,
   lendsWeights,
@@ -69,6 +70,8 @@ export default function TrainingPage({
   onNeedEngine,
   onOpenSets,
   onOpenInference,
+  validation,
+  busy,
 }: Readonly<{
   session: string;
   dataset: Dataset;
@@ -80,6 +83,8 @@ export default function TrainingPage({
   onNeedEngine: () => void;
   onOpenSets: () => void;
   onOpenInference: (modelId: string) => void;
+  validation: ReturnType<typeof useValidation>;
+  busy: BusyJob | null;
 }>) {
   const { t, locale } = useI18n();
   const tr = t.training;
@@ -90,7 +95,6 @@ export default function TrainingPage({
   const defaults = useTrainingDefaults();
   const start = useStartTraining(session);
   const resume = useResumeTraining(session);
-  const validation = useValidation(session);
   const imported = models.filter((m) => m.source === "imported");
   const runs = allRuns.filter((r) => mine.some((s) => s.set.id === r.setId));
   const [selected, setSelected] = useState<string | null>(null);
@@ -102,11 +106,8 @@ export default function TrainingPage({
   const [toast, setToast] = useState<string | null>(null);
 
   const running = runs.find((r) => r.state === "running");
-  // Another dataset's training or a training set cutting tiles holds the one worker.
-  const jobBusy =
-    allRuns.some((r) => r.state === "running") ||
-    all.some((s) => s.set.files === "building") ||
-    (!!validation.live && !validation.live.end);
+  // Any job (another dataset's training, tiles, a validation, an inference) holds the one worker.
+  const jobBusy = busy !== null;
   const failed = !running
     ? runs.find((r) => r.id === watched && r.state === "failed")
     : undefined;
@@ -346,15 +347,27 @@ export default function TrainingPage({
         title={tr.emptyTitle}
         text={none ? tr.noSets : tr.emptyText}
         actions={
-          none ? (
-            <Button variant="primary" onClick={onOpenSets}>
-              {t.trainingSets.tabs.sets}
-            </Button>
-          ) : (
-            <Button variant="primary" icon="play" onClick={() => openSheet({})}>
-              {tr.start}
-            </Button>
-          )
+          <>
+            {/* The first import needs no history (the header is not shown yet). */}
+            <ImportModel
+              session={session}
+              disabled={jobBusy}
+              onImported={(m) => setSelected(m.id)}
+            />
+            {none ? (
+              <Button variant="primary" onClick={onOpenSets}>
+                {t.trainingSets.tabs.sets}
+              </Button>
+            ) : (
+              <Button
+                variant="primary"
+                icon="play"
+                onClick={() => openSheet({})}
+              >
+                {tr.start}
+              </Button>
+            )}
+          </>
         }
       />
     );

@@ -17,3 +17,9 @@ export function shortName(name: string, max = 40): string {
 export function confOk(c: number): boolean {
   return Number.isFinite(c) && c >= 0.25 && c <= 1;
 }
+
+/** The set the scores panel shows: the picked one while it is still a candidate, else the
+ * first (candidates can arrive after the panel). */
+export function pickSet(candidates: readonly string[], picked: string): string {
+  return candidates.includes(picked) ? picked : (candidates[0] ?? "");
+}
