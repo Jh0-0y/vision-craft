@@ -16,7 +16,7 @@ import { useModels, useRuns } from "@/domain/training/queries/run";
 import type { BusyJob } from "@/utils/trainingRun";
 import { useTrainingSets } from "@/domain/training/queries/training";
 import type { Match } from "@/domain/validation/apis/validation.dto";
-import Button from "@/shared/components/ui/Button";
+import Button, { IconButton } from "@/shared/components/ui/Button";
 import Dialog from "@/shared/components/ui/Dialog";
 import { Checkbox, Select, TextInput } from "@/shared/components/ui/Field";
 import { EmptyState, Note } from "@/shared/components/ui/Feedback";
@@ -264,6 +264,7 @@ export default function InferencePage({
     <div className={sets.page}>
       <div className={styles.itool}>
         <Select
+          className={styles.model}
           aria-label={ti.model}
           value={model.id}
           onChange={(e) => setModelId(e.target.value)}
@@ -280,13 +281,13 @@ export default function InferencePage({
           onChange={(e) => setSlice(e.target.checked)}
         />
         {slice && (
-          <Button
+          // Icon only: with its label the toolbar wraps at 1024 px (designer review 5-1).
+          <IconButton
             icon="sliders"
+            label={ti.advanced}
             aria-expanded={adv}
             onClick={() => setAdv((v) => !v)}
-          >
-            {ti.advanced}
-          </Button>
+          />
         )}
         <span className={sets.sp} />
         <label className={styles.conf}>

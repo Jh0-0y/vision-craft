@@ -21,9 +21,15 @@
   background: var(--surface);
 }
 
-/* The model popup must not push the toolbar onto two lines (S15). */
-.itool > select {
-  max-width: 280px;
+/* The model popup must not push the toolbar onto two lines at 1024 px (S15). Select wraps the
+   <select> in a span, so the width goes on both. */
+.model {
+  max-width: 232px;
+}
+
+.model > select {
+  width: 100%;
+  text-overflow: ellipsis;
 }
 
 .conf {
