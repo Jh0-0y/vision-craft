@@ -1,5 +1,5 @@
-__builtin__.set
-builtins.set
+__builtin__.set	set 값 하나를 만드는 이름(builtins 모듈 전체가 아님). torch.save(protocol 2)가 set을 이 py2 이름의 REDUCE로 쓴다. 공식 yolo26·yolo11·yolov8 .pt 모두에 있다. torch weights_only 기본 허용 builtins.set과 같은 것
+builtins.set	위와 같은 set. 이름을 바꿔 적은 파일(protocol 3 이상)을 위해
 collections.OrderedDict
 torch.Size
 torch._utils._rebuild_parameter

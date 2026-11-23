@@ -28,6 +28,12 @@ class _Any:
 
 def reduce_targets(pkl: IO[bytes]) -> set[str]:
     """Names called by REDUCE (and INST/OBJ, which call the class the same way)."""
+    return scan(pkl)[1]
+
+
+def scan(pkl: IO[bytes]) -> tuple[object, set[str]]:
+    """The stub skeleton of data.pkl and the names called while building it.
+    Every stub's type `__name__` is its full global name, e.g. `ultralytics.nn.tasks.DetectionModel`."""
     called: set[str] = set()
 
     def stub(full: str) -> type:
@@ -47,8 +53,8 @@ def reduce_targets(pkl: IO[bytes]) -> set[str]:
             return None
 
     # fix_imports=False keeps py2 names (`__builtin__`) as written.
-    Scan(pkl, fix_imports=False).load()
-    return called
+    root = Scan(pkl, fix_imports=False).load()
+    return root, called
 
 
 def read_allowlist(*paths: Path) -> frozenset[str]:

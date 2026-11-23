@@ -19,7 +19,14 @@ from unittest import mock
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1] / "resources" / "worker"))
 
-from safeload.check import Rejected, check_checkpoint, reduce_allowlist, run_stages  # noqa: E402
+from safeload.check import (  # noqa: E402
+    Rejected,
+    check_checkpoint,
+    reduce_allowlist,
+    run_stages,
+    stage3_names,
+    stage5_model,
+)
 
 CAP = 805_306_368
 SAMPLES = HERE / "samples"
@@ -34,6 +41,26 @@ except ImportError:
 def verdict(path: Path) -> tuple[int, str] | None:
     r = run_stages(path, CAP, upto=P3)
     return (r.stage, r.reason) if r else None
+
+
+def full(path: Path) -> tuple[int, str] | None:
+    r = check_checkpoint(path, max_bytes=CAP)
+    return (r.stage, r.reason) if r else None
+
+
+def obj(name: str) -> bytes:
+    """Protocol-2 opcodes for `name.__new__(name)`; nothing is imported to write it."""
+    module, _, attr = name.rpartition(".")
+    return b"c" + f"{module}\n{attr}\n".encode() + b")\x81"
+
+
+def ckpt(**items: bytes) -> bytes:
+    """A protocol-2 dict pickle, values given as raw opcodes."""
+    body = b"".join(b"X" + len(k).to_bytes(4, "little") + k.encode() + v + b"s" for k, v in items.items())
+    return b"\x80\x02}" + body + b"."
+
+
+DET = obj("ultralytics.nn.tasks.DetectionModel")
 
 
 def torch_zip(path: Path, pkl: bytes, extra: dict[str, bytes] | None = None) -> Path:
@@ -92,13 +119,15 @@ class Samples(unittest.TestCase):
             cut.write_bytes(data[: len(data) // 2])
             self.assertEqual(verdict(cut), (1, "corrupt"))
 
-    def test_p3_entry_refuses_to_finish(self):
-        """Stages 3 and 5 are ai's; until they land, a file that passes P3 stages is not opened."""
+    @unittest.skipUnless(torch, "torch not installed")
+    def test_entry_runs_all_stages(self):
+        """A file that passes the P3 stages now goes through 3 and 5 too."""
         with tempfile.TemporaryDirectory() as d:
-            ok = torch_zip(Path(d, "ok.pt"), pickle.dumps(OrderedDict(a=1), protocol=2))
-            self.assertIsNone(verdict(ok))
-            with self.assertRaises(NotImplementedError):
-                check_checkpoint(ok, max_bytes=CAP)
+            ok = torch_zip(Path(d, "ok.pt"), ckpt(model=b"N", ema=DET))
+            self.assertIsNone(full(ok))
+            no_model = torch_zip(Path(d, "no.pt"), pickle.dumps(OrderedDict(a=1), protocol=2))
+            self.assertIsNone(verdict(no_model))
+            self.assertEqual(full(no_model), (5, "no_model"))
 
     @unittest.skipUnless(os.environ.get("VC_BAD_PT_DIR"), "VC_BAD_PT_DIR not set")
     def test_shared_samples(self):
@@ -112,6 +141,100 @@ class Samples(unittest.TestCase):
         for name, want in expected.items():
             with self.subTest(name):
                 self.assertEqual(verdict(root / name), want)
+
+    @unittest.skipUnless(os.environ.get("VC_BAD_PT_DIR") and torch, "VC_BAD_PT_DIR not set or no torch")
+    def test_shared_samples_all_stages(self):
+        """README: the stage each bad sample stops at, and the later stage when 4 is skipped."""
+        root = Path(os.environ["VC_BAD_PT_DIR"])
+        expected = {
+            "empty.pt": (1, "corrupt"),
+            "image_renamed.pt": (1, "corrupt"),
+            "truncated.pt": (1, "corrupt"),
+            "evil_plain.pt": (4, "unsafe"),
+            "evil_in_ckpt.pt": (4, "unsafe"),
+            "state_dict_only.pt": (5, "no_model"),
+            "poc/reduce_conv2d.pt": (4, "unsafe"),
+            "poc/reduce_conv2d_big.pt": (4, "unsafe"),
+            "poc/reduce_detmodel.pt": (4, "unsafe"),
+            "poc/reduce_hidden_in_ckpt.pt": (4, "unsafe"),
+        }
+        for name, want in expected.items():
+            with self.subTest(name):
+                self.assertEqual(full(root / name), want)
+        self.assertEqual(full(SAMPLES / "poc/reduce_torch_default.pt"), (4, "unsafe"))
+        for name in ("evil_plain.pt", "evil_in_ckpt.pt"):
+            with self.subTest(f"{name} without stage 4"), zipfile.ZipFile(root / name) as z:
+                pkl = next(n for n in z.namelist() if n.endswith("/data.pkl"))
+                r = stage3_names(z, pkl)
+                self.assertEqual((r.stage, r.reason), (3, "unsafe"))
+                self.assertIn("_io.open", r.names)
+
+
+@unittest.skipUnless(torch, "torch not installed")
+class Stage3(unittest.TestCase):
+    def names(self, pkl: bytes):
+        with tempfile.TemporaryDirectory() as d:
+            p = torch_zip(Path(d, "x.pt"), pkl)
+            with zipfile.ZipFile(p) as z:
+                return stage3_names(z, "archive/data.pkl")
+
+    def test_listed_names_pass(self):
+        self.assertIsNone(self.names(ckpt(model=b"N", ema=DET)))
+
+    def test_py2_names_are_mapped_like_torch(self):
+        """protocol 2 writes `__builtin__.set`; torch's loader reads it as `builtins.set`."""
+        self.assertIsNone(self.names(pickle.dumps({1, 2}, protocol=2)))
+
+    def test_other_task_model(self):
+        r = self.names(ckpt(ema=obj("ultralytics.nn.tasks.SegmentationModel")))
+        self.assertEqual((r.stage, r.reason, r.names), (3, "unsupported_kind", ("ultralytics.nn.tasks.SegmentationModel",)))
+
+    def test_unlisted_name(self):
+        r = self.names(ckpt(ema=obj("ultralytics.nn.modules.head.Segment")))
+        self.assertEqual((r.stage, r.reason, r.names), (3, "unsafe", ("ultralytics.nn.modules.head.Segment",)))
+
+    def test_stack_global_is_refused(self):
+        """torch's weights_only loader can't run it, so neither do we look up its name."""
+        r = self.names(pickle.dumps(OrderedDict(a=1), protocol=4))
+        self.assertEqual((r.stage, r.reason, r.names), (3, "unsafe", ("STACK_GLOBAL",)))
+
+    def test_unreadable(self):
+        self.assertEqual(self.names(b"\x80\x02garbage").reason, "corrupt")
+
+    def test_reduce_list_adds_nothing(self):
+        """The REDUCE list is not part of the stage-3 set: every name on it is already allowed there."""
+        from safeload.check import load_allowlist
+
+        mapped = {"__builtin__.set": "builtins.set"}
+        self.assertLessEqual({mapped.get(n, n) for n in reduce_allowlist()}, load_allowlist())
+
+    def test_registered_globals_dont_widen_it(self):
+        """What the process registered with add_safe_globals is not read; only the files are."""
+        from safeload.check import load_allowlist
+
+        before = load_allowlist()
+        with torch.serialization.safe_globals([unittest.TestCase]):
+            self.assertEqual(load_allowlist(), before)
+
+
+class Stage5(unittest.TestCase):
+    def model(self, pkl: bytes):
+        with tempfile.TemporaryDirectory() as d:
+            p = torch_zip(Path(d, "x.pt"), pkl)
+            with zipfile.ZipFile(p) as z:
+                r = stage5_model(z, "archive/data.pkl")
+                return (r.stage, r.reason, r.names) if r else None
+
+    def test_ema_or_model_like_ultralytics(self):
+        self.assertIsNone(self.model(ckpt(model=b"N", ema=DET)))  # last.pt while training
+        self.assertIsNone(self.model(ckpt(model=DET, ema=b"N")))  # after strip_optimizer
+        # Ultralytics takes ema first; a detection `model` beside some other `ema` is not it.
+        self.assertEqual(self.model(ckpt(model=DET, ema=obj("collections.Counter"))),
+                         (5, "no_model", ("collections.Counter",)))
+
+    def test_no_model(self):
+        self.assertEqual(self.model(ckpt(model=b"N", ema=b"N")), (5, "no_model", ("NoneType",)))
+        self.assertEqual(self.model(pickle.dumps([1], protocol=2)), (5, "no_model", ("list",)))
 
 
 class Stages(unittest.TestCase):
