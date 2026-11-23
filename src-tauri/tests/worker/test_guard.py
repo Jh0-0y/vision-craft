@@ -149,18 +149,6 @@ class Guard(unittest.TestCase):
             finally:
                 os.environ["PATH"] = old
             self.assertIsNotNone(shutil.which(exes[0]))
-            # Security S10 rest: a bare name with a same-named file in the current folder.
-            cwd = os.getcwd()
-            try:
-                os.chdir(b)
-                self.assertTrue(guard._in_cwd("nvidia-smi"))
-                os.chdir(a)
-                Path(a, "nvidia-smi").unlink()
-                self.assertFalse(guard._in_cwd("nvidia-smi"))
-                Path(a, "nvidia-smi.exe").write_text("")
-                self.assertTrue(guard._in_cwd("nvidia-smi"))
-            finally:
-                os.chdir(cwd)
 
     def test_multiprocessing_and_dataloader_workers_still_work(self):
         # Ultralytics' label cache uses a ThreadPool (SemLock + resource_tracker); on a CUDA PC the DataLoader
@@ -188,12 +176,21 @@ class Guard(unittest.TestCase):
             "import os\n"
             "guard.block_network()\n"
             "base = getattr(sys, '_base_executable', sys.executable)\n"
-            "spawn = '-c \"from multiprocessing.spawn import spawn_main; spawn_main(parent_pid=1)\" --multiprocessing-fork'\n"
-            "cases = [(sys.executable, f'x {spawn}'), (None, f'\"{sys.executable}\" -B {spawn}'), (base, f'x {spawn}'),\n"
-            "         (None, f'{sys.executable} {spawn}'), ('/bin/sh', 'x'), (None, 'cmd.exe /c calc'),\n"
+            "def q(*a): return ' '.join(f'\"{x}\"' for x in a)\n"
+            "code = 'from multiprocessing.spawn import spawn_main; spawn_main(parent_pid=1, pipe_handle=2)'\n"
+            "tail = ('-c', code, '--multiprocessing-fork')\n"
+            "cases = [(sys.executable, q(sys.executable, *tail)), (None, q(sys.executable, '-B', '-I', *tail)),\n"
+            "         (base, q(base, *tail)),\n"
+            # Security review of P5: the whole shape must match, not two substrings.
+            "         (None, q(sys.executable, '-c', 'import os  # ' + code, '--multiprocessing-fork')),\n"
+            "         (None, q(sys.executable, '-c', 'pass', *tail)), (None, q(sys.executable, 'evil.py', *tail)),\n"
+            "         (None, q('/bin/sh', *tail)), (None, f'{sys.executable} -c \"{code}\" --multiprocessing-fork'),\n"
+            "         (None, q(sys.executable, *tail) + ' x'),\n"
+            "         ('/bin/sh', 'x'), (None, 'cmd.exe /c calc'),\n"
             "         (None, '\"C:/Program Files/x.exe\" a'), (None, ''),\n"
             "         (sys.executable, 'x -c pass'), (None, f'\"{sys.executable}\" -c pass'),\n"
-            "         (None, 'python.exe ' + spawn), (os.path.basename(sys.executable), f'x {spawn}')]\n"
+            "         (None, 'python.exe ' + q(*tail)), (os.path.basename(sys.executable), q(sys.executable, *tail)),\n"
+            "         (None, 'nvidia-smi')]\n"
             "for app, cmd in cases:\n"
             "    try:\n"
             "        sys.audit('_winapi.CreateProcess', app, cmd, None); print('ran')\n"
@@ -205,8 +202,8 @@ class Guard(unittest.TestCase):
             "    except PermissionError:\n"
             "        print('blocked')\n"
         )
-        # This Python only as a spawn child, only by an absolute name (security S10 rest).
-        self.assertEqual(r.stdout.split(), ["ran"] * 4 + ["blocked"] * 10, r.stderr)
+        # This Python only as a spawn child, only by an absolute name (security S10 rest); nvidia-smi never by bare name.
+        self.assertEqual(r.stdout.split(), ["ran"] * 3 + ["blocked"] * 17, r.stderr)
         self.assertIn("allowed process _winapi.CreateProcess", r.stderr)
         self.assertIn("blocked process _winapi.CreateProcess cmd.exe", r.stderr)
         self.assertIn("blocked process os.startfile a.txt", r.stderr)

@@ -2,11 +2,12 @@
 
 - The protocol gets its own fd; fd 1 (and anything C code prints) goes to stderr (ADR-003 decision 2).
 - Network: no internet connections, sends, binds or name lookups (ADR-002 decision 11). Attempts are logged.
-- Processes: every launch is logged; only nvidia-smi at a fixed path may run (security S2).
+- Processes: every launch is logged; only nvidia-smi by one of two absolute paths may run (security S2).
   On Windows `_winapi.CreateProcess` may also start Python itself (spawn workers), `os.startfile` never (S10).
 """
 
 import os
+import re
 import shutil
 import socket
 import sys
@@ -72,17 +73,22 @@ def _absolute(exe) -> bool:
     return os.path.isabs(os.fsdecode(exe))
 
 
-def _in_cwd(exe) -> bool:
-    """CreateProcess looks in the current folder before PATH (shutil.which may not): a file there
-    named like the allowed program would run instead of the one judged (security S10 rest)."""
-    name = os.fsdecode(exe)
-    return any(os.path.exists(os.path.join(os.getcwd(), n)) for n in (name, name + ".exe"))
+_SPAWN_CODE = re.compile(r"from multiprocessing\.spawn import spawn_main; spawn_main\(parent_pid=\d+, pipe_handle=\d+\)")
+_FLAG = re.compile(r"-[A-Za-z]+")
 
 
 def _spawn_child(cmd) -> bool:
-    """Security S10 rest: this Python only as a multiprocessing spawn child (spawn.get_command_line)."""
+    """Security S10 rest: this Python only as a multiprocessing spawn child, matched whole against what
+    popen_spawn_win32 builds: every part quoted, `"<python>" ["-B" "-I" …] "-c" "<spawn_main(…)>" "--multiprocessing-fork"`."""
     cmd = os.fsdecode(cmd or "")
-    return "from multiprocessing.spawn import spawn_main" in cmd and "--multiprocessing-fork" in cmd
+    if not re.fullmatch(r'"[^"]*"(?: "[^"]*")*', cmd):
+        return False
+    parts = re.findall(r'"([^"]*)"', cmd)
+    if len(parts) < 4 or parts[-1] != "--multiprocessing-fork" or parts[-3] != "-c":
+        return False
+    flags = parts[1:-3]
+    return (_real(parts[0]) in PYTHONS and _SPAWN_CODE.fullmatch(parts[-2]) is not None
+            and all(_FLAG.fullmatch(f) and f != "-c" for f in flags))
 
 
 def _launched(event: str, args: tuple):
@@ -109,14 +115,14 @@ def _audit(event: str, args: tuple) -> None:
         # Every Windows launch, after subprocess.Popen's own event when it came from there.
         exe = args[0] or _first_arg(args[1])
         if exe and ((_absolute(exe) and _real(exe) in PYTHONS and _spawn_child(args[1]))
-                    or (exe_allowed(exe) and (_absolute(exe) or not _in_cwd(exe)))):
+                    or (_absolute(exe) and exe_allowed(exe))):
             _log(f"allowed process {event} {exe}")
             return
         _log(f"blocked process {event} {exe}")
         raise PermissionError(f"starting programs is off in the VisionCraft worker ({event} {exe})")
     if event in _LAUNCHES:
         exe = _launched(event, args)
-        if exe_allowed(exe):
+        if exe and _absolute(exe) and exe_allowed(exe):
             _log(f"allowed process {event} {exe}")
             return
         _log(f"blocked process {event} {exe}")
