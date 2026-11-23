@@ -14,12 +14,18 @@ pub struct SnapshotRow {
     pub label_state: String,
     pub width: u32,
     pub height: u32,
+    /// Frames only: the video, playback time and the video's length in milliseconds.
+    pub video: Option<String>,
+    pub time_ms: Option<f64>,
+    pub video_ms: Option<f64>,
 }
 
 pub fn visible_images(conn: &Connection, dataset_id: &str) -> AppResult<Vec<SnapshotRow>> {
     let mut stmt = conn.prepare(
-        "SELECT id, current_rev, label_state, width, height FROM images
-         WHERE dataset_id = ?1 AND hidden_at IS NULL ORDER BY id",
+        "SELECT i.id, i.current_rev, i.label_state, i.width, i.height, i.video_id, i.time_ms,
+                v.duration * 1000.0
+         FROM images i LEFT JOIN videos v ON v.id = i.video_id
+         WHERE i.dataset_id = ?1 AND i.hidden_at IS NULL ORDER BY i.id",
     )?;
     let rows = stmt.query_map([dataset_id], |r| {
         Ok(SnapshotRow {
@@ -28,6 +34,9 @@ pub fn visible_images(conn: &Connection, dataset_id: &str) -> AppResult<Vec<Snap
             label_state: r.get(2)?,
             width: r.get(3)?,
             height: r.get(4)?,
+            video: r.get(5)?,
+            time_ms: r.get(6)?,
+            video_ms: r.get(7)?,
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)

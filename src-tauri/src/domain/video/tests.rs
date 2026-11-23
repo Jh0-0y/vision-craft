@@ -104,7 +104,7 @@ fn start_message_has_the_agreed_shape_and_checks_space() {
         start_message(&s, 61, out, free),
         Err(AppError::InvalidInput(_))
     ));
-    // 60 frames of 240×320×3 + 2 GiB reserve do not fit in 2 GiB.
+    // 60 frames of 240×320×1.25 + 2 GiB reserve do not fit in 2 GiB.
     assert!(matches!(
         start_message(&s, 1, out, RESERVE),
         Err(AppError::NoSpace { .. })

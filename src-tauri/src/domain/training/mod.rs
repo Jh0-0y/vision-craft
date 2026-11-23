@@ -35,6 +35,39 @@ pub fn split_of(seed: u32, group: &str, val_pct: u32) -> Split {
     }
 }
 
+/// Video frames split by span of play time when there are few videos (ADR-004 decisions 7, 11).
+/// Starting values, not measured (ADR-008, PM P6 decision 6).
+pub const SPAN_MS: f64 = 30_000.0;
+/// Frames this close to a span edge whose neighbour went the other way are left out.
+pub const EDGE_MS: f64 = 1_000.0;
+
+/// Each image's side, `None` for a frame dropped at a train/val edge. Images are their own group;
+/// frames group by video when `videos × val share ≥ 3`, else by 30 s spans of each video.
+pub fn assign(seed: u32, val_pct: u32, images: &[repository::SnapshotRow]) -> Vec<Option<Split>> {
+    let videos: std::collections::HashSet<&str> =
+        images.iter().filter_map(|i| i.video.as_deref()).collect();
+    let by_video = videos.len() as u64 * u64::from(val_pct) >= 300;
+    images
+        .iter()
+        .map(|img| {
+            let (Some(v), Some(t)) = (img.video.as_deref(), img.time_ms) else {
+                return Some(split_of(seed, &img.id, val_pct));
+            };
+            if by_video {
+                return Some(split_of(seed, &format!("video:{v}"), val_pct));
+            }
+            let span = |k: i64| split_of(seed, &format!("video:{v}:{k}"), val_pct);
+            let k = (t / SPAN_MS).floor() as i64;
+            let own = span(k);
+            let start = k as f64 * SPAN_MS;
+            let near_prev = k > 0 && t - start < EDGE_MS && span(k - 1) != own;
+            let has_next = img.video_ms.is_none_or(|end| start + SPAN_MS < end);
+            let near_next = has_next && start + SPAN_MS - t < EDGE_MS && span(k + 1) != own;
+            (!near_prev && !near_next).then_some(own)
+        })
+        .collect()
+}
+
 fn check(new: &NewTrainingSet) -> AppResult<()> {
     if new.name.trim().is_empty() {
         return Err(bad("name is empty"));
@@ -78,6 +111,14 @@ pub fn create(conn: &mut Connection, new: &NewTrainingSet) -> AppResult<Training
     if taken.is_empty() {
         return Err(bad("no labeled or negative images"));
     }
+    // shortcut: frames dropped at span edges are not counted on the split screen; add a count
+    // to `Summary` if people ask where they went.
+    let sides = assign(new.seed, new.val_pct, &taken);
+    let taken: Vec<_> = taken
+        .into_iter()
+        .zip(sides)
+        .filter_map(|(img, side)| Some((img, side?)))
+        .collect();
     let classes: Vec<ClassNo> = repository::live_classes(&tx, &new.dataset_id)?
         .into_iter()
         .zip(0..)
@@ -93,8 +134,7 @@ pub fn create(conn: &mut Connection, new: &NewTrainingSet) -> AppResult<Training
         unlabeled.len() as u32,
         now_ms(),
     )?;
-    for img in &taken {
-        let split = split_of(new.seed, &img.id, new.val_pct);
+    for (img, split) in &taken {
         let rev = img.rev.expect("partitioned");
         repository::insert_image(&tx, &id, &img.id, rev, &img.label_state, split.as_str())?;
     }
@@ -113,7 +153,7 @@ fn record_tiles(
     new: &NewTrainingSet,
     t: model::TileSettings,
     classes: &[ClassNo],
-    images: &[repository::SnapshotRow],
+    images: &[(repository::SnapshotRow, Split)],
 ) -> AppResult<()> {
     let numbers: HashMap<&str, u32> = classes
         .iter()
@@ -121,10 +161,10 @@ fn record_tiles(
         .collect();
     let mut train_empty: Vec<(&str, u32)> = Vec::new();
     let mut train_boxed = 0u64;
-    for img in images {
+    for (img, split) in images {
         let shapes = labeling::shapes_at(conn, &img.id, img.rev.expect("snapshotted"))?;
         let txt = files::label_text(&shapes, &numbers, img.width, img.height)?;
-        let is_train = split_of(new.seed, &img.id, new.val_pct) == Split::Train;
+        let is_train = *split == Split::Train;
         for (idx, tile) in tiling::tiles(img.width, img.height, t.size, t.stride)?
             .into_iter()
             .enumerate()
@@ -348,6 +388,78 @@ mod tests {
             add_image(e, &id);
             label(e, &id, &[&car]);
         }
+    }
+
+    fn frame(id: &str, video: &str, t: f64, video_ms: f64) -> repository::SnapshotRow {
+        repository::SnapshotRow {
+            id: id.into(),
+            rev: Some(1),
+            label_state: "labeled".into(),
+            width: 10,
+            height: 10,
+            video: Some(video.into()),
+            time_ms: Some(t),
+            video_ms: Some(video_ms),
+        }
+    }
+
+    #[test]
+    fn many_videos_split_whole_videos() {
+        // 15 videos × 20% = 3: every frame of a video goes one way, nothing dropped.
+        let rows: Vec<_> = (0..15)
+            .flat_map(|v| {
+                (0..100).map(move |f| {
+                    frame(
+                        &format!("{v}-{f}"),
+                        &format!("v{v}"),
+                        f as f64 * 1000.0,
+                        100_000.0,
+                    )
+                })
+            })
+            .collect();
+        let sides = assign(7, 20, &rows);
+        for (row, side) in rows.iter().zip(&sides) {
+            assert_eq!(
+                *side,
+                Some(split_of(
+                    7,
+                    &format!("video:{}", row.video.as_ref().unwrap()),
+                    20
+                ))
+            );
+        }
+    }
+
+    #[test]
+    fn few_videos_split_30s_spans_and_drop_frames_at_mixed_edges() {
+        // 14 videos × 20% < 3: spans of 30 s. One 10-minute video, a frame every 100 ms.
+        let rows: Vec<_> = (0..6000)
+            .map(|f| frame(&f.to_string(), "v", f as f64 * 100.0, 600_000.0))
+            .collect();
+        let sides = assign(3, 20, &rows);
+        let span = |k: i64| split_of(3, &format!("video:v:{k}"), 20);
+        let mut dropped = 0;
+        for (row, side) in rows.iter().zip(&sides) {
+            let t = row.time_ms.unwrap();
+            let k = (t / SPAN_MS).floor() as i64;
+            let start = k as f64 * SPAN_MS;
+            let mixed_before = k > 0 && span(k - 1) != span(k) && t - start < EDGE_MS;
+            let mixed_after = k < 19 && span(k + 1) != span(k) && start + SPAN_MS - t < EDGE_MS;
+            if mixed_before || mixed_after {
+                assert_eq!(*side, None, "t={t}");
+                dropped += 1;
+            } else {
+                assert_eq!(*side, Some(span(k)), "t={t}");
+            }
+        }
+        assert!(dropped > 0, "seed 3 has at least one train/val edge");
+        // The last span has no neighbour after it: its end frames stay.
+        assert_eq!(sides[5999], Some(span(19)));
+        // Images that are not frames keep their own group.
+        let mut img = frame("solo", "v", 0.0, 0.0);
+        (img.video, img.time_ms) = (None, None);
+        assert_eq!(assign(3, 20, &[img]), [Some(split_of(3, "solo", 20))]);
     }
 
     #[test]

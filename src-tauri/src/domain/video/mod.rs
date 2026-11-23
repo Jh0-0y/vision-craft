@@ -117,10 +117,10 @@ pub enum Outcome {
     },
 }
 
-/// shortcut: raw 8-bit RGB size as the PNG estimate (an upper bound); swap in vc-ai's measured
-/// PNG size per pixel when its P6 report is in.
+/// PNG estimate: 1.25 bytes per pixel, above the largest vc-ai measured (1080p 0.35–2.44 MiB,
+/// noisy pattern; `outputs/2026-11-23-p6-extract-frames-report.md`). Real footage is unmeasured.
 pub fn frame_bytes(width: u32, height: u32) -> u64 {
-    u64::from(width) * u64::from(height) * 3
+    u64::from(width) * u64::from(height) * 5 / 4
 }
 
 /// How many frames an interval keeps: frames 0, every, 2·every, … of `frames`.
