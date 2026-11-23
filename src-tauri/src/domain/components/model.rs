@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -14,9 +15,27 @@ pub struct Component {
     pub name: String,
     pub kind: Kind,
     pub filename: String,
-    /// `None` = not offered yet (ffmpeg until P6).
+    /// `None` = not offered yet (ffmpeg: no download place decided, PM P6 decision 2).
     pub url: Option<String>,
     pub version: String,
+    pub bytes: u64,
+    pub sha256: String,
+    /// Programs that must all be in `dest` (ffmpeg: `ffmpeg`, `ffprobe`, plus `.exe` on Windows).
+    /// Installed when they are, whoever put them there.
+    #[serde(default)]
+    pub executables: Vec<String>,
+    /// One download per OS (`macos-aarch64`, `windows-x86_64`) for items that differ by OS.
+    #[serde(default)]
+    #[allow(dead_code)] // see `Download`
+    pub platforms: BTreeMap<String, Download>,
+}
+
+// shortcut: read only by tests until the download place is decided (PM P6 decision 2); then
+// `install` takes the entry for this OS and unpacks the two programs into `dest`.
+#[allow(dead_code)]
+#[derive(Debug, Clone, Deserialize)]
+pub struct Download {
+    pub url: Option<String>,
     pub bytes: u64,
     pub sha256: String,
 }

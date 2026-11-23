@@ -44,6 +44,12 @@ pub enum AppError {
     /// This Mac is older than macOS 15 (ADR-002 decision 20).
     #[error("this OS can't run the training engine")]
     EngineUnsupported,
+    /// Video import needs our ffmpeg (`components/ffmpeg/`) and it isn't there.
+    #[error("ffmpeg is not installed")]
+    FfmpegMissing,
+    /// The video failed a check (ADR-004 decision 17); `reason` says which, the copy is gone.
+    #[error("video rejected: {reason}")]
+    VideoRejected { reason: String },
     /// The work needs the training engine and it isn't installed.
     #[error("the training engine is not installed")]
     EngineMissing,
@@ -99,6 +105,8 @@ impl AppError {
             AppError::EngineUnsupported => "ENGINE_UNSUPPORTED",
             AppError::Cancelled => "CANCELLED",
             AppError::EngineMissing => "ENGINE_MISSING",
+            AppError::FfmpegMissing => "FFMPEG_MISSING",
+            AppError::VideoRejected { .. } => "VIDEO_REJECTED",
             AppError::JobFailed(_) => "JOB_FAILED",
             AppError::SetFilesMissing => "SET_FILES_MISSING",
             AppError::NoTrainBoxes => "NO_TRAIN_BOXES",

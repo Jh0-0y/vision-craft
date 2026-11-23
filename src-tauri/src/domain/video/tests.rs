@@ -1,0 +1,302 @@
+use super::*;
+use crate::shared::db;
+
+struct Env {
+    conn: Connection,
+    dir: tempfile::TempDir,
+    ds: String,
+}
+
+fn env() -> Env {
+    let conn = db::open_in_memory_with(db::WORKSPACE).unwrap();
+    let ds = dataset::create(&conn, "d").unwrap().id;
+    Env {
+        conn,
+        dir: tempfile::tempdir().unwrap(),
+        ds,
+    }
+}
+
+fn probe(rotation: i32) -> Probe {
+    Probe {
+        format_name: probe::FORMATS[0].into(),
+        codec: "h264".into(),
+        pix_fmt: "yuv420p".into(),
+        width: 320,
+        height: 240,
+        rotation,
+        fps: (30, 1),
+        r_frame_rate: "30/1".into(),
+        packets: 60,
+        duration: 2.0,
+    }
+}
+
+/// A staged copy without ffprobe (the real path is `stage`).
+fn staged(e: &Env, rotation: i32) -> Staged {
+    let id = dataset::new_id();
+    let dir = e.dir.path().join(DIR);
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = Scratch::temp(dir.join(format!("{id}.mp4")));
+    std::fs::write(file.path(), "video").unwrap();
+    Staged {
+        id,
+        root: e.dir.path().into(),
+        dataset_id: e.ds.clone(),
+        original_name: "cam.mov".into(),
+        bytes: 5,
+        probe: probe(rotation),
+        file,
+    }
+}
+
+/// What a finished `extract-frames` leaves: `<i:08>.png` for each kept frame.
+fn extracted(s: &Staged, every: u32) -> (Scratch, Vec<(u64, f64)>, Value) {
+    let out = out_dir(s).unwrap();
+    let frames: Vec<(u64, f64)> = (0..s.probe.packets)
+        .step_by(every as usize)
+        .map(|i| (i, i as f64 * 1000.0 / 30.0))
+        .collect();
+    for (i, _) in &frames {
+        std::fs::write(out.path().join(format!("{i:08}.png")), "png").unwrap();
+    }
+    let (w, h) = s.frame_size();
+    let result = json!({"stopped": false, "saved": frames.len(), "width": w, "height": h});
+    (out, frames, result)
+}
+
+fn count(conn: &Connection, sql: &str) -> i64 {
+    conn.query_row(sql, [], |r| r.get(0)).unwrap()
+}
+
+#[test]
+fn interval_n_keeps_every_nth_frame() {
+    assert_eq!(kept(60, 1), 60);
+    assert_eq!(kept(60, 7), 9); // 0, 7, …, 56
+    assert_eq!(kept(1, 30), 1);
+}
+
+#[test]
+fn start_message_has_the_agreed_shape_and_checks_space() {
+    let e = env();
+    let s = staged(&e, 90);
+    let out = Path::new("/w/out");
+    let free = 10 << 30;
+    let m = start_message(&s, 10, out, free).unwrap();
+    assert_eq!(m["kind"], "extract-frames");
+    assert_eq!(m["video"], json!(s.path()));
+    assert_eq!(m["every"], 10);
+    assert_eq!(
+        m["probe"],
+        json!({"width": 320, "height": 240, "rotation": 90, "fps": [30, 1], "frames": 60,
+               "frames_from": "packets", "codec": "h264"})
+    );
+    assert_eq!(
+        m["limits"],
+        json!({"max_width": 8192, "max_height": 8192, "max_frames": 62,
+               "max_out_bytes": free - RESERVE, "min_free_bytes": RESERVE})
+    );
+    assert!(matches!(
+        start_message(&s, 0, out, free),
+        Err(AppError::InvalidInput(_))
+    ));
+    assert!(matches!(
+        start_message(&s, 61, out, free),
+        Err(AppError::InvalidInput(_))
+    ));
+    // 60 frames of 240×320×3 + 2 GiB reserve do not fit in 2 GiB.
+    assert!(matches!(
+        start_message(&s, 1, out, RESERVE),
+        Err(AppError::NoSpace { .. })
+    ));
+    // Rotated 90: frames are 240 wide.
+    assert_eq!(s.info(free).width, 240);
+}
+
+#[test]
+fn frames_come_from_progress_lines() {
+    let p = json!({"frames": [[0, 0.0], [10, 333.333], ["x", 1]]});
+    assert_eq!(frames_of(p.as_object().unwrap()), [(0, 0.0), (10, 333.333)]);
+    assert!(frames_of(json!({}).as_object().unwrap()).is_empty());
+}
+
+#[test]
+fn register_moves_frames_and_records_number_and_time() {
+    let mut e = env();
+    let s = staged(&e, 0);
+    let (video, rel) = (s.path().to_path_buf(), s.rel());
+    let (out, frames, result) = extracted(&s, 10);
+    assert_eq!(
+        register(&mut e.conn, s, 10, &frames, &result, out.path()).unwrap(),
+        6
+    );
+    drop(out);
+    assert!(video.is_file(), "the checked copy stays");
+    assert_eq!(
+        count(&e.conn, "SELECT count(*) FROM videos WHERE every = 10"),
+        1
+    );
+    let rows: Vec<(String, i64, f64, String, i64)> = e
+        .conn
+        .prepare("SELECT file, frame_no, time_ms, source, width FROM images ORDER BY frame_no")
+        .unwrap()
+        .query_map([], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+        })
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(
+        rows.iter().map(|r| r.1).collect::<Vec<_>>(),
+        [0, 10, 20, 30, 40, 50]
+    );
+    assert_eq!(rows[1].2, 10.0 * 1000.0 / 30.0);
+    assert!(
+        rows.iter()
+            .all(|r| r.3 == SOURCE && r.4 == 320 && e.dir.path().join(&r.0).is_file())
+    );
+    let f: String = e
+        .conn
+        .query_row("SELECT file FROM videos", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(f, rel);
+    assert_eq!(count(&e.conn, "SELECT change_no FROM datasets"), 1);
+    // A later open keeps the registered copy.
+    recover(&e.conn, e.dir.path()).unwrap();
+    assert!(video.is_file());
+}
+
+#[test]
+fn a_bad_result_adds_nothing_and_leaves_no_files() {
+    let mut e = env();
+    let s = staged(&e, 0);
+    let video = s.path().to_path_buf();
+    let (out, frames, mut result) = extracted(&s, 1);
+    result["saved"] = json!(59);
+    assert!(register(&mut e.conn, s, 1, &frames, &result, out.path()).is_err());
+    drop(out);
+    assert!(!video.exists());
+    assert_eq!(count(&e.conn, "SELECT count(*) FROM images"), 0);
+    assert_eq!(count(&e.conn, "SELECT count(*) FROM videos"), 0);
+    let left = std::fs::read_dir(e.dir.path().join(DIR)).unwrap().count();
+    assert_eq!(left, 0);
+}
+
+#[test]
+fn a_missing_frame_rolls_back_the_moved_ones() {
+    let mut e = env();
+    let s = staged(&e, 0);
+    let (out, frames, result) = extracted(&s, 20);
+    std::fs::remove_file(out.path().join("00000040.png")).unwrap();
+    assert!(register(&mut e.conn, s, 20, &frames, &result, out.path()).is_err());
+    assert_eq!(count(&e.conn, "SELECT count(*) FROM images"), 0);
+    let media = e.dir.path().join(MEDIA_DIR).join(&e.ds);
+    assert_eq!(std::fs::read_dir(media).unwrap().count(), 0);
+}
+
+#[test]
+fn stopping_leaves_no_copy_and_no_partial_frames() {
+    let e = env();
+    let s = staged(&e, 0);
+    let (out, _, _) = extracted(&s, 1);
+    let paths = (s.path().to_path_buf(), out.path().to_path_buf());
+    drop((s, out)); // what the command does on `stopped` or `failed`
+    assert!(!paths.0.exists() && !paths.1.exists());
+}
+
+#[test]
+fn open_sweeps_unregistered_copies() {
+    let e = env();
+    let dir = e.dir.path().join(DIR);
+    std::fs::create_dir_all(dir.join("x.frames")).unwrap();
+    std::fs::write(dir.join("y.video"), "").unwrap();
+    recover(&e.conn, e.dir.path()).unwrap();
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+}
+
+/// Our ffprobe on the security samples (`VC_FFPROBE`, `VC_P6_SAMPLES`); skipped without them.
+#[test]
+fn stage_copies_checks_and_cleans_up_rejections() {
+    let (Some(exe), Some(samples)) = (
+        std::env::var_os("VC_FFPROBE"),
+        std::env::var_os("VC_P6_SAMPLES"),
+    ) else {
+        return;
+    };
+    let e = env();
+    let src = Path::new(&samples);
+    let free = 100 << 30;
+    let s = stage(
+        &e.conn,
+        e.dir.path(),
+        &e.ds,
+        &src.join("rot.mp4"),
+        Path::new(&exe),
+        free,
+    )
+    .unwrap()
+    .unwrap_or_else(|p| panic!("{p:?}"));
+    assert_eq!((s.frame_size(), s.probe.packets), ((240, 320), 60));
+    assert!(s.path().ends_with(format!("{}.mp4", s.id)));
+    let mkv = stage(
+        &e.conn,
+        e.dir.path(),
+        &e.ds,
+        &src.join("vp9.webm"),
+        Path::new(&exe),
+        free,
+    )
+    .unwrap();
+    assert!(
+        mkv.unwrap_or_else(|p| panic!("{p:?}"))
+            .path()
+            .extension()
+            .unwrap()
+            == "mkv"
+    );
+    for (bad, why) in [
+        // concat_rel opens only beside the files it names; the lone app copy has none.
+        ("hls_fake.mp4", "probe_failed"),
+        ("concat_rel.mp4", "probe_failed"),
+    ] {
+        match stage(
+            &e.conn,
+            e.dir.path(),
+            &e.ds,
+            &src.join(bad),
+            Path::new(&exe),
+            free,
+        )
+        .unwrap()
+        {
+            Err(Picked::Rejected { reason, .. }) => assert_eq!(reason, why),
+            other => panic!("{bad}: {:?}", other.map(|s| s.id)),
+        }
+    }
+    drop(s);
+    assert_eq!(
+        std::fs::read_dir(e.dir.path().join(DIR)).unwrap().count(),
+        0,
+        "no copy left"
+    );
+    assert!(matches!(
+        stage(
+            &e.conn,
+            e.dir.path(),
+            &e.ds,
+            &src.join("rot.mp4"),
+            Path::new(&exe),
+            RESERVE
+        ),
+        Err(AppError::NoSpace { .. })
+    ));
+    #[cfg(unix)]
+    {
+        let link = e.dir.path().join("link.mp4");
+        std::os::unix::fs::symlink(src.join("rot.mp4"), &link).unwrap();
+        match stage(&e.conn, e.dir.path(), &e.ds, &link, Path::new(&exe), free).unwrap() {
+            Err(Picked::Rejected { reason, .. }) => assert_eq!(reason, "symlink"),
+            _ => panic!("link followed"),
+        }
+    }
+}

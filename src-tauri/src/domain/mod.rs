@@ -12,4 +12,5 @@ pub mod run;
 pub mod settings;
 pub mod training;
 pub mod validation;
+pub mod video;
 pub mod workspace;

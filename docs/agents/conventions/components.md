@@ -7,6 +7,9 @@ description: 가중치·글꼴·ffmpeg·학습 엔진을 받아 두는 규칙과
 
 ## 규칙
 - 받을 것의 목록은 `src-tauri/resources/components.json` 하나다. 항목마다 `name`, `kind`(`weight`, `font`, `ffmpeg`), `filename`, `url`(아직 안 주면 `null`), `version`, `bytes`, `sha256`. 코드에 주소나 해시를 박지 않는다.
+  - 실행 파일 여러 개가 한 폴더에 있어야 하는 것(ffmpeg)은 `executables`(예: `["ffmpeg", "ffprobe"]`, Windows는 `.exe`를 붙여 찾음)를 적는다. 그 파일이 모두 있으면 누가 두었든 "설치됨"이다.
+  - OS마다 받을 파일이 다른 것은 `platforms`(`macos-aarch64`, `windows-x86_64`)에 `url`·`bytes`·`sha256`을 적는다. ffmpeg은 배포 위치가 정해질 때까지 모두 `null`이고 화면은 "준비 중"이다.
+- ffmpeg은 `components::ffmpeg`로만 찾는다(`components/ffmpeg/`의 `ffmpeg`·`ffprobe`). 없으면 `FFMPEG_MISSING`. 개발할 때는 그 폴더에 이 컴퓨터의 ffmpeg 두 파일을 링크해 둔다. 시험은 `VC_FFPROBE`(그리고 보안 시료 폴더 `VC_P6_SAMPLES`)로 경로를 받는다.
 - 받기는 `components::install`만 쓴다.
   - `<파일>.part`에 받고, 다시 받으면 `Range`로 이어 받는다. 서버가 200으로 답하면 처음부터 받는다. `Content-Range`가 맞지 않으면 실패.
   - 다 받으면 크기와 sha256이 목록과 같을 때만 이름을 바꾼다. 다르면 `.part`를 지우고 `CHECKSUM`.
@@ -25,7 +28,7 @@ description: 가중치·글꼴·ffmpeg·학습 엔진을 받아 두는 규칙과
 | `engine/python/` | uv가 받은 Python |
 | `engine/uv-cache/` | 설치 중에만 있음. 끝나면 지움 |
 | `components/weights/` | 사전학습 가중치 `.pt` |
-| `components/ffmpeg` | ffmpeg(P6) |
+| `components/ffmpeg/` | `ffmpeg`, `ffprobe`(Windows는 `.exe`). 동영상 넣기·추론 |
 | `yolo-config/Ultralytics/` | Ultralytics 설정 `settings.json`과 글꼴 |
 | `jobs/` | 작업자 `cwd/`, `logs/`, `torch-home/`, `matplotlib/`, `datasets/`, `runs/` |
 

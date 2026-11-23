@@ -3,10 +3,31 @@
 use super::WorkspaceStatus;
 use crate::app::state::AppState;
 use crate::shared::error::{AppError, AppResult};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
 pub const CHANGED: &str = "workspace://changed";
+
+static BUSY: AtomicUsize = AtomicUsize::new(0);
+
+/// Work on the open workspace outside the job runner (model and video imports) while alive;
+/// the workspace may not be switched under it.
+pub struct Busy(());
+
+impl Busy {
+    #[allow(clippy::new_without_default)]
+    pub fn new() -> Self {
+        BUSY.fetch_add(1, Ordering::SeqCst);
+        Busy(())
+    }
+}
+
+impl Drop for Busy {
+    fn drop(&mut self) {
+        BUSY.fetch_sub(1, Ordering::SeqCst);
+    }
+}
 
 #[tauri::command]
 pub fn get_workspace(state: State<AppState>) -> AppResult<WorkspaceStatus> {
@@ -41,13 +62,11 @@ pub async fn pick_workspace(app: AppHandle) -> AppResult<Option<WorkspaceStatus>
 /// Opening a workspace sweeps its leftovers (model `.scrub.tmp`, copies, job folders) and a
 /// running job records into the open one, so neither may happen under a job or an import (P5 review).
 fn refuse_busy(app: &AppHandle) -> AppResult<()> {
-    let importing =
-        crate::domain::model_import::commands::IMPORTING.load(std::sync::atomic::Ordering::SeqCst);
     if app.state::<crate::domain::job::Runner>().busy()
         || app
             .state::<crate::domain::dataset::commands::Imports>()
             .busy()
-        || importing > 0
+        || BUSY.load(Ordering::SeqCst) > 0
     {
         return Err(AppError::JobBusy);
     }

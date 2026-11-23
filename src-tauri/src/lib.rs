@@ -5,7 +5,7 @@ mod shared;
 use app::state::AppState;
 use domain::{
     components, dataset, engine, inference, job, labeling, media, model_import, run, settings,
-    training, validation, workspace,
+    training, validation, video, workspace,
 };
 use std::sync::{Mutex, RwLock};
 use tauri::Manager;
@@ -42,6 +42,7 @@ pub fn run() {
         .manage(app::updater::UpdateState::default())
         .manage(dataset::commands::Imports::default())
         .manage(job::Runner::default())
+        .manage(video::commands::StagedVideos::default())
         .manage(components::commands::Downloads::default())
         .manage(engine::commands::Installing::default())
         .setup(|app| {
@@ -130,6 +131,9 @@ pub fn run() {
             validation::commands::list_val_scores,
             inference::commands::pick_probe_image,
             inference::commands::predict_image,
+            video::commands::pick_video,
+            video::commands::import_video,
+            video::commands::discard_video,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

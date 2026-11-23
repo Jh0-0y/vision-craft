@@ -4,7 +4,7 @@ pub mod commands;
 pub mod import;
 pub mod inspect;
 mod model;
-mod repository;
+pub(crate) mod repository;
 pub mod yolo;
 
 pub use model::{Dataset, ImageItem};

@@ -69,6 +69,22 @@
     "url": null,
     "bytes": 0,
     "sha256": "",
-    "version": ""
+    "version": "",
+    "executables": [
+      "ffmpeg",
+      "ffprobe"
+    ],
+    "platforms": {
+      "macos-aarch64": {
+        "url": null,
+        "bytes": 0,
+        "sha256": ""
+      },
+      "windows-x86_64": {
+        "url": null,
+        "bytes": 0,
+        "sha256": ""
+      }
+    }
   }
 ]
