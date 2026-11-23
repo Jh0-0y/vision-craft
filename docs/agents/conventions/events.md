@@ -11,8 +11,9 @@ description: Rust 이벤트로 창 사이 상태를 맞추는 규칙. 여러 창
 - 값을 바꾸는 Rust 명령이 모든 창에 이벤트를 보낸다(`app.emit`). 화면은 `listen`으로 받아 React Query 캐시에 `setQueryData`로 넣는다.
 - `listen`은 `useEffect` 안에서 부르고, 정리할 때 해제한다.
 - 작업자 일의 이벤트는 명령이 아니라 작업이 보낸다. 값에 어느 일인지 밝히는 id를 붙인다.
-  - `job://status`(`run::commands::JOB_STATUS`): `{ runId, status }`. `status`는 `job::Status`(`state` 태그). `failed`면 `code`·`message`에 더해 작업자 `failed` 줄의 나머지 필드(`stage`·`reason`·`names` 등, `job`·`seq` 뺌)가 `fields`로 붙는다. 없으면 `fields`를 넣지 않는다.
-  - `job://progress`(`run::commands::JOB_PROGRESS`): 작업자 `progress` 줄 그대로에 `runId`를 더한 것.
+  - `job://status`(`run::commands::JOB_STATUS`): 학습은 `{ runId, status }`, 검증은 `{ valId, status }`. 화면은 자기 id가 있는 것만 받는다(학습 화면은 `valId`가 붙은 것을 학습 진행으로 받지 않는다). 검증의 끝 상태는 점수를 DB에 넣은 뒤에 간다. `status`는 `job::Status`(`state` 태그). `failed`면 `code`·`message`에 더해 작업자 `failed` 줄의 나머지 필드(`stage`·`reason`·`names` 등, `job`·`seq` 뺌)가 `fields`로 붙는다. 없으면 `fields`를 넣지 않는다.
+  - `job://progress`(`run::commands::JOB_PROGRESS`): 작업자 `progress` 줄 그대로에 `runId` 또는 `valId`를 더한 것.
+  - 모델 가져오기 검사와 이미지 추론은 이벤트를 보내지 않는다. 명령이 끝까지 기다려 결과를 돌려준다.
   - `training://tile-progress`(`training::commands::TILE_PROGRESS`): `{ setId, done, total }`. 학습 데이터를 만들며 타일을 자르는 동안.
 
 ## 왜

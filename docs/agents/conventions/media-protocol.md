@@ -9,7 +9,7 @@ description: 화면이 작업 폴더의 이미지를 읽는 규칙. 화면에 �
 - 화면이 작업 폴더의 파일을 읽는 길은 `vcmedia` 하나다(`src-tauri/src/domain/media/`). Tauri asset 프로토콜은 켜지 않는다(`assetProtocol.enable: false`).
 - 주소는 `vcmedia://localhost/<세션 ID>/<이미지 ID>`이다(Windows 웹뷰에서는 `http://vcmedia.localhost/…`). 두 ID 모두 소문자 16진수 32자다. 주소에 파일 경로나 파일 이름을 넣지 않는다.
 - 세션 ID는 작업 폴더를 열 때마다 새로 정한다. 작업 폴더를 닫거나 바꾸면 이전 주소는 모두 실패한다.
-- Rust는 이미지 ID로 DB에서 파일을 찾는다. 다음을 모두 지킨다.
+- Rust는 이미지 ID로 DB에서 파일을 찾는다. 찾는 표는 `images`(데이터셋 이미지)와 `probe_images`(이미지 추론에 고른 바깥 이미지의 복사본, `media/probe/`)다. `probe_images`에는 바깥 파일을 링크를 따라가지 않고 256 MiB까지 복사한 뒤 데이터셋 이미지와 같은 형식·픽셀 검사를 통과한 것만 들어간다. 다음을 모두 지킨다.
   - 파일은 작업 폴더의 `media/` 안이어야 한다(정규화한 뒤 확인). 심볼릭 링크는 거부한다. unix에서는 연 파일이 확인한 파일과 같은지(dev·inode) 본다.
   - `Content-Type`은 DB에 적힌 형식의 허용 목록(jpeg, png, bmp, webp)에서만 정한다. 목록 밖은 거부한다.
   - 응답에 `X-Content-Type-Options: nosniff`, 앱 출처만 허용하는 `Access-Control-Allow-Origin`, `Cache-Control: no-store`를 단다.

@@ -49,4 +49,9 @@ description: 폴더별 역할. 파일을 어디에 둘지 정할 때
 |---|---|
 | `visioncraft.db` | 작업 폴더 DB |
 | `media/` | 넣은 이미지 원본(복사본). DB의 `images.file`은 작업 폴더 기준 상대 경로 |
+| `media/probe/` | 이미지 추론에 고른 바깥 이미지의 확인된 복사본(`probe_images` 표). 새것 20개만 두고, 작업 폴더를 열 때 모두 지운다 |
 | `cache/thumbs/` | 썸네일. 지워도 다시 만든다 |
+| `training-sets/<ID>/` | 학습 데이터 폴더와 `data.yaml`. 타일 학습 데이터는 슬라이스 점수용 원본 val(`val-full/`, `data-full.yaml`)도 둔다 |
+| `runs/<ID>/` | 학습 하나의 Ultralytics 출력(가중치, `args.yaml`) |
+| `models/<ID>.pt` | 가져온 모델(`models.source = 'imported'`). 등록되지 않은 파일과 `.part`는 작업 폴더를 열 때 지운다 |
+| `jobs/<작업 ID>/` | 검증·추론 중 Ultralytics가 쓰는 임시 폴더. 끝나면 지우고, 남은 것은 작업 폴더를 열 때 지운다 |
