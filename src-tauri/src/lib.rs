@@ -147,6 +147,8 @@ pub fn run() {
             }
             if let tauri::RunEvent::Exit = _event {
                 _app.state::<job::Runner>().kill_now();
+                _app.state::<inference::commands::PreparingVideo>()
+                    .stop_and_wait();
             }
             // Dock icon click with no visible window.
             #[cfg(target_os = "macos")]

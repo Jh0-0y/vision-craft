@@ -821,6 +821,8 @@ export const ko: Dict = {
     videoRejected:
       "이 동영상은 열 수 없습니다. 파일이 손상되었거나 지원하지 않는 형식일 수 있습니다.",
     videoBroken: "동영상 파일이 깨져 있어 결과를 지웠습니다.",
+    tooManyBoxes:
+      "찾은 상자가 너무 많아 추론을 멈췄습니다. 받은 프레임까지만 보입니다.",
     framesValue: (done: number, total: number) => `프레임 ${done} / ${total}`,
   },
   quit: {

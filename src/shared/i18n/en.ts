@@ -848,6 +848,8 @@ export const en = {
     videoRejected:
       "This video can't be opened. The file may be damaged or in a format that isn't supported.",
     videoBroken: "The video file is damaged, so its results were cleared.",
+    tooManyBoxes:
+      "Inference stopped: too many boxes were found. Only the frames received so far are shown.",
     framesValue: (done: number, total: number) => `Frame ${done} / ${total}`,
   },
   quit: {

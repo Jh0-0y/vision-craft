@@ -248,6 +248,21 @@ pub fn on_event(app: &AppHandle, event: MenuEvent) {
     }
 }
 
+/// Greys out (or back) an item of a top-level submenu, e.g. "Import Video" while one runs.
+pub fn set_enabled(app: &AppHandle, id: &str, on: bool) {
+    use tauri::menu::MenuItemKind;
+    let Some(Ok(items)) = app.menu().map(|m| m.items()) else {
+        return;
+    };
+    for sub in items {
+        if let MenuItemKind::Submenu(sub) = sub
+            && let Some(MenuItemKind::MenuItem(item)) = sub.get(id)
+        {
+            let _ = item.set_enabled(on);
+        }
+    }
+}
+
 /// Rebuilds the app menu, e.g. after the language changed.
 pub fn refresh(app: &AppHandle) {
     if let Ok(menu) = build(app) {

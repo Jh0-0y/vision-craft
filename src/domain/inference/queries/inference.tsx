@@ -23,6 +23,7 @@ import type {
   VideoOutcome,
 } from "@/domain/inference/apis/inference.dto";
 import type { Match } from "@/domain/validation/apis/validation.dto";
+import { stopJob } from "@/domain/training/apis/training";
 import type { AppError } from "@/shared/api/common.dto";
 
 export function usePickProbe() {
@@ -87,7 +88,13 @@ export interface VideoRun {
   fps: number | null;
   names: string[];
   outcome: VideoOutcome | null;
+  /** Stopped by the screen at {@link MAX_BOXES} (PM H-3 6). */
+  tooMany: boolean;
 }
+
+/** Boxes the screen keeps for one run, about 100 B each in JS (≈ 200 MB). Past it the run is
+ * stopped; the frames so far stay. */
+export const MAX_BOXES = 2_000_000;
 
 /** A broken file: the frames that came before are dropped (vc-ai plan, `predict-video`). */
 const BROKEN = ["frame_count", "too_many_frames"];
@@ -95,6 +102,7 @@ const BROKEN = ["frame_count", "too_many_frames"];
 function useVideoRun(session: string) {
   const queryClient = useQueryClient();
   const frames = useRef<VideoBox[][]>([]);
+  const boxCount = useRef(0);
   // The frame on screen, kept here so a tab switch comes back to it.
   const at = useRef(0);
   const [run, setRun] = useState<VideoRun | null>(null);
@@ -108,7 +116,16 @@ function useVideoRun(session: string) {
     mutationKey: PREDICT_KEY,
     mutationFn: ({ request, key }) =>
       predictVideo(request, (m) => {
-        for (const [i, , boxes] of m.frames) frames.current[i] = boxes;
+        if (boxCount.current > MAX_BOXES) return;
+        for (const [i, , boxes] of m.frames) {
+          boxCount.current += boxes.length;
+          if (boxCount.current > MAX_BOXES) {
+            void stopJob();
+            setRun((r) => (r?.key === key ? { ...r, tooMany: true } : r));
+            return;
+          }
+          frames.current[i] = boxes;
+        }
         setRun((r) =>
           r?.key === key
             ? {
@@ -127,8 +144,17 @@ function useVideoRun(session: string) {
 
   const start = (request: NewPredictVideo, key: string) => {
     frames.current = [];
+    boxCount.current = 0;
     at.current = 0;
-    setRun({ key, ready: 0, total: 0, fps: null, names: [], outcome: null });
+    setRun({
+      key,
+      ready: 0,
+      total: 0,
+      fps: null,
+      names: [],
+      outcome: null,
+      tooMany: false,
+    });
     void mutateAsync({ request, key }).then(
       (outcome) => {
         const broken =

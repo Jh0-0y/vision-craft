@@ -13,7 +13,7 @@ import Segmented from "@/shared/components/ui/Segmented";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 import { formatBytes } from "@/utils/bytes";
 import { errorMessage } from "@/utils/errorMessage";
-import { estimate, hms } from "@/utils/video";
+import { estimate, hms, interval } from "@/utils/video";
 
 /** S04 / S04b / S18a-video sheets and the H04-style band while frames are extracted. */
 export default function VideoImport({
@@ -146,9 +146,7 @@ function Interval({
   // Every frame by default (ADR-004 decision 3).
   const [mode, setMode] = useState<"all" | "every">("all");
   const [n, setN] = useState(10);
-  const whole = mode === "all" || Number.isInteger(n);
-  const every =
-    mode === "all" ? 1 : Math.min(Math.max(1, Math.trunc(n) || 1), info.frames);
+  const { every, whole } = interval(mode, n, info.frames);
   const e = estimate(info, every);
   const [h, m, s] = hms(info.duration);
 

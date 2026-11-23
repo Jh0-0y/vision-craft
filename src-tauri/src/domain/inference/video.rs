@@ -126,6 +126,11 @@ fn bitrate(p: &Probe) -> u64 {
     ((f64::from(p.width) * f64::from(p.height) * fps * 0.15) as u64).max(1_000_000)
 }
 
+/// The whole conversion's time limit: `2 × duration + 60` s (security section 5).
+fn convert_limit(duration: f64) -> Duration {
+    Duration::from_secs_f64(2.0 * duration + 60.0)
+}
+
 /// Runs the conversion: whole run within `2 × duration + 60` s, a `-progress` line at least every
 /// 60 s, `stop` kills it. `Ok(false)` when stopped. The output is the caller's to delete.
 fn run_convert(
@@ -162,7 +167,7 @@ fn run_convert(
             }
         })
     };
-    let limit = Duration::from_secs_f64(2.0 * duration + 60.0);
+    let limit = convert_limit(duration);
     let start = Instant::now();
     let outcome = loop {
         if let Some(status) = child.try_wait()? {
@@ -229,8 +234,10 @@ pub fn prepare(
     std::fs::create_dir_all(&dir)?;
     // An app-chosen extension, never the original one (security section 3).
     let copy = Scratch::temp(dir.join(format!("{id}.video")));
-    match copy_in::copy_in(src, copy.path(), MAX_BYTES) {
+    match copy_in::copy_in_until(src, copy.path(), MAX_BYTES, stop) {
+        Ok(_) if stop.load(Ordering::SeqCst) => return Ok(Err(Picked::Stopped)),
         Ok(_) => {}
+        Err(_) if stop.load(Ordering::SeqCst) => return Ok(Err(Picked::Stopped)),
         Err(Refused::Link) => return Ok(Err(rejected("symlink"))),
         Err(Refused::NotFile) => return Ok(Err(rejected("not_file"))),
         Err(Refused::TooLarge) => return Ok(Err(rejected("too_large"))),
@@ -242,6 +249,7 @@ pub fn prepare(
         Err(e) => Err(e),
     };
     let first = match checked(copy.path())? {
+        Ok(_) if stop.load(Ordering::SeqCst) => return Ok(Err(Picked::Stopped)),
         Ok(p) => p,
         Err(r) => return Ok(Err(r)),
     };
@@ -337,8 +345,13 @@ fn prune(conn: &Connection, root: &Path, keep: usize) -> AppResult<()> {
         .query_map([keep as i64], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<Result<_, _>>()?;
     for (id, file) in old {
+        let path = resolve_inside(root, &file);
+        // A `predict-video` reading it holds it (security P6 check, PM H-2 2); a later pick prunes it.
+        if path.as_deref().is_ok_and(copy_in::in_use) {
+            continue;
+        }
         conn.execute("DELETE FROM probe_videos WHERE id = ?1", [&id])?;
-        if let Ok(p) = resolve_inside(root, &file) {
+        if let Ok(p) = path {
             let _ = std::fs::remove_file(p);
         }
     }

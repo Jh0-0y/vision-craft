@@ -6,6 +6,7 @@ use std::fs::{File, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 #[derive(Debug)]
 pub enum Refused {
@@ -52,6 +53,11 @@ fn open_no_follow(src: &Path) -> Result<File, Refused> {
 /// Copies `src` to `dst` (created new) if it is a regular file of at most `max` bytes.
 /// `dst` is removed again on any failure.
 pub fn copy_in(src: &Path, dst: &Path, max: u64) -> Result<u64, Refused> {
+    copy_in_until(src, dst, max, &AtomicBool::new(false))
+}
+
+/// [`copy_in`] that ends with `Refused::Io` (and no `dst`) soon after `stop` is set.
+pub fn copy_in_until(src: &Path, dst: &Path, max: u64, stop: &AtomicBool) -> Result<u64, Refused> {
     let f = open_no_follow(src)?;
     let meta = f.metadata().map_err(Refused::Io)?;
     if !meta.file_type().is_file() {
@@ -66,7 +72,8 @@ pub fn copy_in(src: &Path, dst: &Path, max: u64) -> Result<u64, Refused> {
             .create_new(true)
             .open(dst)
             .map_err(Refused::Io)?;
-        let n = io::copy(&mut io::Read::take(&f, max + 1), &mut w).map_err(Refused::Io)?;
+        let mut r = Until(io::Read::take(&f, max + 1), stop);
+        let n = io::copy(&mut r, &mut w).map_err(Refused::Io)?;
         if n > max {
             return Err(Refused::TooLarge);
         }
@@ -77,6 +84,17 @@ pub fn copy_in(src: &Path, dst: &Path, max: u64) -> Result<u64, Refused> {
         let _ = std::fs::remove_file(dst);
     }
     out
+}
+
+struct Until<'a, R>(R, &'a AtomicBool);
+
+impl<R: io::Read> io::Read for Until<'_, R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if self.1.load(Ordering::SeqCst) {
+            return Err(io::Error::other("stopped"));
+        }
+        self.0.read(buf)
+    }
 }
 
 /// Paths a job or an import uses now; [`sweep`] on workspace open leaves them alone.
@@ -126,6 +144,11 @@ impl Drop for Scratch {
     }
 }
 
+/// Whether a job or an import uses `path` now.
+pub fn in_use(path: &Path) -> bool {
+    IN_USE.lock().unwrap().iter().any(|p| p == path)
+}
+
 /// Deletes what an app that died left in `dir`: every entry not in use and not `kept` by name.
 pub fn sweep(dir: &Path, kept: impl Fn(&str) -> bool) {
     let Ok(rd) = std::fs::read_dir(dir) else {
@@ -151,6 +174,19 @@ pub fn sweep(dir: &Path, kept: impl Fn(&str) -> bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_set_stop_ends_the_copy_and_leaves_nothing() {
+        let d = tempfile::tempdir().unwrap();
+        let (src, dst) = (d.path().join("src"), d.path().join("dst"));
+        std::fs::write(&src, b"12345").unwrap();
+        let stop = AtomicBool::new(true);
+        assert!(matches!(
+            copy_in_until(&src, &dst, 10, &stop),
+            Err(Refused::Io(_))
+        ));
+        assert!(!dst.exists());
+    }
 
     #[test]
     fn scratch_paths_go_away_unless_kept_and_sweep_spares_them() {

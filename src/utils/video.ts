@@ -11,6 +11,16 @@ export function estimate(info: VideoInfo, every: number) {
   return { count, bytes, fits: bytes + RESERVE <= info.free };
 }
 
+/** S04's interval: every frame (`all`) or every `n`-th, kept within 1..frames. `whole` is false
+ * for a fraction, which can't start. */
+export function interval(mode: "all" | "every", n: number, frames: number) {
+  const whole = mode === "all" || Number.isInteger(n);
+  const every =
+    mode === "all" ? 1 : Math.min(Math.max(1, Math.trunc(n) || 1), frames);
+
+  return { every, whole };
+}
+
 /** "4분 12초" style parts: [hours, minutes, seconds]. */
 export function hms(seconds: number): [number, number, number] {
   const s = Math.round(seconds);

@@ -20,6 +20,18 @@ pub struct PreparingVideo {
     stop: AtomicBool,
 }
 
+impl PreparingVideo {
+    /// On app exit: stops a copy or conversion and waits (at most 3 s) until its ffmpeg is
+    /// killed and its files deleted (PM H-3 5).
+    pub fn stop_and_wait(&self) {
+        self.stop.store(true, Ordering::SeqCst);
+        let t = std::time::Instant::now();
+        while self.active.load(Ordering::SeqCst) && t.elapsed().as_secs() < 3 {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+}
+
 struct Preparing(AppHandle);
 
 impl Drop for Preparing {
@@ -154,13 +166,14 @@ pub async fn predict_video(
 ) -> AppResult<VideoOutcome> {
     let engine = jobs::installed(&app)?;
     let id = crate::domain::dataset::new_id();
-    let (root, start, file) = with_conn(&app.state::<AppState>().workspace, |ws, c| {
+    // Held under the DB lock `record` prunes under: neither a workspace sweep nor a new pick
+    // deletes the video while the job reads it.
+    let (root, start, video) = with_conn(&app.state::<AppState>().workspace, |ws, c| {
         let (start, file) = video::start_message(c, &ws.root, &id, &new, &engine.device)?;
-        Ok((ws.root.clone(), start, file))
+        Ok((ws.root.clone(), start, Scratch::hold(file)))
     })?;
     tauri::async_runtime::spawn_blocking(move || {
-        // Workspace open must not sweep the video or the out folder while the job reads them.
-        let _video = Scratch::hold(file);
+        let _video = video;
         let _out = Scratch::temp(crate::domain::validation::out_dir(&root, &id));
         let (status, done) = jobs::run_worker(&app, &engine, id, start, move |e| {
             if let Event::Progress(p) = e {

@@ -124,6 +124,12 @@ fn frames_message_and_outcome() {
     ));
 }
 
+#[test]
+fn conversion_time_limit_is_twice_the_duration_plus_a_minute() {
+    assert_eq!(convert_limit(0.5), Duration::from_secs(61));
+    assert_eq!(convert_limit(10_800.0), Duration::from_secs(21_660));
+}
+
 #[cfg(unix)]
 #[test]
 fn a_stopped_conversion_ends_at_once() {
@@ -370,4 +376,31 @@ fn real_frame_check_files() {
         let fps = json!({ "fps": [p.probe.fps.0, p.probe.fps.1], "converted": p.converted });
         std::fs::write(out.join(format!("{stem}.json")), fps.to_string()).unwrap();
     }
+}
+
+#[test]
+fn prune_spares_a_video_a_job_holds() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = &dir.path().canonicalize().unwrap();
+    let conn = db::open_in_memory_with(db::WORKSPACE).unwrap();
+    let probe_dir = root.join(MEDIA_DIR).join(PROBE_DIR);
+    std::fs::create_dir_all(&probe_dir).unwrap();
+    for (i, id) in ["old", "mid", "new"].iter().enumerate() {
+        let rel = format!("{MEDIA_DIR}/{PROBE_DIR}/{id}.mp4");
+        std::fs::write(root.join(&rel), b"x").unwrap();
+        conn.execute(
+            "INSERT INTO probe_videos
+               (id, file, format, width, height, probe, converted, original_name, created_at)
+             VALUES (?1, ?2, 'mp4', 1, 1, '{}', 0, 'a', ?3)",
+            params![id, rel, i as i64],
+        )
+        .unwrap();
+    }
+    let held = Scratch::hold(probe_dir.join("old.mp4"));
+    prune(&conn, root, 2).unwrap();
+    assert!(held.path().exists(), "the held video stays");
+    drop(held);
+    prune(&conn, root, 2).unwrap();
+    assert!(!probe_dir.join("old.mp4").exists(), "pruned once released");
+    assert!(probe_dir.join("mid.mp4").exists() && probe_dir.join("new.mp4").exists());
 }

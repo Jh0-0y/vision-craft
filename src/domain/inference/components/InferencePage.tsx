@@ -354,6 +354,8 @@ export default function InferencePage({
           className={styles.model}
           aria-label={ti.model}
           value={model.id}
+          // Changing what keys the run hides its progress and stop (PM H-3 3).
+          disabled={!!busy}
           onChange={(e) => setModelId(e.target.value)}
         >
           {usable.map((m) => (
@@ -365,6 +367,7 @@ export default function InferencePage({
         <Checkbox
           label={ti.slice}
           checked={slice}
+          disabled={!!busy}
           onChange={(e) => setSlice(e.target.checked)}
         />
         {slice && (
@@ -425,6 +428,7 @@ export default function InferencePage({
             <span>{t.scores.match}</span>
             <Select
               value={match}
+              disabled={!!busy}
               onChange={(e) => setMatch(e.target.value as Match)}
             >
               <option value="ios">IoS</option>
@@ -439,6 +443,7 @@ export default function InferencePage({
               max={0.9}
               step={0.05}
               value={Number.isNaN(threshold) ? "" : threshold}
+              disabled={!!busy}
               aria-invalid={!okThreshold}
               onChange={(e) =>
                 setThreshold(
@@ -481,10 +486,16 @@ export default function InferencePage({
           <Note tone="danger">{failure}</Note>
         </div>
       )}
-      {outcome?.kind === "stopped" && (
+      {vr?.tooMany ? (
         <div className={styles.line}>
-          <Note>{ti.stopped}</Note>
+          <Note tone="warning">{ti.tooManyBoxes}</Note>
         </div>
+      ) : (
+        outcome?.kind === "stopped" && (
+          <div className={styles.line}>
+            <Note>{ti.stopped}</Note>
+          </div>
+        )
       )}
       <div className={styles.work}>
         <div className={styles.stage}>
