@@ -680,7 +680,7 @@ export default function InferencePage({
               ))}
           </div>
           <div className={styles.secH}>
-            <span>{ti.time}</span>
+            <span>{isVideo ? ti.framesReady : ti.time}</span>
           </div>
           <span className={styles.small}>
             {isVideo

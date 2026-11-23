@@ -261,8 +261,10 @@ export const en = {
       `${w} × ${h} · ${Math.round(fps * 100) / 100}fps · ${hh ? `${hh}h ` : ""}${mm}m ${ss}s · ${frames.toLocaleString()} frames`,
     interval: "Frame interval",
     all: (n: number) => `Every frame · ${n.toLocaleString()}`,
-    everyOption: "One in N frames",
-    everyLabel: "Keep one frame in",
+    everyOption: "Use an interval",
+    everyLabel: "Interval (frames)",
+    everyBad: (max: number) =>
+      `Enter a whole number from 1 to ${max.toLocaleString()}.`,
     count: (n: number) => `About ${n.toLocaleString()}`,
     countLabel: "images to add",
     sizeLabel: "saved as PNG (lossless)",
@@ -285,9 +287,10 @@ export const en = {
     done: (n: number) => `Added ${n.toLocaleString()} frames.`,
     stopped: "Stopped. No frames were added.",
     failed: "Couldn't extract frames from the video. No frames were added.",
-    missingTitle: "2 components are needed",
+    missingTitle: (n: number) =>
+      n === 1 ? "1 component is needed" : `${n} components are needed`,
     missingText:
-      "To extract frames from a video, both of these must be installed. You can keep working while they download.",
+      "To extract frames from a video, these must be installed. You can keep working while they download.",
     engine: "Training engine",
   },
   install: {
@@ -791,8 +794,10 @@ export const en = {
     noModelText: "Finish a training or import a model to test it here.",
     busy: {
       training: "Inference Test isn't available during training",
-      validation: "Inference Test isn't available while scores are measured",
-      tiles: "Inference Test isn't available while training data is built",
+      validation:
+        "Inference Test isn't available while scores are being measured",
+      tiles:
+        "Inference Test isn't available while training data is being built",
     },
     busyText:
       "Only one job can run at a time. You can use it as soon as the training ends.",
@@ -838,7 +843,7 @@ export const en = {
     played: "Played",
     readyLegend: "Results ready",
     notYet: "Not yet",
-    readyUntil: (time: string) => `Results ready to ${time}`,
+    readyUntil: (time: string) => `Results ready up to ${time}`,
     realFps: (fps: string) => `Inference ${fps} fps`,
     videoNote: "Plays only as far as the results are ready.",
     sliceSlow:
@@ -850,7 +855,9 @@ export const en = {
     videoBroken: "The video file is damaged, so its results were cleared.",
     tooManyBoxes:
       "Inference stopped: too many boxes were found. Only the frames received so far are shown.",
-    framesValue: (done: number, total: number) => `Frame ${done} / ${total}`,
+    framesReady: "Frames ready",
+    framesValue: (done: number, total: number) =>
+      `${done.toLocaleString()} / ${total.toLocaleString()}`,
   },
   quit: {
     title: "Stop training and quit?",
@@ -894,7 +901,8 @@ export const en = {
       "The training set files are missing. Build the training set again.",
     NO_TRAIN_BOXES: "There are no boxes in train, so training can't start.",
     WEIGHTS_MISSING: "The start weights file is missing.",
-    MODEL_MISSING: "The model file is missing.",
+    MODEL_MISSING:
+      "Can't find the model file. Choose another model or import it again.",
     TRAINING_SET_IN_USE:
       "A training or validation is using this training set, so its files can't be deleted or rebuilt.",
     TRAINING_SET_HAS_RUNS:

@@ -36,12 +36,13 @@ test("estimate keeps frames 0, N, 2N… and checks the reserve", () => {
 });
 
 test("interval takes whole numbers within 1..frames", () => {
-  assert.deepEqual(interval("all", 7.5, 100), { every: 1, whole: true });
-  assert.deepEqual(interval("every", 10, 100), { every: 10, whole: true });
-  assert.deepEqual(interval("every", 2.5, 100), { every: 2, whole: false });
-  assert.deepEqual(interval("every", 0, 100), { every: 1, whole: true });
-  assert.deepEqual(interval("every", NaN, 100), { every: 1, whole: false });
-  assert.deepEqual(interval("every", 500, 100), { every: 100, whole: true });
+  assert.deepEqual(interval("all", 7.5, 100), { every: 1, ok: true });
+  assert.deepEqual(interval("every", 10, 100), { every: 10, ok: true });
+  assert.deepEqual(interval("every", 100, 100), { every: 100, ok: true });
+  assert.deepEqual(interval("every", 2.5, 100), { every: 2, ok: false });
+  assert.deepEqual(interval("every", 0, 100), { every: 1, ok: false });
+  assert.deepEqual(interval("every", NaN, 100), { every: 1, ok: false });
+  assert.deepEqual(interval("every", 500, 100), { every: 100, ok: false });
 });
 
 test("hms splits seconds", () => {

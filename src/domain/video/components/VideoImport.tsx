@@ -1,7 +1,9 @@
 import { useState } from "react";
 
+import { useComponents } from "@/domain/components/queries/components";
 import type { Dataset } from "@/domain/dataset/apis/dataset.dto";
 import styles from "@/domain/dataset/components/Datasets.module.css";
+import { useEngineStatus } from "@/domain/engine/queries/engine";
 import type { VideoInfo } from "@/domain/video/apis/video.dto";
 import type { VideoImport as Video } from "@/domain/video/queries/video";
 import Button from "@/shared/components/ui/Button";
@@ -29,13 +31,22 @@ export default function VideoImport({
   const v = t.video;
   const { state } = video;
   const name = (id: string) => datasets.find((d) => d.id === id)?.name ?? "";
+  const { engine } = useEngineStatus();
+  const { components } = useComponents();
+  const ffmpeg = components.find((c) => c.kind === "ffmpeg");
+  const need = [
+    (!engine?.installed || engine.updateNeeded) && v.engine,
+    ffmpeg?.installed !== "yes" && t.install.ffmpeg,
+  ].filter((m): m is string => !!m);
+  // Statuses not loaded yet: both, as Rust only says which one it checked first.
+  const missing = need.length ? need : [v.engine, t.install.ffmpeg];
 
   switch (state.step) {
     case "missing":
       return (
         <Dialog
           kind="alert"
-          title={v.missingTitle}
+          title={v.missingTitle(missing.length)}
           description={v.missingText}
           onClose={video.close}
           footer={
@@ -55,8 +66,9 @@ export default function VideoImport({
           }
         >
           <ul className={styles.summary}>
-            <li>{v.engine}</li>
-            <li>{t.install.ffmpeg}</li>
+            {missing.map((m) => (
+              <li key={m}>{m}</li>
+            ))}
           </ul>
         </Dialog>
       );
@@ -146,7 +158,7 @@ function Interval({
   // Every frame by default (ADR-004 decision 3).
   const [mode, setMode] = useState<"all" | "every">("all");
   const [n, setN] = useState(10);
-  const { every, whole } = interval(mode, n, info.frames);
+  const { every, ok } = interval(mode, n, info.frames);
   const e = estimate(info, every);
   const [h, m, s] = hms(info.duration);
 
@@ -160,7 +172,7 @@ function Interval({
           <Button onClick={onClose}>{v.cancel}</Button>
           <Button
             variant="primary"
-            disabled={!e.fits || !whole}
+            disabled={!e.fits || !ok}
             onClick={() => onStart(every)}
           >
             {v.start(e.count)}
@@ -195,8 +207,14 @@ function Interval({
             max={info.frames}
             step={1}
             value={n}
+            aria-invalid={!ok}
             onChange={(ev) => setN(Number(ev.target.value))}
           />
+          {!ok && (
+            <span className={styles.problem} role="alert">
+              {v.everyBad(info.frames)}
+            </span>
+          )}
         </Field>
       )}
       <ul className={styles.summary}>

@@ -615,3 +615,8 @@ button.item:active {
     flex: 1;
   }
 }
+
+.problem {
+  color: var(--danger);
+  font-size: var(--type-caption-size);
+}

@@ -249,8 +249,10 @@ export const ko: Dict = {
       `${w} × ${h} · ${Math.round(fps * 100) / 100}fps · ${hh ? `${hh}시간 ` : ""}${mm}분 ${ss}초 · ${frames.toLocaleString()}프레임`,
     interval: "프레임 간격",
     all: (n: number) => `모든 프레임 · ${n.toLocaleString()}장`,
-    everyOption: "N프레임마다 1장",
-    everyLabel: "몇 프레임마다 1장",
+    everyOption: "간격 두기",
+    everyLabel: "간격(프레임)",
+    everyBad: (max: number) =>
+      `1~${max.toLocaleString()} 사이의 정수를 넣으세요.`,
     count: (n: number) => `약 ${n.toLocaleString()}장`,
     countLabel: "넣을 이미지",
     sizeLabel: "PNG로 저장(무손실)",
@@ -272,9 +274,9 @@ export const ko: Dict = {
     done: (n: number) => `프레임 ${n.toLocaleString()}장을 넣었습니다.`,
     stopped: "중지했습니다. 넣은 프레임은 없습니다.",
     failed: "동영상에서 프레임을 뽑지 못했습니다. 넣은 프레임은 없습니다.",
-    missingTitle: "구성 요소 2개가 필요합니다",
+    missingTitle: (n: number) => `구성 요소 ${n}개가 필요합니다`,
     missingText:
-      "동영상에서 프레임을 뽑아 넣으려면 아래 둘이 있어야 합니다. 받는 동안 다른 일을 해도 됩니다.",
+      "동영상에서 프레임을 뽑아 넣으려면 아래 구성 요소가 있어야 합니다. 받는 동안 다른 일을 해도 됩니다.",
     engine: "학습 엔진",
   },
   install: {
@@ -823,7 +825,9 @@ export const ko: Dict = {
     videoBroken: "동영상 파일이 깨져 있어 결과를 지웠습니다.",
     tooManyBoxes:
       "찾은 상자가 너무 많아 추론을 멈췄습니다. 받은 프레임까지만 보입니다.",
-    framesValue: (done: number, total: number) => `프레임 ${done} / ${total}`,
+    framesReady: "준비된 프레임",
+    framesValue: (done: number, total: number) =>
+      `${done.toLocaleString()} / ${total.toLocaleString()}`,
   },
   quit: {
     title: "학습을 중지하고 끝낼까요?",
@@ -864,7 +868,8 @@ export const ko: Dict = {
       "학습 데이터 파일이 없습니다. 학습 데이터를 다시 만들어 주세요.",
     NO_TRAIN_BOXES: "train에 경계 상자가 없어 학습할 수 없습니다.",
     WEIGHTS_MISSING: "시작 가중치 파일이 없습니다.",
-    MODEL_MISSING: "모델 파일이 없습니다.",
+    MODEL_MISSING:
+      "모델 파일을 찾을 수 없습니다. 다른 모델을 고르거나 다시 가져와 주세요.",
     TRAINING_SET_IN_USE:
       "이 학습 데이터로 학습하거나 점수를 재고 있어 파일을 지우거나 다시 만들 수 없습니다. 끝난 뒤 다시 해 주세요.",
     TRAINING_SET_HAS_RUNS:
