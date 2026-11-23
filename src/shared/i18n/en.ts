@@ -656,12 +656,14 @@ export const en = {
     NO_TRAIN_BOXES: "There are no boxes in train, so training can't start.",
     WEIGHTS_MISSING: "The start weights file is missing.",
     TRAINING_SET_IN_USE:
-      "A training is using this training set, so its files can't be deleted.",
+      "A training or validation is using this training set, so its files can't be deleted or rebuilt.",
     TRAINING_SET_HAS_RUNS:
       "Training runs use this training set, so it can't be deleted. You can delete its files only.",
     RUN_NOT_RESUMABLE: "This training can't be resumed.",
     RESUME_VERSION_MISMATCH:
       "The training engine changed, so this training can't be resumed. Start a new training from these weights.",
+    CLASS_MISMATCH:
+      "The model and the training set have different numbers of classes, so it can't be validated.",
     UNKNOWN: "Something went wrong.",
     dismiss: "Dismiss",
   },

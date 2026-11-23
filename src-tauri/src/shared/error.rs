@@ -71,6 +71,9 @@ pub enum AppError {
     /// The engine's Ultralytics differs from the run's; start a new training from its weights.
     #[error("the engine changed since this run; start a new training instead")]
     ResumeVersionMismatch,
+    /// Validation: the model and the training set have different class counts (PM decision 3).
+    #[error("the model has {model_nc} classes, the training set {data_nc}")]
+    ClassMismatch { model_nc: usize, data_nc: usize },
 }
 
 impl AppError {
@@ -101,6 +104,7 @@ impl AppError {
             AppError::TrainingSetHasRuns => "TRAINING_SET_HAS_RUNS",
             AppError::RunNotResumable => "RUN_NOT_RESUMABLE",
             AppError::ResumeVersionMismatch => "RESUME_VERSION_MISMATCH",
+            AppError::ClassMismatch { .. } => "CLASS_MISMATCH",
         }
     }
 }

@@ -28,6 +28,7 @@ const errors = {
   TRAINING_SET_HAS_RUNS: "training set has runs",
   RUN_NOT_RESUMABLE: "run not resumable",
   RESUME_VERSION_MISMATCH: "resume version mismatch",
+  CLASS_MISMATCH: "class mismatch",
   UNKNOWN: "unknown",
   dismiss: "dismiss",
 };

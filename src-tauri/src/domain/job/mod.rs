@@ -97,6 +97,23 @@ pub fn kill_after(longest_batch: Option<Duration>) -> Option<Duration> {
 
 type OnEvent = Arc<dyn Fn(Event) + Send + Sync>;
 
+/// A started job's end: its final status and `done.result`, if one came.
+pub struct Ending(std::sync::mpsc::Receiver<Event>);
+
+impl Ending {
+    pub fn wait(self) -> (Status, Option<serde_json::Value>) {
+        let mut done = None;
+        loop {
+            match self.0.recv() {
+                Ok(Event::Done(r)) => done = Some(r),
+                Ok(Event::Status(s)) => return (s, done),
+                Ok(_) => {}
+                Err(_) => return (Status::Aborted, done),
+            }
+        }
+    }
+}
+
 /// App state: the job slot. Only one job runs at a time.
 pub struct Runner {
     cur: Arc<Mutex<Option<Arc<Live>>>>,
@@ -265,13 +282,13 @@ impl Runner {
         drop(cv.wait_while(done.lock().unwrap(), |d| !*d).unwrap());
     }
 
-    /// Runs a job and blocks until it ended: its final status and `done.result`, if one came.
-    /// `on_event` still sees every event (to emit progress); call this off the main thread.
-    pub fn run_to_end(
+    /// Starts a job; [`Ending::wait`] then blocks until it ended. `on_event` still sees every
+    /// event (to emit progress). `JOB_BUSY` comes back here, before anything waits.
+    pub fn start_waiting(
         &self,
         spec: Spec,
         on_event: impl Fn(&Event) + Send + Sync + 'static,
-    ) -> AppResult<(Status, Option<serde_json::Value>)> {
+    ) -> AppResult<Ending> {
         let (tx, rx) = std::sync::mpsc::channel();
         let tx = Mutex::new(tx);
         self.start(spec, move |e| {
@@ -280,15 +297,16 @@ impl Runner {
                 let _ = tx.lock().unwrap().send(e);
             }
         })?;
-        let mut done = None;
-        loop {
-            match rx.recv() {
-                Ok(Event::Done(r)) => done = Some(r),
-                Ok(Event::Status(s)) => return Ok((s, done)),
-                Ok(_) => {}
-                Err(_) => return Ok((Status::Aborted, done)),
-            }
-        }
+        Ok(Ending(rx))
+    }
+
+    /// [`Runner::start_waiting`] and wait; call it off the main thread.
+    pub fn run_to_end(
+        &self,
+        spec: Spec,
+        on_event: impl Fn(&Event) + Send + Sync + 'static,
+    ) -> AppResult<(Status, Option<serde_json::Value>)> {
+        Ok(self.start_waiting(spec, on_event)?.wait())
     }
 
     /// App exit (`RunEvent::Exit`): no grace, the worker must not outlive the app.

@@ -10,4 +10,5 @@ pub mod model_import;
 pub mod run;
 pub mod settings;
 pub mod training;
+pub mod validation;
 pub mod workspace;
