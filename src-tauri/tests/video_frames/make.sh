@@ -6,13 +6,16 @@
 #   gap.mp4   30 fps with frame 100 dropped (r 30/1, avg 18015/601, a phone video): converted
 #   late.mp4  video starts 0.5 s after an audio track at 0: converted
 #   rot.mp4   stored turned 90° clockwise with a display matrix turning it back: converted
-#   jitter.mp4  30 fps, frame 400 shown 0.6 frame late (r and avg both 30/1): converted
+#   jitter.mp4  30 fps, frame 400 shown 0.6 frame late (r 30/1): converted
 #   step.mp4    30 fps, every 7th frame 0.5 frame late: converted
+#   (both encoded at time base 1/90000 so the fractional delay survives; checked below)
 #   dropdup.mp4 30 fps, one frame dropped at 300 and one doubled at 600 (r and avg 30/1): converted
 #   r60.mp4, r60ntsc.mp4  60/1 and 60000/1001 with B-frames: played as is
-# Usage: sh make.sh <out dir>   (VC_FFMPEG, default ffmpeg; needs libx264 for the test files only)
+# Usage: sh make.sh <out dir>   (VC_FFMPEG and VC_FFPROBE, default ffmpeg and ffprobe; needs libx264
+# for the test files only)
 set -e
 FF=${VC_FFMPEG:-ffmpeg}
+FP=${VC_FFPROBE:-ffprobe}
 OUT=${1:?out dir}
 mkdir -p "$OUT"
 cd "$OUT"
@@ -32,10 +35,17 @@ q -f lavfi -i "$SRC" -f lavfi -i "sine=d=5" -frames:v 120 -vf "geq=$CODE,setpts=
 q -f lavfi -i "$SRC" -frames:v 300 -vf "geq=$CODE,transpose=1" $X264 rot-raw.mp4
 q -display_rotation 90 -i rot-raw.mp4 -c copy rot.mp4
 rm rot-raw.mp4
-q -f lavfi -i "$SRC" -frames:v 900 -vf "geq=$CODE,setpts='(N+0.6*eq(N,400))/30/TB'" -fps_mode passthrough \
-  $X264 -bf 0 jitter.mp4
-q -f lavfi -i "$SRC" -frames:v 600 -vf "geq=$CODE,setpts='(N+0.5*eq(mod(N,7),3))/30/TB'" \
-  -fps_mode passthrough $X264 -bf 0 step.mp4
+# Time base 1/90000 end to end, pts in whole ticks (3000 a frame): at the default 1/30 the
+# fractional pts round back onto the grid.
+TB90="-fps_mode passthrough -enc_time_base 1/90000 $X264 -bf 0"
+q -f lavfi -i "$SRC" -frames:v 900 -vf "geq=$CODE,settb=1/90000,setpts='N*3000+1800*eq(N,400)'" \
+  $TB90 jitter.mp4
+q -f lavfi -i "$SRC" -frames:v 600 -vf "geq=$CODE,settb=1/90000,setpts='N*3000+1500*eq(mod(N,7),3)'" \
+  $TB90 step.mp4
+# The pts must be the intended ones (3000 ticks a frame), or the files test nothing.
+pts() { $FP -v error -select_streams v -show_entries packet=pts -of csv=p=0 "$1" | sort -n; }
+pts jitter.mp4 | awk '{ n = NR - 1; w = n * 3000 + (n == 400) * 1800 } $1 != w && bad++ < 5 { print "jitter.mp4 frame " n ": pts " $1 ", want " w } END { exit bad || NR != 900 }'
+pts step.mp4 | awk '{ n = NR - 1; w = n * 3000 + (n % 7 == 3) * 1500 } $1 != w && bad++ < 5 { print "step.mp4 frame " n ": pts " $1 ", want " w } END { exit bad || NR != 600 }'
 q -f lavfi -i "$SRC" -frames:v 900 \
   -vf "geq=$CODE,setpts='(N+gte(N,300)-gte(N,600)*0.5-gte(N,601)*0.5)/30/TB'" -fps_mode passthrough \
   $X264 -bf 0 dropdup.mp4

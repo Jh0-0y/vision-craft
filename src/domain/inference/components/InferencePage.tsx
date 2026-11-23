@@ -311,10 +311,11 @@ export default function InferencePage({
         })()
       : null;
   const minConf = confOk(conf) ? conf : 0.25;
-  const frameBoxes: Box[] = (vr ? (vrun.frames.current[frame] ?? []) : []).map(
-    ([cls, c, x1, y1, x2, y2]) => ({ cls, conf: c, xyxy: [x1, y1, x2, y2] }),
-  );
-  const boxes = (isVideo ? frameBoxes : (done?.boxes ?? [])).filter(
+  const frameBoxes = (k: number): Box[] =>
+    (vr ? (vrun.frames.current[k] ?? []) : []).map(
+      ([cls, c, x1, y1, x2, y2]) => ({ cls, conf: c, xyxy: [x1, y1, x2, y2] }),
+    );
+  const boxes = (isVideo ? frameBoxes(frame) : (done?.boxes ?? [])).filter(
     (b) => b.conf >= minConf,
   );
   const visible = boxes.filter((b) => !hidden.includes(b.cls));
@@ -521,7 +522,11 @@ export default function InferencePage({
               fps={vr?.fps ?? null}
               slice={slice}
               frame={frame}
-              boxes={visible}
+              boxesAt={(k) =>
+                frameBoxes(k).filter(
+                  (b) => b.conf >= minConf && !hidden.includes(b.cls),
+                )
+              }
               name={name}
               onFrame={showFrame}
               onStop={() => void stopJob()}

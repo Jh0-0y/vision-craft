@@ -5,6 +5,10 @@
 // app's own (src/utils/video.ts), so a change there is checked here.
 // Truth: ffmpeg decodes the same file in order (as the worker does); truth[k] = bar code of frame k.
 // Also seeks to (k + 0.5) / fps for 200 random k and checks the shown frame.
+// Then measures, not checks (headless Chrome has no vsync), 1× playback of RATE1: how often the
+// frame on screen is already ahead of k = the frame whose boxes are drawn, read in the frame
+// callback (where the app draws the boxes, PM P6 J-1) and at the next rendering step's rAF (where
+// boxes drawn through React state showed before J-1).
 // Usage: VC_PUPPETEER=<dir with node_modules/puppeteer-core> node run.mjs <dir>/app
 import { execFileSync } from "node:child_process";
 import { createReadStream, readdirSync, readFileSync, statSync } from "node:fs";
@@ -23,6 +27,7 @@ const CHROME =
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const W = 480,
   H = 96;
+const RATE1 = ["cfr.mp4", "r60.mp4", "r60ntsc.mp4"];
 const code = (px, at) => {
   let n = 0;
   for (let b = 0; b < 12; b++)
@@ -186,6 +191,69 @@ for (const file of files) {
       "next",
       t[w[0] + 1],
     );
+  if (RATE1.includes(file))
+    for (const at of ["callback", "next rAF"]) {
+      const page = await browser.newPage();
+      await page.goto(`http://localhost:${port}/`);
+      const seen = await page.evaluate(
+        async (src, fps, W, H, frameAtSrc, at) => {
+          const frameAt = (0, eval)(`(${frameAtSrc})`);
+          const v = Object.assign(document.createElement("video"), {
+            src,
+            muted: true,
+            preload: "auto",
+          });
+          document.body.append(v);
+          const g = Object.assign(document.createElement("canvas"), {
+            width: W,
+            height: H,
+          }).getContext("2d", { willReadFrequently: true });
+          const read = () => {
+            g.drawImage(v, 0, 0);
+            const d = g.getImageData(0, 0, W, H).data;
+            let n = 0;
+            for (let b = 0; b < 12; b++)
+              if (d[(48 * W + 20 + 40 * b) * 4] > 127) n |= 1 << b;
+            return n;
+          };
+          await new Promise((ok) => (v.oncanplaythrough = ok));
+          const seen = [];
+          await new Promise((ok) => {
+            const cb = (_now, meta) => {
+              const k = frameAt(meta.mediaTime, fps);
+              if (at === "callback") seen.push([k, read()]);
+              else
+                requestAnimationFrame(() =>
+                  requestAnimationFrame(() => seen.push([k, read()])),
+                );
+              if (!v.ended) v.requestVideoFrameCallback(cb);
+            };
+            v.requestVideoFrameCallback(cb);
+            v.onended = () => setTimeout(ok, 200);
+            v.play();
+          });
+          return seen;
+        },
+        `/${file}`,
+        fps,
+        W,
+        H,
+        frameAt.toString(),
+        at,
+      );
+      await page.close();
+      const by = new Map();
+      for (const [k, shown] of seen) {
+        const i = t.indexOf(shown, Math.max(0, k - 3));
+        const d = i - k;
+        const key = i < 0 || d > 3 ? "other" : d > 0 ? `+${d}` : String(d);
+        by.set(key, (by.get(key) ?? 0) + 1);
+      }
+      const ahead = [1, 2, 3].reduce((n, d) => n + (by.get(`+${d}`) ?? 0), 0);
+      console.log(
+        `  1× ${at}: ${seen.length} callbacks of ${t.length} frames, ahead ${ahead} (${((100 * ahead) / seen.length).toFixed(1)}%), ${JSON.stringify(Object.fromEntries(by))}`,
+      );
+    }
 }
 await browser.close();
 server.close();

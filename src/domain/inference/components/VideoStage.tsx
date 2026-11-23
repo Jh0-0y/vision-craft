@@ -10,6 +10,7 @@ import { clock, frameAt, timeOf } from "@/utils/video";
 
 const windows = navigator.userAgent.includes("Windows");
 const color = (cls: number) => `var(--category-${(cls % 8) + 1})`;
+const SVG = "http://www.w3.org/2000/svg";
 /** Pause this many frames before the last ready one: the frame callback comes a little late. */
 const MARGIN = 2;
 
@@ -24,7 +25,7 @@ export default function VideoStage({
   fps,
   slice,
   frame,
-  boxes,
+  boxesAt,
   name,
   onFrame,
   onStop,
@@ -39,8 +40,8 @@ export default function VideoStage({
   fps: number | null;
   slice: boolean;
   frame: number;
-  /** The current frame's boxes, already filtered. */
-  boxes: Box[];
+  /** Frame k's boxes, already filtered; read when that frame is drawn. */
+  boxesAt: (k: number) => Box[];
   name: (cls: number) => string;
   onFrame: (k: number) => void;
   onStop: () => void;
@@ -49,14 +50,48 @@ export default function VideoStage({
   const ti = t.inference;
   const ref = useRef<HTMLVideoElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
+  const boxesRef = useRef<SVGGElement>(null);
   const [playing, setPlaying] = useState(false);
   // Paused at the ready edge; plays on by itself when more frames are ready.
   const [waiting, setWaiting] = useState(false);
   const [unit, setUnit] = useState(1);
-  const live = useRef({ ready, running, onFrame });
+  const font = 12 * unit;
+  // Boxes go straight into the SVG, not through React state: in the frame callback they show with
+  // the frame itself; a re-render would show them a rendering step late (PM P6 J-1).
+  const draw = (k: number) => {
+    const g = boxesRef.current;
+    if (!g) return;
+    g.replaceChildren(
+      ...boxesAt(k).map((b) => {
+        const [x1, y1, x2, y2] = b.xyxy;
+        const one = document.createElementNS(SVG, "g");
+        one.style.color = color(b.cls);
+        const rect = document.createElementNS(SVG, "rect");
+        for (const [a, v] of [
+          ["x", x1],
+          ["y", y1],
+          ["width", x2 - x1],
+          ["height", y2 - y1],
+        ] as const)
+          rect.setAttribute(a, String(v));
+        rect.setAttribute("class", styles.box);
+        const tag = document.createElementNS(SVG, "text");
+        tag.setAttribute("x", String(x1));
+        tag.setAttribute("y", String(Math.max(font, y1 - font * 0.3)));
+        tag.setAttribute("font-size", String(font));
+        tag.setAttribute("class", styles.tag);
+        tag.textContent = `${name(b.cls)} ${b.conf.toFixed(2)}`;
+        one.append(rect, tag);
+        return one;
+      }),
+    );
+  };
+  const live = useRef({ ready, running, onFrame, draw });
   useEffect(() => {
-    live.current = { ready, running, onFrame };
+    live.current = { ready, running, onFrame, draw };
   });
+  // Paused, sought, new results, filters or size changed: the current frame again.
+  useEffect(() => draw(frame));
 
   const total = video.frames;
   const last = Math.max(0, ready - 1);
@@ -68,6 +103,7 @@ export default function VideoStage({
     const cb: VideoFrameRequestCallback = (_now, meta) => {
       const k = frameAt(meta.mediaTime, video.fps);
       const l = live.current;
+      l.draw(k);
       l.onFrame(k);
       // A run stopped early holds at its last ready frame too; a full run plays to the end.
       const edge = l.running ? l.ready - 1 - MARGIN : l.ready - 1;
@@ -125,7 +161,6 @@ export default function VideoStage({
   };
 
   const secs = (k: number) => (k * video.fps[1]) / video.fps[0];
-  const font = 12 * unit;
   const pct = (n: number) =>
     `${(Math.min(n, total) / Math.max(1, total)) * 100}%`;
   const fpsText = fps === null ? "—" : fps.toFixed(fps < 10 ? 1 : 0);
@@ -162,28 +197,7 @@ export default function VideoStage({
             role="img"
             aria-label={video.originalName}
           >
-            {boxes.map((b, i) => {
-              const [x1, y1, x2, y2] = b.xyxy;
-              return (
-                <g key={i} style={{ color: color(b.cls) }}>
-                  <rect
-                    x={x1}
-                    y={y1}
-                    width={x2 - x1}
-                    height={y2 - y1}
-                    className={styles.box}
-                  />
-                  <text
-                    x={x1}
-                    y={Math.max(font, y1 - font * 0.3)}
-                    fontSize={font}
-                    className={styles.tag}
-                  >
-                    {`${name(b.cls)} ${b.conf.toFixed(2)}`}
-                  </text>
-                </g>
-              );
-            })}
+            <g ref={boxesRef} />
           </svg>
         </div>
         {preparingFirst && (
