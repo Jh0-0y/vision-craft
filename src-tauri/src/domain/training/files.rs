@@ -366,6 +366,30 @@ fn write(root: &Path, p: &Prepared, mode: LinkMode, tiler: Tiler) -> AppResult<(
 }
 
 static BUILDING: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// Sets a validation reads now; their files can't be rebuilt or deleted until it ends.
+static HELD: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// Marks the set's files as read by a job; `false` when it is being built.
+pub fn hold(set_id: &str) -> bool {
+    let building = BUILDING.lock().unwrap();
+    if building.iter().any(|id| id == set_id) {
+        return false;
+    }
+    HELD.lock().unwrap().push(set_id.to_owned());
+    true
+}
+
+/// Undoes one [`hold`].
+pub fn release(set_id: &str) {
+    let mut held = HELD.lock().unwrap();
+    if let Some(i) = held.iter().position(|id| id == set_id) {
+        held.remove(i);
+    }
+}
+
+pub fn held(set_id: &str) -> bool {
+    HELD.lock().unwrap().iter().any(|id| id == set_id)
+}
 
 /// The set's files are being built now.
 pub fn building(set_id: &str) -> bool {
@@ -396,10 +420,16 @@ pub fn build(
     allow_copy: bool,
     tiler: Tiler,
 ) -> AppResult<BuildResult> {
-    if BUILDING.lock().unwrap().iter().any(|id| id == set_id) {
-        return Err(AppError::JobBusy);
+    {
+        let mut building = BUILDING.lock().unwrap();
+        if building.iter().any(|id| id == set_id) {
+            return Err(AppError::JobBusy);
+        }
+        if held(set_id) {
+            return Err(AppError::TrainingSetInUse);
+        }
+        building.push(set_id.to_owned());
     }
-    BUILDING.lock().unwrap().push(set_id.to_owned());
     let out = build_one(root, db, set_id, allow_copy, tiler);
     BUILDING.lock().unwrap().retain(|id| id != set_id);
     out
@@ -843,6 +873,28 @@ pub(crate) mod tests {
             serde_json::from_str(&std::fs::read_to_string(dir.join(FULL_YAML)).unwrap()).unwrap();
         assert_eq!(full["val"], "images/val-full");
         assert_eq!(full["train"], "images/train");
+    }
+
+    #[test]
+    fn val_full_counts_as_linked_originals_and_a_held_set_is_not_rebuilt() {
+        let (e, id) = tiled_env();
+        let (sb, ss) = (split_of(&e, &id, "big"), split_of(&e, &id, "small"));
+        // Each image is 17 bytes; "small" is a whole tile, and each val image is linked again.
+        let want = 17 + [sb, ss].iter().filter(|s| *s == "val").count() as u64 * 17;
+        FORCE.with(|f| f.set(Some(LinkMode::Copy)));
+        let r = build(&e.root(), &e.db, &id, false, &fake_tiler).unwrap();
+        FORCE.with(|f| f.set(None));
+        let BuildResult::NeedsCopy { needed, .. } = r else {
+            panic!("{r:?}")
+        };
+        assert_eq!(needed, want);
+        assert!(hold(&id));
+        assert!(matches!(
+            build(&e.root(), &e.db, &id, false, &fake_tiler),
+            Err(AppError::TrainingSetInUse)
+        ));
+        release(&id);
+        assert!(build(&e.root(), &e.db, &id, false, &fake_tiler).is_ok());
     }
 
     #[test]

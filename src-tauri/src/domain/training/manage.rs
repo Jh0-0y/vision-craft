@@ -63,14 +63,17 @@ pub fn list(conn: &Connection, root: &Path) -> AppResult<Vec<SetItem>> {
 
 fn freed_bytes(conn: &Connection, root: &Path, id: &str) -> AppResult<u64> {
     let total = dir_bytes(&root.join(files::DIR).join(id));
-    // Originals in the folder: every image when not tiled, else the tiles that are the whole image.
+    // Originals in the folder: every image when not tiled, else the tiles that are the whole image
+    // and, once more, each val image in val-full.
     let linked: i64 = conn.query_row(
-        "SELECT COALESCE(SUM(i.bytes), 0) FROM training_sets t
+        "SELECT COALESCE(SUM(i.bytes * (CASE WHEN t.tile_size IS NULL OR EXISTS (
+                  SELECT 1 FROM training_set_tiles x WHERE x.set_id = t.id
+                  AND x.image_id = s.image_id AND x.whole = 1 AND x.used = 1) THEN 1 ELSE 0 END
+                + CASE WHEN t.tile_size IS NOT NULL AND s.split = 'val' THEN 1 ELSE 0 END)), 0)
+         FROM training_sets t
          JOIN training_set_images s ON s.set_id = t.id
          JOIN images i ON i.id = s.image_id
-         WHERE t.id = ?1 AND COALESCE(t.link_mode, 'copy') <> 'copy'
-           AND (t.tile_size IS NULL OR EXISTS (SELECT 1 FROM training_set_tiles x
-                WHERE x.set_id = t.id AND x.image_id = s.image_id AND x.whole = 1 AND x.used = 1))",
+         WHERE t.id = ?1 AND COALESCE(t.link_mode, 'copy') <> 'copy'",
         [id],
         |r| r.get(0),
     )?;
@@ -103,7 +106,7 @@ fn runs(conn: &Connection, set_id: &str, running_only: bool) -> AppResult<u32> {
 pub fn delete_files(conn: &Connection, root: &Path, id: &str) -> AppResult<()> {
     repository::get(conn, id)?
         .ok_or_else(|| AppError::InvalidInput("unknown training set".into()))?;
-    if runs(conn, id, true)? > 0 {
+    if runs(conn, id, true)? > 0 || files::held(id) {
         return Err(AppError::TrainingSetInUse);
     }
     if files::building(id) {
@@ -126,7 +129,8 @@ pub fn delete_set(conn: &mut Connection, root: &Path, id: &str) -> AppResult<()>
     }
     delete_files(conn, root, id)?;
     let tx = conn.transaction()?;
-    for table in ["training_set_tiles", "training_set_images"] {
+    // Scores of a deleted set lose what they were measured on.
+    for table in ["val_scores", "training_set_tiles", "training_set_images"] {
         tx.execute(&format!("DELETE FROM {table} WHERE set_id = ?1"), [id])?;
     }
     tx.execute("DELETE FROM training_sets WHERE id = ?1", [id])?;
@@ -222,6 +226,12 @@ mod tests {
         ));
         c.execute("UPDATE training_runs SET state = 'done'", [])
             .unwrap();
+        assert!(files::hold(&id));
+        assert!(matches!(
+            delete_files(c, &root, &id),
+            Err(AppError::TrainingSetInUse)
+        ));
+        files::release(&id);
         delete_files(c, &root, &id).unwrap();
         assert!(matches!(
             delete_set(c, &root, &id),
@@ -238,6 +248,27 @@ mod tests {
             )
             .unwrap();
         assert_eq!(left, 0);
+    }
+
+    #[test]
+    fn a_tiled_set_frees_all_but_its_linked_originals() {
+        let (e, id) = ft::tiled_env();
+        let root = e.root();
+        files::build(&root, &e.db, &id, false, &ft::fake_tiler).unwrap();
+        let c = e.db.lock().unwrap();
+        let vals: i64 = c
+            .query_row(
+                "SELECT COUNT(*) FROM training_set_images WHERE set_id = ?1 AND split = 'val'",
+                [&id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        // "small" is a whole tile (linked), and every val image is linked again in val-full.
+        let linked = 17 + vals as u64 * 17;
+        assert_eq!(
+            freed_bytes(&c, &root, &id).unwrap(),
+            dir_bytes(&root.join(files::DIR).join(&id)) - linked
+        );
     }
 
     #[test]
