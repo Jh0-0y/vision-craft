@@ -16,6 +16,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 pub const DIR: &str = "training-sets";
+/// Tiled sets only: whole val originals for slice scores, listed by [`FULL_YAML`].
+pub const FULL_VAL: &str = "val-full";
+pub const FULL_YAML: &str = "data-full.yaml";
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -198,6 +201,19 @@ pub fn prepare(conn: &Connection, root: &Path, set_id: &str) -> AppResult<Prepar
             .to_owned();
         let shapes = labeling::shapes_at(conn, &r.image_id, r.rev)?;
         let label = label_text(&shapes, &numbers, r.width, r.height)?;
+        if set.tile.is_some() && r.split == "val" {
+            // Slice scores need the whole originals with their own labels (ADR-007 decision 5).
+            items.push(Item {
+                label: label.clone(),
+                src: src.clone(),
+                split: FULL_VAL.into(),
+                file: format!("{}.{ext}", r.image_id),
+                stem: r.image_id.clone(),
+                crop: None,
+                reuse: None,
+            });
+            bytes += r.bytes;
+        }
         let Some(keep) = set.tile.map(|t| t.keep_pct) else {
             items.push(Item {
                 label,
@@ -240,13 +256,13 @@ pub fn prepare(conn: &Connection, root: &Path, set_id: &str) -> AppResult<Prepar
     Ok(Prepared { set, items, bytes })
 }
 
-fn data_yaml(dir: &Path, set: &TrainingSet) -> String {
+fn data_yaml(dir: &Path, set: &TrainingSet, val: &str) -> String {
     // JSON is valid YAML; it quotes class names safely.
     let names: Vec<&str> = set.classes.iter().map(|c| c.name.as_str()).collect();
     serde_json::to_string_pretty(&serde_json::json!({
         "path": dir.to_string_lossy(),
         "train": "images/train",
-        "val": "images/val",
+        "val": format!("images/{val}"),
         "nc": names.len(),
         "names": names,
     }))
@@ -288,8 +304,12 @@ fn write(root: &Path, p: &Prepared, mode: LinkMode, tiler: Tiler) -> AppResult<(
     let list_dir = root.join("jobs").join(format!("tiles-{}", p.set.id));
     let _ = std::fs::remove_dir_all(&part);
     let result = (|| -> AppResult<()> {
+        let tiled = p.set.tile.is_some();
         for kind in ["images", "labels"] {
-            for split in ["train", "val"] {
+            for split in ["train", "val"]
+                .into_iter()
+                .chain(tiled.then_some(FULL_VAL))
+            {
                 std::fs::create_dir_all(part.join(kind).join(split))?;
             }
         }
@@ -328,7 +348,10 @@ fn write(root: &Path, p: &Prepared, mode: LinkMode, tiler: Tiler) -> AppResult<(
             tiler(&file)?;
             check_tiles(&part, p)?;
         }
-        std::fs::write(part.join("data.yaml"), data_yaml(&dir, &p.set))?;
+        std::fs::write(part.join("data.yaml"), data_yaml(&dir, &p.set, "val"))?;
+        if tiled {
+            std::fs::write(part.join(FULL_YAML), data_yaml(&dir, &p.set, FULL_VAL))?;
+        }
         if dir.exists() {
             std::fs::remove_dir_all(&dir)?;
         }
@@ -576,6 +599,10 @@ pub(crate) mod tests {
             "negative = empty txt"
         );
         assert!(!dir.join("images/train/c.png").exists() && !dir.join("images/val/c.png").exists());
+        assert!(
+            !dir.join(FULL_YAML).exists() && !dir.join("images/val-full").exists(),
+            "untiled"
+        );
         for d in ["images/train", "images/val", "labels/train", "labels/val"] {
             assert!(dir.join(d).is_dir(), "{d}");
         }
@@ -794,6 +821,28 @@ pub(crate) mod tests {
             "list file removed"
         );
         assert_eq!(files_state(&e, &id).0, "ready");
+        // Whole val originals with original-size labels, for slice scores.
+        assert!(sb == "val" || ss == "val", "the fixture has a val image");
+        for (name, split, label) in [
+            ("big", sb, "0 0.062500 0.125000 0.125000 0.250000\n"),
+            ("small", ss, ""),
+        ] {
+            let img = dir.join(format!("images/{FULL_VAL}/{name}.png"));
+            let txt = dir.join(format!("labels/{FULL_VAL}/{name}.txt"));
+            if split == "val" {
+                assert_eq!(
+                    std::fs::read_to_string(&img).unwrap(),
+                    format!("png bytes of {name}")
+                );
+                assert_eq!(std::fs::read_to_string(&txt).unwrap(), label);
+            } else {
+                assert!(!img.exists() && !txt.exists(), "{name} is train");
+            }
+        }
+        let full: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(dir.join(FULL_YAML)).unwrap()).unwrap();
+        assert_eq!(full["val"], "images/val-full");
+        assert_eq!(full["train"], "images/train");
     }
 
     #[test]
