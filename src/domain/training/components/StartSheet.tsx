@@ -16,6 +16,7 @@ import Button from "@/shared/components/ui/Button";
 import Dialog from "@/shared/components/ui/Dialog";
 import Icon from "@/shared/components/ui/Icon";
 import { Field, Select, TextInput } from "@/shared/components/ui/Field";
+import { Note } from "@/shared/components/ui/Feedback";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 
 const BATCHES = [-1, 4, 8, 16, 32, 64];
@@ -126,6 +127,15 @@ export default function StartSheet({
       ? tr.newFromModel
       : null;
 
+  const imported = models.filter((m) => m.source === "imported");
+  const pickedImport = imported.find((m) => `model:${m.id}` === w);
+  const setClasses =
+    readySets.find((s) => s.set.id === setId)?.set.classes ?? [];
+  // Same-number classes carry over; different names still start there (handoff 6, S11w-imp).
+  const namesDiffer =
+    !!pickedImport &&
+    setClasses.some((c) => pickedImport.classes[c.no] !== c.name);
+
   const submit = () => {
     setTried(true);
     if (!setId || !w || Object.values(problems).some(Boolean)) return;
@@ -172,31 +182,51 @@ export default function StartSheet({
               )}
             </option>
           )}
-          {weights.map((c) => (
-            <option
-              key={c.name}
-              // Weight components are named after their file (components.json).
-              value={`pretrained:${c.name}.pt`}
-              disabled={c.installed !== "yes"}
-            >
-              {c.installed === "yes"
-                ? tr.pretrained(c.name)
-                : tr.notDownloaded(c.name)}
-            </option>
-          ))}
-          {models.map(
-            (m) =>
-              m.runId !== null && (
+          <optgroup label={t.models.group.pretrained}>
+            {weights.map((c) => (
+              <option
+                key={c.name}
+                // Weight components are named after their file (components.json).
+                value={`pretrained:${c.name}.pt`}
+                disabled={c.installed !== "yes"}
+              >
+                {c.installed === "yes"
+                  ? tr.pretrained(c.name)
+                  : tr.notDownloaded(c.name)}
+              </option>
+            ))}
+          </optgroup>
+          <optgroup label={t.models.group.mine}>
+            {models.map(
+              (m) =>
+                m.runId !== null && (
+                  <option key={m.id} value={`model:${m.id}`}>
+                    {tr.myModel(
+                      when(m.createdAt),
+                      `${setName(m.runId)} · ${m.kind}`,
+                    )}
+                  </option>
+                ),
+            )}
+          </optgroup>
+          {imported.length > 0 && (
+            <optgroup label={t.models.group.imported}>
+              {imported.map((m) => (
                 <option key={m.id} value={`model:${m.id}`}>
-                  {tr.myModel(
-                    when(m.createdAt),
-                    `${setName(m.runId)} · ${m.kind}`,
+                  {t.models.pickerOption(
+                    m.originalName ?? "",
+                    m.classes.length,
                   )}
                 </option>
-              ),
+              ))}
+            </optgroup>
           )}
         </Select>
       </Field>
+      {pickedImport && (
+        <Note tone="warning">{t.models.startWarnUnknownVal}</Note>
+      )}
+      {namesDiffer && <Note tone="warning">{t.models.startWarnNames}</Note>}
       {note && (
         <div className={styles.wnew} role="note">
           <Icon name="info" size="sm" />

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import DatasetList from "@/domain/dataset/components/DatasetList";
 import styles from "@/domain/dataset/components/Datasets.module.css";
 import ImageGrid from "@/domain/dataset/components/ImageGrid";
+import InferencePage from "@/domain/inference/components/InferencePage";
 import TrainingPage from "@/domain/training/components/TrainingPage";
 import TrainingSetsPage from "@/domain/training/components/TrainingSetsPage";
 import { useRunLive } from "@/domain/training/queries/run";
@@ -52,7 +53,10 @@ export default function DatasetsScreen({
   const [page, setPage] = useState<"datasets" | "install">("datasets");
   const [missing, setMissing] = useState<"train" | "data" | null>(null);
   const [toast, setToast] = useState<string | null>(null);
-  const [tab, setTab] = useState<"images" | "sets" | "train">("images");
+  const [tab, setTab] = useState<"images" | "sets" | "train" | "infer">(
+    "images",
+  );
+  const [inferModel, setInferModel] = useState<string | null>(null);
   const [startingRun, setStartingRun] = useState(false);
   const runProgress = useRunLive(session);
   const [creatingSet, setCreatingSet] = useState(false);
@@ -234,6 +238,7 @@ export default function DatasetsScreen({
                       )
                     : t.training.tab,
                 },
+                { value: "infer", label: t.inference.tab },
               ]}
               onChange={setTab}
             />
@@ -268,6 +273,20 @@ export default function DatasetsScreen({
             onStarting={setStartingRun}
             onNeedEngine={() => setMissing("train")}
             onOpenSets={() => setTab("sets")}
+            onOpenInference={(id) => {
+              setInferModel(id);
+              setTab("infer");
+            }}
+          />
+        ) : selected && tab === "infer" ? (
+          <InferencePage
+            key={`${selected.id}:${inferModel ?? ""}`}
+            session={session}
+            dataset={selected}
+            engineReady={engineReady}
+            initialModelId={inferModel}
+            onNeedEngine={() => setMissing("train")}
+            onSeeTraining={() => setTab("train")}
           />
         ) : selected && tab === "sets" ? (
           <TrainingSetsPage

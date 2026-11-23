@@ -6,7 +6,13 @@ import styles from "@/domain/training/components/Training.module.css";
 import sets from "@/domain/training/components/TrainingSets.module.css";
 import { useComponents } from "@/domain/components/queries/components";
 import type { Dataset } from "@/domain/dataset/apis/dataset.dto";
+import ImportModel, {
+  classLine,
+} from "@/domain/model_import/components/ImportModel";
+import ScoresPanel from "@/domain/validation/components/ScoresPanel";
+import { useValidation } from "@/domain/validation/queries/validation";
 import type {
+  Model,
   NewRun,
   Run,
   RunProgress,
@@ -62,6 +68,7 @@ export default function TrainingPage({
   onStarting,
   onNeedEngine,
   onOpenSets,
+  onOpenInference,
 }: Readonly<{
   session: string;
   dataset: Dataset;
@@ -72,6 +79,7 @@ export default function TrainingPage({
   onStarting: (v: boolean) => void;
   onNeedEngine: () => void;
   onOpenSets: () => void;
+  onOpenInference: (modelId: string) => void;
 }>) {
   const { t, locale } = useI18n();
   const tr = t.training;
@@ -82,6 +90,8 @@ export default function TrainingPage({
   const defaults = useTrainingDefaults();
   const start = useStartTraining(session);
   const resume = useResumeTraining(session);
+  const validation = useValidation(session);
+  const imported = models.filter((m) => m.source === "imported");
   const runs = allRuns.filter((r) => mine.some((s) => s.set.id === r.setId));
   const [selected, setSelected] = useState<string | null>(null);
   const [tab, setTab] = useState<"overview" | "scores" | "graphs">("overview");
@@ -95,11 +105,30 @@ export default function TrainingPage({
   // Another dataset's training or a training set cutting tiles holds the one worker.
   const jobBusy =
     allRuns.some((r) => r.state === "running") ||
-    all.some((s) => s.set.files === "building");
+    all.some((s) => s.set.files === "building") ||
+    (!!validation.live && !validation.live.end);
   const failed = !running
     ? runs.find((r) => r.id === watched && r.state === "failed")
     : undefined;
-  const current = running ?? runs.find((r) => r.id === selected) ?? runs[0];
+  // Imported models sit in the history list among the runs, newest first (S13-imp).
+  const entries = [
+    ...runs.map((x) => ({ id: x.id, at: x.createdAt, run: x, model: null })),
+    ...imported.map((m) => ({
+      id: m.id,
+      at: m.createdAt,
+      run: null,
+      model: m,
+    })),
+  ].sort((a, b) => b.at - a.at);
+  const pickedImport = !running
+    ? imported.find((m) => m.id === selected)
+    : undefined;
+  const current =
+    running ??
+    runs.find((r) => r.id === selected) ??
+    (pickedImport ? undefined : (entries[0]?.run ?? undefined));
+  const shownImport =
+    pickedImport ?? (!current && !running ? entries[0]?.model : undefined);
   const epochs = useRunEpochs(session, current?.id);
   const setOf = (r: Run) => all.find((s) => s.set.id === r.setId)?.set;
   const when = (ms: number) =>
@@ -309,7 +338,7 @@ export default function TrainingPage({
         </div>
       </div>
     );
-  } else if (!current) {
+  } else if (!current && !shownImport) {
     const none = !mine.some((s) => s.set.files === "ready");
     body = (
       <EmptyState
@@ -330,150 +359,123 @@ export default function TrainingPage({
       />
     );
   } else {
-    const r = current;
-    const best = bestEpoch(epochs);
-    const from = resumeFrom(r);
-    const banner = runBanner(r);
-    const set = setOf(r);
-    const took =
-      r.endedAt !== null ? minutes((r.endedAt - r.createdAt) / 1000) : null;
-    body = (
-      <>
-        <div className={sets.phead}>
-          <h2>{tr.title}</h2>
-          <span className={`${sets.sub} ${sets.num}`}>
-            {tr.count(runs.length)}
-          </span>
-          <span className={sets.sp} />
-          <Button variant="primary" icon="play" onClick={() => openSheet({})}>
-            {tr.start}
-          </Button>
-        </div>
-        <div className={styles.hist}>
-          <div className={styles.lst} role="listbox" aria-label={tr.title}>
-            {runs.map((x) => {
-              return (
-                <button
-                  key={x.id}
-                  type="button"
-                  role="option"
-                  aria-selected={x.id === r.id}
-                  className={styles.row}
-                  onClick={() => {
-                    setSelected(x.id);
-                    setTab("overview");
-                  }}
-                >
-                  <span className={styles.l1}>
-                    <b className={sets.num}>{when(x.createdAt)}</b>
-                    <span className={styles.v}>
-                      {x.state === "done" ? null : (
-                        <span
-                          className={`${sets.chip} ${CHIP_CLASS[RUN_CHIP[x.state]]}`}
-                        >
-                          {tr.chip[x.state]}
-                        </span>
-                      )}
-                    </span>
-                  </span>
-                  <span className={styles.l2}>
-                    {weightsLabel(x)} · {setOf(x)?.name ?? tr.deletedSet}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-          <div className={styles.det}>
-            <Segmented
-              label={tr.title}
-              value={tab}
-              options={[
-                { value: "overview", label: tr.tabs.overview },
-                { value: "scores", label: tr.tabs.scores },
-                { value: "graphs", label: tr.tabs.graphs },
-              ]}
-              onChange={setTab}
-            />
-            {banner && (
-              <div className={`${sets.banner} ${styles.banner2}`} role="status">
-                <Icon name="alert-triangle" size="sm" />
-                <div>
-                  <b>{banner === "cut" ? tr.banner.cut : tr.banner.cannot}</b>
-                  <span>
-                    {banner === "cut"
-                      ? tr.banner.cutText(from ?? 0)
-                      : tr.banner[banner]}
-                  </span>
-                </div>
+    const runDetail = (r: Run) => {
+      const best = bestEpoch(epochs);
+      const from = resumeFrom(r);
+      const banner = runBanner(r);
+      const set = setOf(r);
+      const took =
+        r.endedAt !== null ? minutes((r.endedAt - r.createdAt) / 1000) : null;
+      const bestModel = models.find(
+        (m) => m.runId === r.id && m.kind === "best",
+      );
+      return (
+        <div className={styles.det}>
+          <Segmented
+            label={tr.title}
+            value={tab}
+            options={[
+              { value: "overview", label: tr.tabs.overview },
+              { value: "scores", label: tr.tabs.scores },
+              { value: "graphs", label: tr.tabs.graphs },
+            ]}
+            onChange={setTab}
+          />
+          {banner && (
+            <div className={`${sets.banner} ${styles.banner2}`} role="status">
+              <Icon name="alert-triangle" size="sm" />
+              <div>
+                <b>{banner === "cut" ? tr.banner.cut : tr.banner.cannot}</b>
+                <span>
+                  {banner === "cut"
+                    ? tr.banner.cutText(from ?? 0)
+                    : tr.banner[banner]}
+                </span>
               </div>
-            )}
-            {r.state === "no_model" && (
-              <span className={styles.noModel}>
-                <Icon name="info" size="sm" />
-                {tr.noModel}
-              </span>
-            )}
-            {tab === "overview" && (
-              <>
-                {best && (
-                  <div className={styles.stats}>
-                    <div className={styles.stat}>
-                      <span>{tr.mapVal}</span>
-                      <b>{best.metrics["mAP50"]?.toFixed(3)}</b>
-                    </div>
-                    <div className={styles.stat}>
-                      <span>{tr.map95Val}</span>
-                      <b>{best.metrics["mAP50-95"]?.toFixed(3) ?? "–"}</b>
-                    </div>
-                    {took !== null && (
-                      <div className={styles.stat}>
-                        <span>{tr.took}</span>
-                        <b>{tr.tookValue(took)}</b>
-                      </div>
-                    )}
+            </div>
+          )}
+          {r.state === "no_model" && (
+            <span className={styles.noModel}>
+              <Icon name="info" size="sm" />
+              {tr.noModel}
+            </span>
+          )}
+          {tab === "overview" && (
+            <>
+              {best && (
+                <div className={styles.stats}>
+                  <div className={styles.stat}>
+                    <span>{tr.mapVal}</span>
+                    <b>{best.metrics["mAP50"]?.toFixed(3)}</b>
                   </div>
-                )}
-                <div className={sets.card}>
-                  <h3>{tr.record}</h3>
-                  <dl>
-                    <dt>{tr.recSet}</dt>
-                    <dd className={sets.num}>
-                      {set
-                        ? `${set.name}${set.tile ? ` · ${t.trainingSets.tileValue(set.tile.size, set.tile.stride)}` : ""}`
-                        : tr.deletedSet}
-                    </dd>
-                    <dt>{tr.recModel}</dt>
-                    <dd className={sets.num}>
-                      {tr.recModelValue(
-                        r.epochs,
-                        r.imgsz,
-                        r.batch === -1 ? tr.batchAuto : String(r.batch),
-                      )}
-                    </dd>
-                    <dt>{tr.recWeights}</dt>
-                    <dd className={sets.num}>{weightsLabel(r)}</dd>
-                    <dt>{tr.recSeed}</dt>
-                    <dd className={sets.num}>{r.seed}</dd>
-                    <dt>{tr.recDevice}</dt>
-                    <dd className={sets.num}>{r.device}</dd>
-                    <dt>{tr.recEngine}</dt>
-                    <dd className={sets.num}>
-                      ultralytics {r.ultralytics ?? "–"}
-                    </dd>
-                    <dt>{tr.recFiles}</dt>
-                    <dd className={sets.num}>
-                      {r.state === "done"
-                        ? "best.pt · last.pt"
-                        : r.checkpointEpoch !== null
-                          ? `checkpoint.pt (${tr.lastEpoch(r.checkpointEpoch)})`
-                          : tr.recFilesNone}
-                    </dd>
-                  </dl>
+                  <div className={styles.stat}>
+                    <span>{tr.map95Val}</span>
+                    <b>{best.metrics["mAP50-95"]?.toFixed(3) ?? "–"}</b>
+                  </div>
+                  {took !== null && (
+                    <div className={styles.stat}>
+                      <span>{tr.took}</span>
+                      <b>{tr.tookValue(took)}</b>
+                    </div>
+                  )}
                 </div>
-              </>
-            )}
-            {tab === "scores" &&
-              (best ? (
+              )}
+              <div className={sets.card}>
+                <h3>{tr.record}</h3>
+                <dl>
+                  <dt>{tr.recSet}</dt>
+                  <dd className={sets.num}>
+                    {set
+                      ? `${set.name}${set.tile ? ` · ${t.trainingSets.tileValue(set.tile.size, set.tile.stride)}` : ""}`
+                      : tr.deletedSet}
+                  </dd>
+                  <dt>{tr.recModel}</dt>
+                  <dd className={sets.num}>
+                    {tr.recModelValue(
+                      r.epochs,
+                      r.imgsz,
+                      r.batch === -1 ? tr.batchAuto : String(r.batch),
+                    )}
+                  </dd>
+                  <dt>{tr.recWeights}</dt>
+                  <dd className={sets.num}>{weightsLabel(r)}</dd>
+                  <dt>{tr.recSeed}</dt>
+                  <dd className={sets.num}>{r.seed}</dd>
+                  <dt>{tr.recDevice}</dt>
+                  <dd className={sets.num}>{r.device}</dd>
+                  <dt>{tr.recEngine}</dt>
+                  <dd className={sets.num}>
+                    ultralytics {r.ultralytics ?? "–"}
+                  </dd>
+                  <dt>{tr.recFiles}</dt>
+                  <dd className={sets.num}>
+                    {r.state === "done"
+                      ? "best.pt · last.pt"
+                      : r.checkpointEpoch !== null
+                        ? `checkpoint.pt (${tr.lastEpoch(r.checkpointEpoch)})`
+                        : tr.recFilesNone}
+                  </dd>
+                </dl>
+              </div>
+            </>
+          )}
+          {tab === "scores" && (
+            <>
+              {bestModel ? (
+                <ScoresPanel
+                  key={bestModel.id}
+                  session={session}
+                  model={bestModel}
+                  sets={all.filter((x) => x.set.id === r.setId)}
+                  fixedSetId={r.setId}
+                  validation={validation}
+                  jobBusy={jobBusy}
+                />
+              ) : (
+                <span className={styles.foot}>{t.scores.noModel}</span>
+              )}
+
+              {best ? (
                 <table className={sets.tbl}>
                   <caption className={styles.foot}>
                     {tr.scoresAt(best.epoch)}
@@ -497,34 +499,164 @@ export default function TrainingPage({
                 </table>
               ) : (
                 <span className={styles.foot}>{tr.scoresNone}</span>
-              ))}
-            {tab === "graphs" && <RunCharts epochs={epochs} total={r.epochs} />}
-            <div className={styles.acts}>
-              {from !== null && (
-                <Button
-                  icon="play"
-                  disabled={resume.isPending || jobBusy}
-                  onClick={() => onResume(r)}
-                >
-                  {tr.resume(from)}
-                </Button>
               )}
-              {lendsWeights(r) && (
-                <Button
-                  icon="weight"
-                  onClick={() =>
-                    openSheet({
-                      ...again(r),
-                      weights: { kind: "checkpoint", runId: r.id },
-                    })
-                  }
-                >
-                  {tr.newFromWeights}
-                </Button>
-              )}
-              <Button onClick={() => openSheet(again(r))}>{tr.again}</Button>
-            </div>
+            </>
+          )}
+          {tab === "graphs" && <RunCharts epochs={epochs} total={r.epochs} />}
+          <div className={styles.acts}>
+            {from !== null && (
+              <Button
+                icon="play"
+                disabled={resume.isPending || jobBusy}
+                onClick={() => onResume(r)}
+              >
+                {tr.resume(from)}
+              </Button>
+            )}
+            {lendsWeights(r) && (
+              <Button
+                icon="weight"
+                onClick={() =>
+                  openSheet({
+                    ...again(r),
+                    weights: { kind: "checkpoint", runId: r.id },
+                  })
+                }
+              >
+                {tr.newFromWeights}
+              </Button>
+            )}
+            <Button onClick={() => openSheet(again(r))}>{tr.again}</Button>
+            {bestModel && r.state === "done" && (
+              <Button
+                icon="scan-eye"
+                onClick={() => onOpenInference(bestModel.id)}
+              >
+                {t.models.toInference}
+              </Button>
+            )}
           </div>
+        </div>
+      );
+    };
+    const importDetail = (m: Model) => (
+      <div className={styles.det}>
+        <div className={styles.stats}>
+          <div className={styles.stat}>
+            <span>{t.models.importedDetail}</span>
+            <b className={styles.name}>{m.originalName}</b>
+          </div>
+          <div className={styles.stat}>
+            <span>{t.models.classes}</span>
+            <b>{m.classes.length}</b>
+          </div>
+          <div className={styles.stat}>
+            <span>{t.models.inputSize}</span>
+            <b>{m.imgsz}</b>
+          </div>
+        </div>
+        <div className={sets.card}>
+          <h3>{t.models.record}</h3>
+          <dl>
+            <dt>{t.models.original}</dt>
+            <dd className={sets.num}>{m.originalName}</dd>
+            <dt>{t.models.classes}</dt>
+            <dd>{classLine(m.classes)}</dd>
+            <dt>{t.models.check}</dt>
+            <dd>{t.models.checkValue(when(m.createdAt))}</dd>
+            {m.ultralytics && (
+              <>
+                <dt>{t.models.madeWith}</dt>
+                <dd className={sets.num}>ultralytics {m.ultralytics}</dd>
+              </>
+            )}
+          </dl>
+        </div>
+        <ScoresPanel
+          key={m.id}
+          session={session}
+          model={m}
+          sets={mine.filter(
+            (x) =>
+              x.set.files === "ready" &&
+              x.set.classes.length === m.classes.length,
+          )}
+          validation={validation}
+          jobBusy={jobBusy}
+        />
+        <div className={styles.acts}>
+          <Button icon="scan-eye" onClick={() => onOpenInference(m.id)}>
+            {t.models.toInference}
+          </Button>
+          <Button
+            icon="play"
+            onClick={() => openSheet({ weights: { kind: "model", id: m.id } })}
+          >
+            {t.models.trainFrom}
+          </Button>
+        </div>
+      </div>
+    );
+    const selectedId = current?.id ?? shownImport?.id;
+    body = (
+      <>
+        <div className={sets.phead}>
+          <h2>{tr.title}</h2>
+          <span className={`${sets.sub} ${sets.num}`}>
+            {tr.count(entries.length)}
+          </span>
+          <span className={sets.sp} />
+          <ImportModel
+            session={session}
+            disabled={jobBusy}
+            onImported={(m) => setSelected(m.id)}
+          />
+          <Button variant="primary" icon="play" onClick={() => openSheet({})}>
+            {tr.start}
+          </Button>
+        </div>
+        <div className={styles.hist}>
+          <div className={styles.lst} role="listbox" aria-label={tr.title}>
+            {entries.map(({ id, at, run: x, model: m }) => (
+              <button
+                key={id}
+                type="button"
+                role="option"
+                aria-selected={id === selectedId}
+                className={styles.row}
+                onClick={() => {
+                  setSelected(id);
+                  setTab("overview");
+                }}
+              >
+                <span className={styles.l1}>
+                  <b className={sets.num}>{when(at)}</b>
+                  <span className={styles.v}>
+                    {m ? (
+                      <span className={`${sets.chip} ${sets.info}`}>
+                        <Icon name="download" size="sm" />
+                        {t.models.imported}
+                      </span>
+                    ) : x.state === "done" ? null : (
+                      <span
+                        className={`${sets.chip} ${CHIP_CLASS[RUN_CHIP[x.state]]}`}
+                      >
+                        {tr.chip[x.state]}
+                      </span>
+                    )}
+                  </span>
+                </span>
+                <span className={styles.l2}>
+                  {m
+                    ? t.models.rowLine(m.originalName ?? "", m.classes.length)
+                    : `${weightsLabel(x)} · ${setOf(x)?.name ?? tr.deletedSet}`}
+                </span>
+              </button>
+            ))}
+          </div>
+          {current
+            ? runDetail(current)
+            : shownImport && importDetail(shownImport)}
         </div>
       </>
     );

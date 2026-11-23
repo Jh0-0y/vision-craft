@@ -309,3 +309,8 @@
   align-items: center;
   color: var(--text-muted);
 }
+
+/* Imported model's name in the stats row (outside text, may be long). */
+.name {
+  overflow-wrap: anywhere;
+}

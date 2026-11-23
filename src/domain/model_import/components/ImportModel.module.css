@@ -1,0 +1,89 @@
+/* S21 / S21b, ported from the design's publish/styles.css (.kv2, .fname2, .minfo, .hint, .todo). */
+.kv {
+  display: grid;
+  grid-template-columns: 96px 1fr;
+  gap: var(--space-2) var(--space-3);
+  margin: 0;
+}
+
+.kv dt,
+.minfo dt {
+  color: var(--text-muted);
+  font-size: var(--type-caption-size);
+}
+
+.kv dd,
+.minfo dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.fname {
+  padding: 1px var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  font-family: var(--font-mono);
+  font-size: var(--type-caption-size);
+}
+
+.minfo {
+  display: grid;
+  grid-template-columns: 96px 1fr;
+  gap: var(--space-2) var(--space-3);
+  margin: 0;
+  padding: var(--space-3);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.hint {
+  display: flex;
+  gap: var(--space-2);
+  align-items: flex-start;
+  margin: 0;
+  font-size: var(--type-caption-size);
+}
+
+.hint svg {
+  flex: none;
+  margin-top: 1px;
+}
+
+.err {
+  display: flex;
+  gap: var(--space-2);
+  align-items: flex-start;
+  color: var(--danger);
+}
+
+.err svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.err > div {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.todo {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.todoLabel {
+  font-size: var(--type-label-size);
+  font-weight: var(--type-label-weight);
+}
+
+.todo ul {
+  margin: 0;
+  padding-left: var(--space-5);
+  font-size: var(--type-caption-size);
+}

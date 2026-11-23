@@ -1,0 +1,238 @@
+/* F6 inference test (S15), ported from the design's publish/styles.css (.itool, .work,
+   .stage, .ires, .busy, .status). */
+.itool {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+  min-height: 52px;
+  padding: var(--space-2) var(--space-4);
+  border-bottom: var(--border-width) solid var(--border);
+  background: var(--surface);
+}
+
+.adv {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+  padding: var(--space-2) var(--space-4);
+  border-bottom: var(--border-width) solid var(--border);
+  background: var(--surface);
+}
+
+.conf {
+  display: inline-flex;
+  gap: var(--space-2);
+  align-items: center;
+  font-size: var(--type-label-size);
+}
+
+.conf input {
+  width: 80px;
+}
+
+.line {
+  padding: var(--space-2) var(--space-4) 0;
+}
+
+.work {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.stage {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--canvas);
+}
+
+.canvas {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  padding: var(--space-4);
+}
+
+.svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.box {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2px;
+  vector-effect: non-scaling-stroke;
+}
+
+.tag {
+  fill: currentColor;
+  stroke: var(--surface);
+  stroke-width: 0.25em;
+  paint-order: stroke;
+  font-family: var(--font-sans);
+  font-weight: var(--type-label-weight);
+}
+
+.busy {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: inline-flex;
+  gap: var(--space-2);
+  align-items: center;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-md);
+  transform: translate(-50%, -50%);
+}
+
+.status {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  height: 32px;
+  padding: 0 var(--space-4);
+  border-top: var(--border-width) solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: var(--type-caption-size);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.status > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ires {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--space-1);
+  width: 260px;
+  padding: var(--space-3) var(--space-4);
+  border-left: var(--border-width) solid var(--border);
+  overflow: auto;
+  background: var(--surface);
+}
+
+/* Minimum window: the stage gets the room, results stay in the status line (S15-min). */
+@media (width < 1100px) {
+  .ires {
+    width: 220px;
+  }
+}
+
+.secH {
+  display: flex;
+  justify-content: space-between;
+  margin-top: var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--type-label-size);
+  font-weight: var(--type-label-weight);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+}
+
+.r,
+.clsRow {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  min-width: 0;
+}
+
+.r {
+  height: 28px;
+}
+
+.r > span:last-child {
+  margin-left: auto;
+}
+
+.cls {
+  min-width: 0;
+}
+
+.clsRow {
+  flex: 1;
+}
+
+.clsRow > span:last-child {
+  margin-left: auto;
+}
+
+.clsName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sw {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: var(--radius-sm);
+}
+
+.small {
+  font-size: var(--type-caption-size);
+}
+
+.pick {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+  gap: var(--space-2);
+  max-height: 420px;
+  overflow: auto;
+}
+
+.thumb {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-1);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  font-size: var(--type-caption-size);
+  text-align: left;
+}
+
+.thumb:hover {
+  background: var(--surface-hover);
+}
+
+.thumb:focus-visible {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+.thumb img {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+}
+
+.thumb span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
