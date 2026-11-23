@@ -16,6 +16,7 @@ fn probe() -> Probe {
         nb_frames: Some(60),
         duration: 2.0,
         start_time: Some(0.0),
+        format_start_time: Some(0.0),
     }
 }
 
@@ -29,8 +30,13 @@ fn only_cfr_h264_or_hevc_mp4_from_zero_plays_as_is() {
     };
     assert!(hevc10.plays_as_is());
     type Edit = Box<dyn Fn(&mut Probe)>;
-    let edits: [Edit; 7] = [
+    let edits: [Edit; 10] = [
         Box::new(|p| p.r_frame_rate = "60/1".into()), // variable frame rate
+        // One frame dropped in 1200 (a phone video): within 0.1% but not equal (PM H-3 1).
+        Box::new(|p| p.fps = (36000, 1201)),
+        // Video 0.5 s after the audio: the format still starts at 0 (PM H-3 2).
+        Box::new(|p| p.start_time = Some(0.5)),
+        Box::new(|p| p.format_start_time = Some(-0.021)),
         Box::new(|p| p.format_name = probe::FORMATS[1].into()),
         Box::new(|p| p.codec = "vp9".into()),
         Box::new(|p| p.pix_fmt = "yuv422p".into()),
@@ -43,10 +49,10 @@ fn only_cfr_h264_or_hevc_mp4_from_zero_plays_as_is() {
         edit(&mut p);
         assert!(!p.plays_as_is(), "edit {i}");
     }
-    // 30000/1001 written two ways is still constant.
+    // The same fraction written two ways is still constant.
     let ntsc = Probe {
         fps: (30000, 1001),
-        r_frame_rate: "2997/100".into(),
+        r_frame_rate: "60000/2002".into(),
         ..probe()
     };
     assert!(ntsc.cfr());
@@ -327,5 +333,41 @@ fn real_predict_video_matches_yolo_predict() {
             "{name}: {} frames, {boxes} boxes, same as yolo predict",
             want.len()
         );
+    }
+}
+
+/// The files the S16 frame check plays (PM P6 H-3): `prepare` on each `tests/video_frames/make.sh`
+/// video, the result copied to `<dir>/app/<name>.mp4` with `<name>.json` (`fps` as the screen
+/// gets it). `VC_FFMPEG=… VC_FFPROBE=… VC_FRAMES_DIR=<make.sh out> cargo test -- --ignored
+/// real_frame_check_files`, then `node tests/video_frames/run.mjs <dir>/app`.
+#[test]
+#[ignore]
+fn real_frame_check_files() {
+    let dir = PathBuf::from(std::env::var_os("VC_FRAMES_DIR").expect("set VC_FRAMES_DIR"));
+    let r = Real {
+        ffmpeg: std::env::var_os("VC_FFMPEG").expect("set VC_FFMPEG").into(),
+        ffprobe: std::env::var_os("VC_FFPROBE")
+            .expect("set VC_FFPROBE")
+            .into(),
+        samples: dir.clone(),
+    };
+    let out = dir.join("app");
+    std::fs::create_dir_all(&out).unwrap();
+    let ws = tempfile::tempdir().unwrap();
+    let root = &ws.path().canonicalize().unwrap();
+    let go = AtomicBool::new(false);
+    for (name, converts) in [
+        ("cfr.mp4", false),
+        ("vfr.mkv", true),
+        ("gap.mp4", true),
+        ("late.mp4", true),
+        ("rot.mp4", true),
+    ] {
+        let p = prepared(&r, root, name, &go).unwrap_or_else(|p| panic!("{name}: {p:?}"));
+        assert_eq!(p.converted, converts, "{name}");
+        let stem = name.split('.').next().unwrap();
+        std::fs::copy(p.file.path(), out.join(format!("{stem}.mp4"))).unwrap();
+        let fps = json!({ "fps": [p.probe.fps.0, p.probe.fps.1], "converted": p.converted });
+        std::fs::write(out.join(format!("{stem}.json")), fps.to_string()).unwrap();
     }
 }

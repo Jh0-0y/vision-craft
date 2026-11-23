@@ -31,6 +31,7 @@ fn probe(rotation: i32) -> Probe {
         nb_frames: None,
         duration: 2.0,
         start_time: Some(0.0),
+        format_start_time: Some(0.0),
     }
 }
 

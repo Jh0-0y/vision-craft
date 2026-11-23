@@ -54,17 +54,20 @@ pub struct Probe {
     /// `nb_frames` where the container stores it (mp4, mov).
     pub nb_frames: Option<u64>,
     pub duration: f64,
-    /// `format.start_time`; the screen's frame numbers assume 0.
+    /// The video stream's `start_time`; the screen's frame numbers assume 0.
     pub start_time: Option<f64>,
+    /// `format.start_time` (the earliest of all streams); also 0 for a file played as is.
+    pub format_start_time: Option<f64>,
 }
 
 impl Probe {
-    /// Constant frame rate: `r_frame_rate` within 0.1% of `avg_frame_rate` (security section 2).
+    /// Constant frame rate: `r_frame_rate` equal to `avg_frame_rate` as fractions (security
+    /// section 2). A near match is not enough: one dropped frame in 1200 shifts the boxes (PM H-3).
     pub fn cfr(&self) -> bool {
-        let avg = f64::from(self.fps.0) / f64::from(self.fps.1);
+        let (an, ad) = (u64::from(self.fps.0), u64::from(self.fps.1));
         frac(&Value::from(self.r_frame_rate.as_str()))
             .filter(|(_, d)| *d != 0)
-            .is_some_and(|(n, d)| (f64::from(n) / f64::from(d) - avg).abs() <= avg * 1e-3)
+            .is_some_and(|(n, d)| u64::from(n) * ad == an * u64::from(d))
     }
 
     /// Whether the webview can play this file as is with frame numbers that match the worker's
@@ -79,6 +82,7 @@ impl Probe {
             && self.cfr()
             && self.rotation == 0
             && self.start_time == Some(0.0)
+            && self.format_start_time == Some(0.0)
     }
 
     /// The worker's `probe` (vc-ai plan "주고받는 모양"), for `extract-frames` and `predict-video`.
@@ -204,7 +208,8 @@ pub fn judge(json: &[u8]) -> AppResult<Probe> {
         packets,
         nb_frames,
         duration,
-        start_time: num_str::<f64>(&format["start_time"]),
+        start_time: num_str::<f64>(&s["start_time"]),
+        format_start_time: num_str::<f64>(&format["start_time"]),
     })
 }
 
@@ -221,7 +226,7 @@ pub fn args(file: &Path) -> Vec<OsString> {
         "-count_packets",
         "-show_entries",
         "format=format_name,duration,start_time,size,nb_streams:stream=index,codec_type,codec_name,pix_fmt,\
-         width,height,r_frame_rate,avg_frame_rate,nb_frames,nb_read_packets:stream_disposition=attached_pic:\
+         width,height,r_frame_rate,avg_frame_rate,start_time,nb_frames,nb_read_packets:stream_disposition=attached_pic:\
          stream_side_data=rotation",
         "-of",
         "json",
@@ -288,8 +293,8 @@ mod tests {
                 {"index": 0, "codec_name": "aac", "codec_type": "audio", "disposition": {"attached_pic": 0}},
                 {"index": 1, "codec_name": "h264", "codec_type": "video", "width": 320, "height": 240,
                  "pix_fmt": "yuv420p", "r_frame_rate": "30/1", "avg_frame_rate": "450/29",
-                 "nb_frames": "60", "nb_read_packets": "60", "disposition": {"attached_pic": 0},
-                 "side_data_list": [{"rotation": 90}]},
+                 "nb_frames": "60", "nb_read_packets": "60", "start_time": "0.500000",
+                 "disposition": {"attached_pic": 0}, "side_data_list": [{"rotation": 90}]},
                 {"index": 2, "codec_name": "mjpeg", "codec_type": "video", "width": 9000, "height": 9000,
                  "disposition": {"attached_pic": 1}}
             ],
@@ -326,7 +331,8 @@ mod tests {
                 packets: 60,
                 nb_frames: Some(60),
                 duration: 2.0,
-                start_time: None,
+                start_time: Some(0.5),
+                format_start_time: None,
             }
         );
         assert_eq!(p.ext(), "mp4");
