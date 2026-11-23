@@ -23,6 +23,8 @@ ENGINE_RESOURCES = Path(__file__).resolve().parents[1] / "engine"
 INTEGRATIONS = ("clearml", "comet", "dvc", "mlflow", "raytune", "tensorboard", "wandb")
 JOBS = {"train": "train", "tile": "tile"}  # kind -> module next to this file (see job.py)
 
+# Module level on purpose (security S11): a spawn child (DataLoader worker, Windows CUDA) re-imports
+# this file as __mp_main__, so these run there too. Inside main() the children would be unguarded.
 proto = guard.split_stdout()  # 1
 guard.block_network()  # 2
 
@@ -48,9 +50,6 @@ def read_stdin() -> None:  # 3
         elif msg.get("type") == "start":
             starts.put(msg)
     os._exit(0)  # stdin closed: the app is gone, don't outlive it
-
-
-threading.Thread(target=read_stdin, daemon=True).start()
 
 
 def register_safe_globals() -> None:  # 4
@@ -136,6 +135,9 @@ def run_job(start: dict) -> None:
 
 
 def main() -> None:
+    # Not at module level: a spawn child re-imports this file, its stdin is empty and
+    # read_stdin's os._exit would kill it (security S11 test).
+    threading.Thread(target=read_stdin, daemon=True).start()
     import torch
     import ultralytics
 

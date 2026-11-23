@@ -15,6 +15,22 @@ def run(code: str) -> subprocess.CompletedProcess:
     )
 
 
+CHILD_PROBE = (
+    "import os, socket, subprocess\n"
+    "def probe(i):\n"
+    "    out = []\n"
+    "    try:\n"
+    "        socket.create_connection(('192.0.2.1', 80), timeout=1); out.append('connect ran')\n"
+    "    except OSError as e:\n"
+    "        out.append('connect blocked' if 'network is off' in str(e) else f'connect {e}')\n"
+    "    try:\n"
+    "        subprocess.run(['/usr/bin/true']); out.append('Popen ran')\n"
+    "    except PermissionError:\n"
+    "        out.append('Popen blocked')\n"
+    "    return ' | '.join(out)\n"
+)
+
+
 class Guard(unittest.TestCase):
     def test_protocol_fd_is_separate(self):
         r = run(
@@ -153,6 +169,41 @@ class Guard(unittest.TestCase):
         if "no torch" in r.stdout:
             self.skipTest("needs the engine Python (torch)")
         self.assertIn("loader 28", r.stdout, r.stderr)
+
+    def test_main_guards_its_spawn_children(self):
+        """Security S11: a spawn child re-imports main.py as __mp_main__; the guard must come with it."""
+        r = run(
+            f"import runpy; runpy.run_path({str(WORKER / 'main.py')!r}, run_name='__mp_main__')\n"
+            + CHILD_PROBE
+            + "print(probe(0))\n"
+        )
+        self.assertIn("connect blocked | Popen blocked", r.stderr, r.stderr)
+
+    def test_spawn_dataloader_child_is_guarded(self):
+        """Security S11, the real path: DataLoader workers started by spawn under main.py."""
+        import tempfile
+
+        try:
+            import torch  # noqa: F401
+        except ImportError:
+            self.skipTest("needs the engine Python (torch)")
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "probe_ds.py").write_text(
+                "import torch.utils.data\n" + CHILD_PROBE
+                + "class D(torch.utils.data.Dataset):\n"
+                "    def __len__(self): return 1\n"
+                "    def __getitem__(self, i): return probe(i)\n"
+            )
+            r = run(
+                f"sys.path.insert(0, {d!r})\n"
+                # spawn children run the parent's __main__ file; make it main.py, as in the app.
+                f"sys.modules['__main__'].__file__ = {str(WORKER / 'main.py')!r}\n"
+                "import probe_ds\n"
+                "from torch.utils.data import DataLoader\n"
+                "for b in DataLoader(probe_ds.D(), num_workers=1, batch_size=None, multiprocessing_context='spawn'):\n"
+                "    print('child:', b)\n"
+            )
+        self.assertIn("child: connect blocked | Popen blocked", r.stdout, r.stderr)
 
     def test_one_epoch_trains_with_the_guard_on(self):
         # On a Mac Ultralytics forces workers=0 even though we ask for 2, so this run has no DataLoader workers;
