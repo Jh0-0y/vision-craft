@@ -14,7 +14,7 @@ description: Python 작업자를 띄우고 말을 주고받고 멈추는 규칙.
 - 말은 JSON 한 줄씩(JSON Lines)이다. Rust → 작업자는 stdin, 작업자 → Rust는 처음 stdout이던 fd다. 작업자는 시작하자마자 그 fd를 복제해 쓰고 fd 1을 stderr로 돌린다(`guard.split_stdout`). 라이브러리의 `print`가 규약 줄에 섞이지 않게 하기 위해서다.
 - 한 줄은 1 MiB(`job::MAX_LINE`)까지. 넘거나 JSON이 아니거나 모르는 `type`이면 `protocol-error`로 끝낸다.
 - 작업자의 첫 줄은 `hello`(`protocol`, `python`, `python_full`, `torch`, `ultralytics`, `device`, `lock_sha256`)다. `protocol`이 `job::PROTOCOL`과 다르거나 `lock_sha256`·`python`이 앱이 기대하는 값(`engine::expect`)과 다르면 일을 보내지 않고 `update-needed`로 끝낸다. `hello` 전에 온 `failed`는 그대로 실패로 둔다.
-- 그 뒤 메시지: `progress`(`batch_secs`는 중지 기한 계산에 쓰고 나머지는 화면에 그대로), `done`(`result`), `failed`(`code`, `message`). `done`·`failed` 없이 끝나면 `aborted`.
+- 그 뒤 메시지: `progress`(`batch_secs`는 중지 기한 계산에 쓰고 나머지는 화면에 그대로), `done`(`result`), `failed`(`code`, `message`, 그 밖의 필드는 `job::Status::Failed.fields`로 화면까지 간다). `done`·`failed` 없이 끝나면 `aborted`. 화면으로 가는 이벤트 이름과 값은 [events](events.md).
 - 멈추기: stdin에 `stop`을 보내고 `max(10초, 가장 긴 배치 × 3 + 5초)`를 기다린 뒤 죽인다(`killed`). 배치가 한 번도 끝나지 않았으면 바로 죽인다. 작업자는 stdin이 닫히면 스스로 끝난다(`os._exit`).
 - 작업자는 자기 프로세스 그룹(unix) 또는 Job Object(Windows, `KILL_ON_JOB_CLOSE`)에 넣고, 죽일 때 그룹째 죽인다. 앱이 끝날 때(`RunEvent::Exit`) `Runner::kill_now`.
 - 작업자는 시작할 때 `guard.block_network`로 바깥 주소 연결을 막는다(로컬만 허용, 막으면 stderr에 `[guard] blocked network`).
