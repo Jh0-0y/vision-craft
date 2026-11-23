@@ -21,6 +21,11 @@
   background: var(--surface);
 }
 
+/* The model popup must not push the toolbar onto two lines (S15). */
+.itool > select {
+  max-width: 280px;
+}
+
 .conf {
   display: inline-flex;
   gap: var(--space-2);

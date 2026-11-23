@@ -23,7 +23,7 @@ import Icon from "@/shared/components/ui/Icon";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 import { mediaUrl } from "@/utils/media";
 import { failureBranch, jobFailKey } from "@/utils/modelReject";
-import { confOk, sliceThresholdOk } from "@/utils/scores";
+import { confOk, shortName, sliceThresholdOk } from "@/utils/scores";
 
 const windows = navigator.userAgent.includes("Windows");
 const color = (cls: number) => `var(--category-${(cls % 8) + 1})`;
@@ -84,7 +84,7 @@ export default function InferencePage({
     });
   const label = (m: Model) =>
     m.source === "imported"
-      ? `${m.originalName ?? ""} · ${t.models.imported}`
+      ? `${shortName(m.originalName ?? "")} · ${t.models.imported}`
       : ti.modelOption(
           when(m.createdAt),
           all.find((s) => s.set.id === m.setId)?.set.name ?? m.kind,

@@ -544,7 +544,9 @@ export default function TrainingPage({
         <div className={styles.stats}>
           <div className={styles.stat}>
             <span>{t.models.importedDetail}</span>
-            <b className={styles.name}>{m.originalName}</b>
+            <b className={styles.name} title={m.originalName ?? ""}>
+              {m.originalName}
+            </b>
           </div>
           <div className={styles.stat}>
             <span>{t.models.classes}</span>
@@ -646,7 +648,10 @@ export default function TrainingPage({
                     )}
                   </span>
                 </span>
-                <span className={styles.l2}>
+                <span
+                  className={styles.l2}
+                  title={m?.originalName ?? undefined}
+                >
                   {m
                     ? t.models.rowLine(m.originalName ?? "", m.classes.length)
                     : `${weightsLabel(x)} · ${setOf(x)?.name ?? tr.deletedSet}`}

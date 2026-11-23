@@ -56,6 +56,9 @@
 }
 
 .l2 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--text-muted);
   font-size: var(--type-caption-size);
 }
@@ -312,5 +315,12 @@
 
 /* Imported model's name in the stats row (outside text, may be long). */
 .name {
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Lets a long imported name ellipsize instead of growing the row of stats. */
+.stat {
+  min-width: 0;
 }

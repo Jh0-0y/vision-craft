@@ -8,6 +8,11 @@ export function sliceThresholdOk(t: number): boolean {
   );
 }
 
+/** Long outside file names in native <select> options, which can't ellipsize: keep the head. */
+export function shortName(name: string, max = 40): string {
+  return name.length > max ? `${name.slice(0, max - 1)}…` : name;
+}
+
 /** Inference confidence filter: results start at 0.25 (the worker's conf). */
 export function confOk(c: number): boolean {
   return Number.isFinite(c) && c >= 0.25 && c <= 1;

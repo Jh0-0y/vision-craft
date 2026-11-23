@@ -17,6 +17,7 @@ import Dialog from "@/shared/components/ui/Dialog";
 import Icon from "@/shared/components/ui/Icon";
 import { Field, Select, TextInput } from "@/shared/components/ui/Field";
 import { Note } from "@/shared/components/ui/Feedback";
+import { shortName } from "@/utils/scores";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 
 const BATCHES = [-1, 4, 8, 16, 32, 64];
@@ -214,7 +215,7 @@ export default function StartSheet({
               {imported.map((m) => (
                 <option key={m.id} value={`model:${m.id}`}>
                   {t.models.pickerOption(
-                    m.originalName ?? "",
+                    shortName(m.originalName ?? ""),
                     m.classes.length,
                   )}
                 </option>
