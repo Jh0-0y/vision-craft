@@ -7,4 +7,5 @@ pub mod job;
 pub mod labeling;
 pub mod media;
 pub mod settings;
+pub mod training;
 pub mod workspace;

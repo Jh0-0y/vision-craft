@@ -10,8 +10,11 @@ pub const APP: &[&str] = &[
     include_str!("migrations/app/0001_init.sql"),
     include_str!("migrations/app/0002_components.sql"),
 ];
-/// Workspace DB (`<workspace>/visioncraft.db`): datasets, images, labels.
-pub const WORKSPACE: &[&str] = &[include_str!("migrations/workspace/0001_init.sql")];
+/// Workspace DB (`<workspace>/visioncraft.db`): datasets, images, labels, training sets.
+pub const WORKSPACE: &[&str] = &[
+    include_str!("migrations/workspace/0001_init.sql"),
+    include_str!("migrations/workspace/0002_training.sql"),
+];
 
 pub fn open(path: &Path, migrations: &[&str]) -> AppResult<Connection> {
     if let Some(parent) = path.parent() {
