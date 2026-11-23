@@ -262,6 +262,10 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual((r["stopped"], r["stopped_at_epoch"], r["epochs_done"], r["cleaned"]), (True, 2, 1, True))
         keep = self.tmp / "runs/b/weights/checkpoint.pt"
         self.assertTrue(keep.exists())
+        from safeload.check import check_checkpoint
+
+        for f in (keep, self.tmp / "runs/b/weights/last.pt"):  # what a stop leaves passes stages 0-5
+            self.assertIsNone(check_checkpoint(f, max_bytes=CAP), f.name)
 
         msgs = self.job("b", resume=True, weights=str(keep))
         self.assertEqual([m["epoch_end"] for m in msgs if "epoch_end" in m], [2, 3])
@@ -280,6 +284,18 @@ class EndToEnd(unittest.TestCase):
         code = SNIP.format(worker=str(WORKER), weights=str(self.ds / "hooked.pt"), tmp=str(self.tmp))
         out = subprocess.run([sys.executable, "-I", "-B", "-c", code], env=self.env, capture_output=True, text=True)
         self.assertEqual(out.stdout.split(), ["checkpoint_rejected", "6"], out.stderr[-2000:])
+
+    def test_stop_during_the_final_val_is_a_finished_run(self):
+        msgs = self.new("f", 1, stop_at=lambda m: m.get("epoch_end") == 1)
+        r = msgs[-1]["result"]
+        self.assertEqual((r["stopped"], r["stopped_at_epoch"], r["epochs_done"]), (False, None, 1))
+        self.assertFalse((self.tmp / "runs/f/weights/checkpoint.pt").exists())
+
+    def test_unexpected_error_becomes_internal_from_main(self):
+        """train.py lets unknown errors through; main.py turns them into `internal`."""
+        msgs = self.new("i", 1, device="cuda:7")  # no such device on this machine
+        self.assertEqual((msgs[-1]["type"], msgs[-1]["code"]), ("failed", "internal"), msgs[-1])
+        self.assertIn("cuda", msgs[-1]["message"].lower())
 
     def test_missing_dataset_is_data_error(self):
         (m,) = [x for x in self.job("d", weights=str(self.ds / "w.pt"), epochs=1, imgsz=64, batch=4, seed=0,
