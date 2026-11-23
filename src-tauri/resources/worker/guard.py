@@ -3,6 +3,7 @@
 - The protocol gets its own fd; fd 1 (and anything C code prints) goes to stderr (ADR-003 decision 2).
 - Network: no internet connections, sends, binds or name lookups (ADR-002 decision 11). Attempts are logged.
 - Processes: every launch is logged; only nvidia-smi at a fixed path may run (security S2).
+  On Windows `_winapi.CreateProcess` may also start Python itself (spawn workers), `os.startfile` never (S10).
 """
 
 import os
@@ -26,6 +27,7 @@ _LOOPBACK = {"localhost", "127.0.0.1", "::1"}  # bind: "" and 0.0.0.0 mean every
 _INET = (socket.AF_INET, socket.AF_INET6)
 _LOOKUPS = {"socket.gethostbyname", "socket.gethostbyaddr", "socket.getnameinfo"}
 _LAUNCHES = {"subprocess.Popen", "os.system", "os.posix_spawn", "os.exec", "os.spawn", "os.fork", "os.forkpty"}
+_STARTFILE = {"os.startfile", "os.startfile/2"}
 
 
 def _windows_allowed() -> set[str]:
@@ -49,6 +51,23 @@ def exe_allowed(name, allowed: set[str] = ALLOWED_EXES) -> bool:
     return found is not None and os.path.normcase(os.path.realpath(found)) in allowed
 
 
+def _real(p) -> str:
+    return os.path.normcase(os.path.realpath(os.fsdecode(p)))
+
+
+# multiprocessing spawn on Windows starts sys._base_executable when running in a venv
+# (popen_spawn_win32.py), so both count as "this Python".
+PYTHONS = {_real(p) for p in (sys.executable, getattr(sys, "_base_executable", None)) if p}
+
+
+def _first_arg(cmd) -> str | None:
+    """The program in a Windows command line: a leading quoted string or the first word."""
+    cmd = os.fsdecode(cmd or "").lstrip()
+    if cmd.startswith('"'):
+        return cmd[1:].split('"', 1)[0] or None
+    return cmd.split(None, 1)[0] if cmd else None
+
+
 def _launched(event: str, args: tuple):
     if event == "subprocess.Popen":
         exe, argv = args[0], args[1]
@@ -66,6 +85,17 @@ def _log(what: str) -> None:
 
 
 def _audit(event: str, args: tuple) -> None:
+    if event in _STARTFILE:
+        _log(f"blocked process {event} {args[0]}")
+        raise PermissionError(f"opening files with other programs is off in the VisionCraft worker ({args[0]})")
+    if event == "_winapi.CreateProcess":
+        # Every Windows launch, after subprocess.Popen's own event when it came from there.
+        exe = args[0] or _first_arg(args[1])
+        if exe and (_real(exe) in PYTHONS or exe_allowed(exe)):
+            _log(f"allowed process {event} {exe}")
+            return
+        _log(f"blocked process {event} {exe}")
+        raise PermissionError(f"starting programs is off in the VisionCraft worker ({event} {exe})")
     if event in _LAUNCHES:
         exe = _launched(event, args)
         if exe_allowed(exe):

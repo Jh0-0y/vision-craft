@@ -170,6 +170,31 @@ class Guard(unittest.TestCase):
             self.skipTest("needs the engine Python (torch)")
         self.assertIn("loader 28", r.stdout, r.stderr)
 
+    def test_windows_launches(self):
+        """Security S10, the decision only (fired with sys.audit; Windows itself is not checked here)."""
+        r = run(
+            "import os\n"
+            "guard.block_network()\n"
+            "base = getattr(sys, '_base_executable', sys.executable)\n"
+            "cases = [(sys.executable, 'x'), (None, f'\"{sys.executable}\" -c pass'), (base, 'x'),\n"
+            "         (None, f'{sys.executable} -c pass'), ('/bin/sh', 'x'), (None, 'cmd.exe /c calc'),\n"
+            "         (None, '\"C:/Program Files/x.exe\" a'), (None, '')]\n"
+            "for app, cmd in cases:\n"
+            "    try:\n"
+            "        sys.audit('_winapi.CreateProcess', app, cmd, None); print('ran')\n"
+            "    except PermissionError:\n"
+            "        print('blocked')\n"
+            "for ev, a in (('os.startfile', ('a.txt', None)), ('os.startfile/2', ('a.txt', None, '', None, 1))):\n"
+            "    try:\n"
+            "        sys.audit(ev, *a); print('ran')\n"
+            "    except PermissionError:\n"
+            "        print('blocked')\n"
+        )
+        self.assertEqual(r.stdout.split(), ["ran"] * 4 + ["blocked"] * 6, r.stderr)
+        self.assertIn("allowed process _winapi.CreateProcess", r.stderr)
+        self.assertIn("blocked process _winapi.CreateProcess cmd.exe", r.stderr)
+        self.assertIn("blocked process os.startfile a.txt", r.stderr)
+
     def test_main_guards_its_spawn_children(self):
         """Security S11: a spawn child re-imports main.py as __mp_main__; the guard must come with it."""
         r = run(
