@@ -27,10 +27,10 @@ class _Any:
 
 
 class Storage:
-    """What a persistent id says about a tensor storage: its type name and element count."""
+    """What a persistent id says about a tensor storage: its type name, key and element count."""
 
-    def __init__(self, kind: str, numel):
-        self.kind, self.numel = kind, numel
+    def __init__(self, kind: str, numel, key=None):
+        self.kind, self.numel, self.key = kind, numel, key
 
 
 def reduce_targets(pkl: IO[bytes]) -> set[str]:
@@ -70,7 +70,7 @@ def scan(pkl: IO[bytes], tensors: list | None = None) -> tuple[object, set[str]]
         def persistent_load(self, pid):
             # torch zip format: ("storage", <storage type>, key, location, numel)
             if isinstance(pid, tuple) and len(pid) == 5 and pid[0] == "storage":
-                return Storage(getattr(pid[1], "__name__", ""), pid[4])
+                return Storage(getattr(pid[1], "__name__", ""), pid[4], pid[2])
             return None
 
     # fix_imports=False keeps py2 names (`__builtin__`) as written.

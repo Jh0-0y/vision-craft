@@ -200,6 +200,11 @@ def stage5_model(z: zipfile.ZipFile, pkl: str, max_bytes: int | None = None) -> 
     bad = sorted({f"{why}:{i}" for i, a in enumerate(tensors) if (why := tensor_problem(a, max_bytes, total))})
     if bad:
         return Rejected(5, "bad_tensor", tuple(bad[:MAX_NAMES]))
+    # S8 rest: many tensors viewing one small storage pass the per-tensor rule but `.float()` copies
+    # each view. Saved models keep one storage per tensor, so the views may not add up to more.
+    stored = {a[0].key: a[0].numel * ITEMSIZE[a[0].kind] for a in tensors}
+    if total[0] > sum(stored.values()):
+        return Rejected(5, "bad_tensor", ("shared",))
     if not isinstance(root, dict):
         return Rejected(5, "no_model", (type(root).__name__,))
     model = root.get("ema") or root.get("model")

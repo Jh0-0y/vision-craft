@@ -257,10 +257,15 @@ class Stage5Tensors(unittest.TestCase):
     def test_stride_zero_view_is_refused(self):
         self.assertEqual(self.saved({"model": torch.zeros(1).expand(1000)}), (5, "bad_tensor", ("stride0:0",)))
 
-    def test_normal_tensors_and_shared_storage_pass_to_the_model_check(self):
+    def test_normal_tensors_and_split_storage_pass_to_the_model_check(self):
         base = torch.arange(12.0)
-        r = self.saved({"model": [base, base[2:6], base.view(3, 4).t(), torch.zeros(0)]})
+        r = self.saved({"model": [base[:6], base[6:].view(2, 3).t(), torch.zeros(0), torch.ones(3)]})
         self.assertEqual(r[:2], (5, "no_model"))  # tensors fine; no detection model
+
+    def test_views_adding_up_to_more_than_their_storage_are_refused(self):
+        # S8 rest: 366 parameters on one 1M-element storage grew `.float()` by 1.4 GiB.
+        base = torch.zeros(1000, dtype=torch.half)
+        self.assertEqual(self.saved({"model": [base, base[1:]]}), (5, "bad_tensor", ("shared",)))
 
     def test_tensor_problem(self):
         from safeload.check import tensor_problem
