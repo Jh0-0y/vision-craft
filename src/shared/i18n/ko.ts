@@ -637,8 +637,7 @@ export const ko: Dict = {
     RUN_NOT_RESUMABLE: "이 학습은 이어 할 수 없습니다.",
     RESUME_VERSION_MISMATCH:
       "학습 엔진이 바뀌어 이어 할 수 없습니다. 이 가중치로 새 학습을 시작해 주세요.",
-    CLASS_MISMATCH:
-      "모델과 학습 데이터의 클래스 수가 달라 검증할 수 없습니다.",
+    CLASS_MISMATCH: "모델과 학습 데이터의 클래스 수가 달라 검증할 수 없습니다.",
     UNKNOWN: "문제가 발생했습니다.",
     dismiss: "닫기",
   },

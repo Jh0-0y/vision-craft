@@ -299,6 +299,17 @@ pub fn set_model_cleaned(conn: &Connection, id: &str) -> AppResult<()> {
     Ok(())
 }
 
+/// A run that finished with a result opened its start weights, which scrubs an imported model's
+/// file; later jobs then skip that step.
+pub fn set_start_cleaned(conn: &Connection, run_id: &str) -> AppResult<()> {
+    conn.execute(
+        "UPDATE models SET cleaned = 1 WHERE source = 'imported'
+           AND 'model:' || id = (SELECT start_weights FROM training_runs WHERE id = ?1)",
+        [run_id],
+    )?;
+    Ok(())
+}
+
 /// How many train images of the run's training set are in `set_id`'s val (ADR-004 decision 14).
 pub fn val_mixed(conn: &Connection, run_id: &str, set_id: &str) -> AppResult<u32> {
     Ok(conn.query_row(

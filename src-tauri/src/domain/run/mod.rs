@@ -426,6 +426,9 @@ impl Tracker {
                 ended_at: now,
             },
         )?;
+        if o.cleaned {
+            repository::set_start_cleaned(conn, &self.id)?;
+        }
         if o.state == RunState::Done {
             let root = self.root.canonicalize()?;
             for kind in ["best", "last"] {
@@ -1031,7 +1034,14 @@ mod tests {
         let p = prep(&t, &n).unwrap();
         assert!(!p.cleaned && p.warnings.is_empty());
         assert_eq!(p.start_weights, "model:m1");
-        repository::set_model_cleaned(&t.e.db.lock().unwrap(), "m1").unwrap();
+        // A run from it that ends with a result has scrubbed the file.
+        let (id, mut tr) = begin(&t, &n);
+        let done = finished(&t, &id, false, None);
+        feed(
+            &t,
+            &mut tr,
+            &[Event::Done(done), Event::Status(Status::Done)],
+        );
         assert!(prep(&t, &n).unwrap().cleaned);
     }
 
@@ -1517,5 +1527,221 @@ mod tests {
                 .len(),
             4
         );
+    }
+
+    /// P5 loop on the real engine: import yolo26n.pt (and refuse a bad sample), train 1 epoch
+    /// from the imported model, validate its best model plain and sliced (plain = Ultralytics'
+    /// own `val`), predict a probe image:
+    /// `VC_ENGINE_PYTHON=… VC_START_PT=<yolo26n.pt> VC_BAD_PT=<evil_plain.pt> cargo test -- --ignored p5_real --nocapture`.
+    #[test]
+    #[ignore]
+    fn p5_real() {
+        use crate::domain::{inference, model_import, validation};
+        let real = ft::Real::new();
+        let (e, set) = ft::tiled_env();
+        ft::real_sources(&e);
+        files::build(&e.root(), &e.db, &set, false, &ft::fake_tiler).unwrap();
+        let pt = PathBuf::from(std::env::var_os("VC_START_PT").expect("set VC_START_PT"));
+        let bad = PathBuf::from(std::env::var_os("VC_BAD_PT").expect("set VC_BAD_PT"));
+        let t = T {
+            e,
+            set,
+            weights: pt.clone(),
+        };
+        let root = t.e.root();
+        let run = |id: &str, start: Map<String, Value>| {
+            crate::domain::job::Runner::default()
+                .start_waiting(real.spec(id, start), |_| {})
+                .unwrap()
+                .wait()
+        };
+        let obj = |v: Value| match v {
+            Value::Object(m) => m,
+            _ => unreachable!(),
+        };
+
+        // Import: the good file is registered, the bad one leaves nothing.
+        let inspect = |id: &str| {
+            let id = id.to_string();
+            move |p: &Path| {
+                let t0 = std::time::Instant::now();
+                let r = run(&id, obj(json!({"kind": "inspect-model", "weights": p})));
+                println!(
+                    "inspect-model {}: {:?}, worker load {:?}",
+                    id,
+                    t0.elapsed(),
+                    r.1.as_ref().and_then(|d| d.get("timing"))
+                );
+                Ok(r)
+            }
+        };
+        let register =
+            |m: &repository::Imported| model_import::register(&t.e.db.lock().unwrap(), m);
+        let o = model_import::import(&root, &pt, "imp", 805_306_368, &inspect("imp"), register)
+            .unwrap();
+        let model_import::Outcome::Imported { model } = o else {
+            panic!("{o:?}")
+        };
+        assert_eq!(
+            (model.classes.len(), model.imgsz, model.kind.as_str()),
+            (80, 640, "imported")
+        );
+        let o = model_import::import(&root, &bad, "bad", 805_306_368, &inspect("bad"), register)
+            .unwrap();
+        println!("bad sample: {}", serde_json::to_string(&o).unwrap());
+        assert!(
+            !matches!(o, model_import::Outcome::Imported { .. }),
+            "{o:?}"
+        );
+        let left: Vec<_> = std::fs::read_dir(root.join("models"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(left, ["imp.pt"]);
+
+        // Train 1 epoch from the imported model.
+        let mut n = new(&t, StartWeights::Model { id: "imp".into() });
+        (n.epochs, n.batch) = (1, 2);
+        let p = prep(&t, &n).unwrap();
+        let (id, mut tr) = begin(&t, &n);
+        let start = start_message(&root, &id, &n, &p, "cpu");
+        let (end, _) = drive_real(&t, &real, &mut tr, start, &|_, _| {});
+        assert_eq!(end, RunState::Done);
+        assert!(
+            repository::detect_model(&t.e.db.lock().unwrap(), "imp")
+                .unwrap()
+                .unwrap()
+                .1,
+            "the job scrubbed the imported file"
+        );
+        let best = repository::detect_models(&t.e.db.lock().unwrap())
+            .unwrap()
+            .into_iter()
+            .find(|m| m.run_id.as_deref() == Some(id.as_str()) && m.kind == "best")
+            .unwrap();
+
+        // Validate plain and sliced; plain equals Ultralytics' own val.
+        let mut scores = vec![];
+        for slice in [
+            None,
+            Some(validation::SliceOpts {
+                match_by: validation::Match::Ios,
+                threshold: 0.5,
+            }),
+        ] {
+            let nv = validation::NewVal {
+                model_id: best.id.clone(),
+                set_id: t.set.clone(),
+                slice,
+            };
+            let vid = format!("val-{}", scores.len());
+            let start = validation::start_message(&t.e.db.lock().unwrap(), &root, &vid, &nv, "cpu")
+                .unwrap();
+            let data = start["data"].clone();
+            let (status, done) = run(&vid, start);
+            assert_eq!(status, Status::Done, "{done:?}");
+            let r = done.unwrap();
+            println!(
+                "val {:?}: {} {} timing {}",
+                nv.slice.map(|s| s.threshold),
+                r["metrics"],
+                r["settings"],
+                r["timing"]
+            );
+            let score = validation::score_of(&vid, &nv, &r, "x", "cpu", 1)
+                .unwrap()
+                .unwrap();
+            validation::record(&t.e.db.lock().unwrap(), Some(&score), "lock", &best.id, &r)
+                .unwrap();
+            scores.push((score, data));
+        }
+        let (plain, data) = &scores[0];
+        assert_eq!(scores[1].0.mode, "slice");
+        let script = "import sys, json\nfrom ultralytics import YOLO\n\
+            m = YOLO(sys.argv[1]).val(data=sys.argv[2], imgsz=int(sys.argv[3]), batch=16, conf=0.001, iou=0.7, max_det=300, device='cpu', plots=False, project=sys.argv[4], verbose=False)\n\
+            print(json.dumps(m.results_dict))\n";
+        let other = tempfile::tempdir().unwrap();
+        let out = std::process::Command::new(&real.python)
+            .args(["-I", "-B", "-c", script])
+            .arg(root.join(&best.file))
+            .arg(data.as_str().unwrap())
+            .arg(best.imgsz.to_string())
+            .arg(other.path())
+            .current_dir(other.path())
+            .env_clear()
+            .envs(crate::domain::job::worker_env(real.data.path()))
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let text = String::from_utf8_lossy(&out.stdout);
+        let theirs: Value = serde_json::from_str(text.lines().last().unwrap()).unwrap();
+        println!("ultralytics val: {theirs}");
+        for (ours, k) in [
+            ("mAP50-95", "metrics/mAP50-95(B)"),
+            ("mAP50", "metrics/mAP50(B)"),
+            ("precision", "metrics/precision(B)"),
+            ("recall", "metrics/recall(B)"),
+        ] {
+            let (a, b) = (
+                plain.metrics[ours].as_f64().unwrap(),
+                theirs[k].as_f64().unwrap(),
+            );
+            assert!((a - b).abs() < 1e-6, "{ours}: {a} vs {b}");
+        }
+        assert_eq!(
+            validation::repository::list(&t.e.db.lock().unwrap(), &best.id)
+                .unwrap()
+                .len(),
+            2
+        );
+
+        // Predict a probe image with the imported model, plain and sliced.
+        let outside = tempfile::tempdir().unwrap();
+        let src = outside.path().join("probe.png");
+        std::fs::copy(root.join(format!("media/{}/big.png", t.e.ds)), &src).unwrap();
+        let c = t.e.db.lock().unwrap();
+        let inference::Picked::Image { image } =
+            inference::add_probe(&c, &root, &src, "probe").unwrap()
+        else {
+            panic!()
+        };
+        drop(c);
+        for slice in [
+            None,
+            Some(validation::SliceOpts {
+                match_by: validation::Match::Iou,
+                threshold: 0.5,
+            }),
+        ] {
+            let np = inference::NewPredict {
+                model_id: "imp".into(),
+                image_id: image.id.clone(),
+                slice,
+            };
+            let (start, _) =
+                inference::start_message(&t.e.db.lock().unwrap(), &root, "pred", &np, "cpu")
+                    .unwrap();
+            let (status, done) = run("pred", start);
+            let o = inference::outcome(&status, done.as_ref());
+            let inference::PredictOutcome::Done { prediction } = o else {
+                panic!("{o:?}")
+            };
+            println!(
+                "predict {:?}: {} boxes, {} tiles, timing {}",
+                np.slice.map(|s| s.threshold),
+                prediction.boxes.len(),
+                prediction.tiles,
+                prediction.timing
+            );
+            assert_eq!(
+                (prediction.width, prediction.height, prediction.names.len()),
+                (800, 400, 80)
+            );
+            assert_eq!(prediction.tiles > 1, np.slice.is_some());
+        }
     }
 }
