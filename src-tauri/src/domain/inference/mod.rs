@@ -378,6 +378,10 @@ mod tests {
             m["slice"],
             json!({"tile": 640, "stride": 512, "match": "iou", "threshold": 0.6})
         );
+        // An inference result that scrubbed the imported model is remembered for the next job.
+        validation::note_cleaned(&c, "m", &json!({"cleaned": true})).unwrap();
+        let (m, _) = start_message(&c, &root, "j", &new("big", None), "mps").unwrap();
+        assert_eq!(m["cleaned"], json!(true));
         for bad in ["../visioncraft.db", "/etc/passwd", "nope"] {
             assert!(
                 start_message(&c, &root, "j", &new(bad, None), "mps").is_err(),

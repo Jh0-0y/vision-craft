@@ -174,8 +174,10 @@ pub fn recover(conn: &Connection, root: &Path) -> AppResult<()> {
         .prepare("SELECT file FROM models WHERE source = 'imported'")?
         .query_map([], |r| r.get(0))?
         .collect::<Result<_, _>>()?;
+    // Only our own names: a worker scrubbing a model writes `<ID>.pt.scrub.tmp` next to it.
     copy_in::sweep(&root.join(DIR), |name| {
-        files.iter().any(|f| *f == format!("{DIR}/{name}"))
+        let ours = name.ends_with(".pt") || (name.starts_with('.') && name.ends_with(".part"));
+        !ours || files.iter().any(|f| *f == format!("{DIR}/{name}"))
     });
     Ok(())
 }
@@ -357,10 +359,11 @@ mod tests {
         let dir = e.root().join(DIR);
         std::fs::write(dir.join(".m2.part"), "x").unwrap();
         std::fs::write(dir.join("m3.pt"), "x").unwrap();
+        std::fs::write(dir.join("m1.pt.scrub.tmp"), "x").unwrap();
         let live = Scratch::temp(dir.join("m4.pt"));
         std::fs::write(live.path(), "x").unwrap();
         recover(&e.conn, &e.root()).unwrap();
-        assert_eq!(e.models_dir(), ["m1.pt", "m4.pt"]);
+        assert_eq!(e.models_dir(), ["m1.pt", "m1.pt.scrub.tmp", "m4.pt"]);
     }
 
     #[test]

@@ -207,6 +207,14 @@ pub fn score_of(
     }))
 }
 
+/// A job result that says `cleaned` scrubbed an imported model's file; later jobs skip that step.
+pub fn note_cleaned(conn: &Connection, model_id: &str, result: &Value) -> AppResult<()> {
+    if result.get("cleaned").and_then(Value::as_bool) == Some(true) {
+        run::repository::set_model_cleaned(conn, model_id)?;
+    }
+    Ok(())
+}
+
 /// Records a finished job: the score (unless stopped) and the model's scrubbed flag.
 pub fn record(
     conn: &Connection,
@@ -215,9 +223,7 @@ pub fn record(
     model_id: &str,
     result: &Value,
 ) -> AppResult<()> {
-    if result.get("cleaned").and_then(Value::as_bool) == Some(true) {
-        run::repository::set_model_cleaned(conn, model_id)?;
-    }
+    note_cleaned(conn, model_id, result)?;
     if let Some(s) = score {
         repository::insert(conn, s, lock_sha256)?;
     }

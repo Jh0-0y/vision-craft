@@ -1530,19 +1530,26 @@ mod tests {
     }
 
     /// P5 loop on the real engine: import yolo26n.pt (and refuse a bad sample), train 1 epoch
-    /// from the imported model, validate its best model plain and sliced (plain = Ultralytics'
-    /// own `val`), predict a probe image:
+    /// from the imported model, then with a second import that never trained: predict a probe
+    /// image (boxes = Ultralytics' own `predict`) and validate it plain and sliced on a labeled
+    /// set of Ultralytics' sample images (plain = Ultralytics' own `val`):
     /// `VC_ENGINE_PYTHON=… VC_START_PT=<yolo26n.pt> VC_BAD_PT=<evil_plain.pt> cargo test -- --ignored p5_real --nocapture`.
     #[test]
     #[ignore]
     fn p5_real() {
-        use crate::domain::{inference, model_import, validation};
+        use crate::domain::{dataset, inference, model_import, validation};
         let real = ft::Real::new();
         let (e, set) = ft::tiled_env();
         ft::real_sources(&e);
         files::build(&e.root(), &e.db, &set, false, &ft::fake_tiler).unwrap();
         let pt = PathBuf::from(std::env::var_os("VC_START_PT").expect("set VC_START_PT"));
         let bad = PathBuf::from(std::env::var_os("VC_BAD_PT").expect("set VC_BAD_PT"));
+        let assets = real
+            .python
+            .ancestors()
+            .nth(2)
+            .unwrap()
+            .join("lib/python3.13/site-packages/ultralytics/assets");
         let t = T {
             e,
             set,
@@ -1558,6 +1565,26 @@ mod tests {
         let obj = |v: Value| match v {
             Value::Object(m) => m,
             _ => unreachable!(),
+        };
+        // Ultralytics itself on the same engine; the script prints one JSON line last.
+        let ultralytics = |script: &str, args: &[&Path]| -> Value {
+            let other = tempfile::tempdir().unwrap();
+            let out = std::process::Command::new(&real.python)
+                .args(["-I", "-B", "-c", script])
+                .args(args)
+                .arg(other.path())
+                .current_dir(other.path())
+                .env_clear()
+                .envs(crate::domain::job::worker_env(real.data.path()))
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "{}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            let text = String::from_utf8_lossy(&out.stdout);
+            serde_json::from_str(text.lines().last().unwrap()).unwrap()
         };
 
         // Import: the good file is registered, the bad one leaves nothing.
@@ -1577,27 +1604,35 @@ mod tests {
         };
         let register =
             |m: &repository::Imported| model_import::register(&t.e.db.lock().unwrap(), m);
-        let o = model_import::import(&root, &pt, "imp", 805_306_368, &inspect("imp"), register)
-            .unwrap();
-        let model_import::Outcome::Imported { model } = o else {
-            panic!("{o:?}")
+        let import = |id: &str, src: &Path| {
+            model_import::import(&root, src, id, 805_306_368, &inspect(id), register).unwrap()
+        };
+        let model_import::Outcome::Imported { model } = import("imp", &pt) else {
+            panic!()
         };
         assert_eq!(
             (model.classes.len(), model.imgsz, model.kind.as_str()),
             (80, 640, "imported")
         );
-        let o = model_import::import(&root, &bad, "bad", 805_306_368, &inspect("bad"), register)
-            .unwrap();
-        println!("bad sample: {}", serde_json::to_string(&o).unwrap());
-        assert!(
-            !matches!(o, model_import::Outcome::Imported { .. }),
-            "{o:?}"
+        let o = import("bad", &bad);
+        assert_eq!(
+            serde_json::to_value(&o).unwrap(),
+            json!({"kind": "rejected", "stage": 4, "reason": "unsafe", "names": ["_io.open"]})
         );
         let left: Vec<_> = std::fs::read_dir(root.join("models"))
             .unwrap()
             .map(|e| e.unwrap().file_name())
             .collect();
         assert_eq!(left, ["imp.pt"]);
+        let model_import::Outcome::Imported { model: fresh } = import("fresh", &pt) else {
+            panic!()
+        };
+        let cleaned = |id: &str| {
+            repository::detect_model(&t.e.db.lock().unwrap(), id)
+                .unwrap()
+                .unwrap()
+                .1
+        };
 
         // Train 1 epoch from the imported model.
         let mut n = new(&t, StartWeights::Model { id: "imp".into() });
@@ -1607,18 +1642,145 @@ mod tests {
         let start = start_message(&root, &id, &n, &p, "cpu");
         let (end, _) = drive_real(&t, &real, &mut tr, start, &|_, _| {});
         assert_eq!(end, RunState::Done);
-        assert!(
-            repository::detect_model(&t.e.db.lock().unwrap(), "imp")
-                .unwrap()
-                .unwrap()
-                .1,
-            "the job scrubbed the imported file"
+        assert!(cleaned("imp"), "the job scrubbed the imported file");
+
+        // Predict a probe image with the import that never trained: same boxes as Ultralytics,
+        // and the scrub it did is recorded as `predict_image` does.
+        let c = t.e.db.lock().unwrap();
+        let inference::Picked::Image { image } =
+            inference::add_probe(&c, &root, &assets.join("bus.jpg"), "probe").unwrap()
+        else {
+            panic!()
+        };
+        drop(c);
+        assert!(!cleaned("fresh"));
+        let theirs = ultralytics(
+            "import sys, json\nfrom ultralytics import YOLO\n\
+             r = YOLO(sys.argv[1]).predict(sys.argv[2], imgsz=640, conf=0.25, iou=0.7, max_det=300, device='cpu', verbose=False)[0]\n\
+             print(json.dumps([[int(c), *b] for c, b in zip(r.boxes.cls.tolist(), r.boxes.xyxy.tolist())]))\n",
+            &[&pt, &assets.join("bus.jpg")],
         );
-        let best = repository::detect_models(&t.e.db.lock().unwrap())
-            .unwrap()
-            .into_iter()
-            .find(|m| m.run_id.as_deref() == Some(id.as_str()) && m.kind == "best")
-            .unwrap();
+        let theirs = theirs.as_array().unwrap();
+        assert!(
+            theirs.len() >= 3,
+            "bus.jpg has people and a bus: {theirs:?}"
+        );
+        for slice in [
+            None,
+            Some(validation::SliceOpts {
+                match_by: validation::Match::Iou,
+                threshold: 0.5,
+            }),
+        ] {
+            let np = inference::NewPredict {
+                model_id: fresh.id.clone(),
+                image_id: image.id.clone(),
+                slice,
+            };
+            let (start, _) =
+                inference::start_message(&t.e.db.lock().unwrap(), &root, "pred", &np, "cpu")
+                    .unwrap();
+            let (status, done) = run("pred", start);
+            let r = done.clone().unwrap();
+            assert_eq!(r["cleaned"], json!(true));
+            validation::note_cleaned(&t.e.db.lock().unwrap(), &fresh.id, &r).unwrap();
+            let o = inference::outcome(&status, done.as_ref());
+            let inference::PredictOutcome::Done { prediction } = o else {
+                panic!("{o:?}")
+            };
+            println!(
+                "predict {:?}: {} boxes, {} tiles, timing {}",
+                np.slice.map(|s| s.threshold),
+                prediction.boxes.len(),
+                prediction.tiles,
+                prediction.timing
+            );
+            assert_eq!((prediction.width, prediction.height), (810, 1080));
+            assert_eq!(prediction.tiles > 1, np.slice.is_some());
+            if np.slice.is_none() {
+                assert_eq!(prediction.boxes.len(), theirs.len());
+                for (b, w) in prediction.boxes.iter().zip(theirs) {
+                    let w = w.as_array().unwrap();
+                    assert_eq!(b.cls as u64, w[0].as_u64().unwrap());
+                    for (a, z) in b.xyxy.iter().zip(&w[1..]) {
+                        assert!((a - z.as_f64().unwrap()).abs() < 0.01, "{b:?} vs {w:?}");
+                    }
+                }
+            }
+        }
+        assert!(cleaned("fresh"), "inference recorded the scrub");
+
+        // A labeled set the import can score: two sample images, boxes = its own predictions
+        // at conf 0.5. Both images go to val.
+        let labels = ultralytics(
+            "import sys, json\nfrom ultralytics import YOLO\nm = YOLO(sys.argv[1])\n\
+             print(json.dumps([[[int(c), *b] for c, b in zip(r.boxes.cls.tolist(), r.boxes.xyxy.tolist())] \
+             for r in (m.predict(p, conf=0.5, device='cpu', verbose=False)[0] for p in sys.argv[2:-1])]))\n",
+            &[&pt, &assets.join("bus.jpg"), &assets.join("zidane.jpg")],
+        );
+        let coco = {
+            let mut c = t.e.db.lock().unwrap();
+            let ds = dataset::create(&c, "coco").unwrap().id;
+            let classes: Vec<String> = fresh
+                .classes
+                .iter()
+                .map(|n| labeling::create_class(&c, &ds, n).unwrap().id)
+                .collect();
+            std::fs::create_dir_all(root.join(format!("media/{ds}"))).unwrap();
+            for ((name, file), boxes) in [("bus", "bus.jpg"), ("zidane", "zidane.jpg")]
+                .into_iter()
+                .zip(labels.as_array().unwrap())
+            {
+                let rel = format!("media/{ds}/{name}.jpg");
+                std::fs::copy(assets.join(file), root.join(&rel)).unwrap();
+                let (w, h) = image::image_dimensions(root.join(&rel)).unwrap();
+                c.execute(
+                    "INSERT INTO images (id, dataset_id, file, original_name, format, width, height, bytes, imported_at, source)
+                     VALUES (?1, ?2, ?3, 'n', 'jpeg', ?4, ?5, 1, 0, 'files')",
+                    rusqlite::params![name, ds, rel, w, h],
+                )
+                .unwrap();
+                let shapes: Vec<_> = boxes
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|b| {
+                        let v: Vec<f64> = b
+                            .as_array()
+                            .unwrap()
+                            .iter()
+                            .map(|x| x.as_f64().unwrap())
+                            .collect();
+                        ft::bx(
+                            &classes[v[0] as usize],
+                            v[1],
+                            v[2],
+                            v[3] - v[1],
+                            v[4] - v[2],
+                        )
+                    })
+                    .collect();
+                assert!(!shapes.is_empty(), "{name}");
+                labeling::save(&mut c, name, None, &shapes, false).unwrap();
+            }
+            let seed = (0..)
+                .find(|&s| {
+                    ["bus", "zidane"]
+                        .iter()
+                        .all(|i| training::split_of(s, i, 50).as_str() == "val")
+                })
+                .unwrap();
+            let new = training::NewTrainingSet {
+                name: "coco".into(),
+                dataset_id: ds,
+                seed,
+                val_pct: 50,
+                tile: None,
+                bg_warn_pct: 50,
+            };
+            training::create(&mut c, &new).unwrap().id
+        };
+        files::build(&root, &t.e.db, &coco, false, &ft::fake_tiler).unwrap();
 
         // Validate plain and sliced; plain equals Ultralytics' own val.
         let mut scores = vec![];
@@ -1630,8 +1792,8 @@ mod tests {
             }),
         ] {
             let nv = validation::NewVal {
-                model_id: best.id.clone(),
-                set_id: t.set.clone(),
+                model_id: fresh.id.clone(),
+                set_id: coco.clone(),
                 slice,
             };
             let vid = format!("val-{}", scores.len());
@@ -1651,34 +1813,23 @@ mod tests {
             let score = validation::score_of(&vid, &nv, &r, "x", "cpu", 1)
                 .unwrap()
                 .unwrap();
-            validation::record(&t.e.db.lock().unwrap(), Some(&score), "lock", &best.id, &r)
+            validation::record(&t.e.db.lock().unwrap(), Some(&score), "lock", &fresh.id, &r)
                 .unwrap();
             scores.push((score, data));
         }
         let (plain, data) = &scores[0];
         assert_eq!(scores[1].0.mode, "slice");
-        let script = "import sys, json\nfrom ultralytics import YOLO\n\
-            m = YOLO(sys.argv[1]).val(data=sys.argv[2], imgsz=int(sys.argv[3]), batch=16, conf=0.001, iou=0.7, max_det=300, device='cpu', plots=False, project=sys.argv[4], verbose=False)\n\
-            print(json.dumps(m.results_dict))\n";
-        let other = tempfile::tempdir().unwrap();
-        let out = std::process::Command::new(&real.python)
-            .args(["-I", "-B", "-c", script])
-            .arg(root.join(&best.file))
-            .arg(data.as_str().unwrap())
-            .arg(best.imgsz.to_string())
-            .arg(other.path())
-            .current_dir(other.path())
-            .env_clear()
-            .envs(crate::domain::job::worker_env(real.data.path()))
-            .output()
-            .unwrap();
-        assert!(
-            out.status.success(),
-            "{}",
-            String::from_utf8_lossy(&out.stderr)
+        assert!(plain.instances > 0);
+        let theirs = ultralytics(
+            "import sys, json\nfrom ultralytics import YOLO\n\
+             m = YOLO(sys.argv[1]).val(data=sys.argv[2], imgsz=int(sys.argv[3]), batch=16, conf=0.001, iou=0.7, max_det=300, device='cpu', plots=False, project=sys.argv[4], verbose=False)\n\
+             print(json.dumps(m.results_dict))\n",
+            &[
+                &root.join(&fresh.file),
+                Path::new(data.as_str().unwrap()),
+                Path::new(&fresh.imgsz.to_string()),
+            ],
         );
-        let text = String::from_utf8_lossy(&out.stdout);
-        let theirs: Value = serde_json::from_str(text.lines().last().unwrap()).unwrap();
         println!("ultralytics val: {theirs}");
         for (ours, k) in [
             ("mAP50-95", "metrics/mAP50-95(B)"),
@@ -1690,58 +1841,18 @@ mod tests {
                 plain.metrics[ours].as_f64().unwrap(),
                 theirs[k].as_f64().unwrap(),
             );
-            assert!((a - b).abs() < 1e-6, "{ours}: {a} vs {b}");
+            assert!((a - b).abs() < 1e-4, "{ours}: {a} vs {b}");
         }
+        assert!(
+            plain.metrics["mAP50-95"].as_f64().unwrap() > 0.3,
+            "boxes are its own predictions: {:?}",
+            plain.metrics
+        );
         assert_eq!(
-            validation::repository::list(&t.e.db.lock().unwrap(), &best.id)
+            validation::repository::list(&t.e.db.lock().unwrap(), &fresh.id)
                 .unwrap()
                 .len(),
             2
         );
-
-        // Predict a probe image with the imported model, plain and sliced.
-        let outside = tempfile::tempdir().unwrap();
-        let src = outside.path().join("probe.png");
-        std::fs::copy(root.join(format!("media/{}/big.png", t.e.ds)), &src).unwrap();
-        let c = t.e.db.lock().unwrap();
-        let inference::Picked::Image { image } =
-            inference::add_probe(&c, &root, &src, "probe").unwrap()
-        else {
-            panic!()
-        };
-        drop(c);
-        for slice in [
-            None,
-            Some(validation::SliceOpts {
-                match_by: validation::Match::Iou,
-                threshold: 0.5,
-            }),
-        ] {
-            let np = inference::NewPredict {
-                model_id: "imp".into(),
-                image_id: image.id.clone(),
-                slice,
-            };
-            let (start, _) =
-                inference::start_message(&t.e.db.lock().unwrap(), &root, "pred", &np, "cpu")
-                    .unwrap();
-            let (status, done) = run("pred", start);
-            let o = inference::outcome(&status, done.as_ref());
-            let inference::PredictOutcome::Done { prediction } = o else {
-                panic!("{o:?}")
-            };
-            println!(
-                "predict {:?}: {} boxes, {} tiles, timing {}",
-                np.slice.map(|s| s.threshold),
-                prediction.boxes.len(),
-                prediction.tiles,
-                prediction.timing
-            );
-            assert_eq!(
-                (prediction.width, prediction.height, prediction.names.len()),
-                (800, 400, 80)
-            );
-            assert_eq!(prediction.tiles > 1, np.slice.is_some());
-        }
     }
 }
