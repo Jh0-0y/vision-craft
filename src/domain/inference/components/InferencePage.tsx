@@ -4,18 +4,18 @@ import styles from "@/domain/inference/components/Inference.module.css";
 import sets from "@/domain/training/components/TrainingSets.module.css";
 import type { Dataset } from "@/domain/dataset/apis/dataset.dto";
 import { useImages } from "@/domain/dataset/queries/dataset";
-import type {
-  PredictOutcome,
-  ProbeImage,
-} from "@/domain/inference/apis/inference.dto";
-import { usePickProbe, usePredict } from "@/domain/inference/queries/inference";
+import type { ProbeImage } from "@/domain/inference/apis/inference.dto";
+import {
+  type Inference,
+  usePickProbe,
+} from "@/domain/inference/queries/inference";
 import ImportModel from "@/domain/model_import/components/ImportModel";
 import type { Model } from "@/domain/training/apis/run.dto";
+import type { Match } from "@/domain/validation/apis/validation.dto";
 import { stopJob } from "@/domain/training/apis/training";
 import { useModels, useRuns } from "@/domain/training/queries/run";
 import type { BusyJob } from "@/utils/trainingRun";
 import { useTrainingSets } from "@/domain/training/queries/training";
-import type { Match } from "@/domain/validation/apis/validation.dto";
 import Button, { IconButton } from "@/shared/components/ui/Button";
 import Dialog from "@/shared/components/ui/Dialog";
 import { Checkbox, Select, TextInput } from "@/shared/components/ui/Field";
@@ -36,7 +36,7 @@ export default function InferencePage({
   session,
   dataset,
   engineReady,
-  initialModelId,
+  inference,
   busy,
   onNeedEngine,
   onSeeTraining,
@@ -45,7 +45,8 @@ export default function InferencePage({
   session: string;
   dataset: Dataset;
   engineReady: boolean;
-  initialModelId: string | null;
+  /** Lives above the tabs (`useInference`). */
+  inference: Inference;
   /** The app-wide job (this page's own prediction too). */
   busy: BusyJob | null;
   onNeedEngine: () => void;
@@ -58,7 +59,14 @@ export default function InferencePage({
   const { runs } = useRuns(session);
   const { all } = useTrainingSets(session, dataset.id);
   const probe = usePickProbe();
-  const predictor = usePredict(session);
+  const { predictor, view, set } = inference;
+  const { modelId, image, slice, match, threshold, shown } = view;
+  const setModelId = (id: string) => set({ modelId: id });
+  const setImage = (img: ProbeImage | null) => set({ image: img });
+  const setSlice = (on: boolean) => set({ slice: on });
+  const setMatch = (m: Match) => set({ match: m });
+  const setThreshold = (v: number) => set({ threshold: v });
+  const setShown = (v: typeof shown) => set({ shown: v });
   // "My models" are finished runs' best models (handoff 6); imported ones are all usable.
   const usable = models.filter(
     (m) =>
@@ -66,22 +74,12 @@ export default function InferencePage({
       (m.kind === "best" &&
         runs.some((r) => r.id === m.runId && r.state === "done")),
   );
-  const [modelId, setModelId] = useState<string>(initialModelId ?? "");
   const model = usable.find((m) => m.id === modelId) ?? usable[0];
-  const [image, setImage] = useState<ProbeImage | null>(null);
-  const [slice, setSlice] = useState(false);
   const [adv, setAdv] = useState(false);
-  const [match, setMatch] = useState<Match>("ios");
-  const [threshold, setThreshold] = useState(0.5);
   const [conf, setConf] = useState(0.25);
   const [hidden, setHidden] = useState<number[]>([]);
   const [rejected, setRejected] = useState<string | null>(null);
   const [choosing, setChoosing] = useState(false);
-  // The result of one request; another model, image or slice setting hides it.
-  const [shown, setShown] = useState<{
-    key: string;
-    outcome: PredictOutcome;
-  } | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   // Image units per screen pixel: labels keep one size whatever the window size.
   const [unit, setUnit] = useState(1);

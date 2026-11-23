@@ -8,7 +8,10 @@ import ImageGrid from "@/domain/dataset/components/ImageGrid";
 import InferencePage from "@/domain/inference/components/InferencePage";
 import TrainingPage from "@/domain/training/components/TrainingPage";
 import TrainingSetsPage from "@/domain/training/components/TrainingSetsPage";
-import { PREDICT_KEY } from "@/domain/inference/queries/inference";
+import {
+  PREDICT_KEY,
+  useInference,
+} from "@/domain/inference/queries/inference";
 import { IMPORT_KEY } from "@/domain/model_import/queries/model_import";
 import { useRunLive, useRuns } from "@/domain/training/queries/run";
 import { useTrainingSets } from "@/domain/training/queries/training";
@@ -62,11 +65,12 @@ export default function DatasetsScreen({
   const [tab, setTab] = useState<"images" | "sets" | "train" | "infer">(
     "images",
   );
-  const [inferModel, setInferModel] = useState<string | null>(null);
   const [startingRun, setStartingRun] = useState(false);
   const runProgress = useRunLive(session);
   // Above the tabs like the run: a validation outlives the tab that started it.
   const validation = useValidation(session);
+  // Same for a prediction: its progress, stop button and result (P5 review).
+  const inference = useInference(session);
   const [creatingSet, setCreatingSet] = useState(false);
 
   // queries
@@ -293,17 +297,17 @@ export default function DatasetsScreen({
             onNeedEngine={() => setMissing("train")}
             onOpenSets={() => setTab("sets")}
             onOpenInference={(id) => {
-              setInferModel(id);
+              inference.set({ modelId: id, shown: null });
               setTab("infer");
             }}
           />
         ) : selected && tab === "infer" ? (
           <InferencePage
-            key={`${selected.id}:${inferModel ?? ""}`}
+            key={selected.id}
             session={session}
             dataset={selected}
             engineReady={engineReady}
-            initialModelId={inferModel}
+            inference={inference}
             busy={busy}
             onNeedEngine={() => setMissing("train")}
             onSeeTraining={() => setTab("train")}
