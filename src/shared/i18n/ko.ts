@@ -342,6 +342,10 @@ export const ko: Dict = {
       "학습 데이터 파일이 없습니다. 학습 데이터를 다시 만들어 주세요.",
     NO_TRAIN_BOXES: "train에 경계 상자가 없어 학습할 수 없습니다.",
     WEIGHTS_MISSING: "시작 가중치 파일이 없습니다.",
+    TRAINING_SET_IN_USE:
+      "이 학습 데이터로 학습하고 있어 파일을 지울 수 없습니다.",
+    TRAINING_SET_HAS_RUNS:
+      "학습 기록이 이 학습 데이터를 쓰고 있어 지울 수 없습니다. 파일만 지울 수 있습니다.",
     RUN_NOT_RESUMABLE: "이 학습은 이어 할 수 없습니다.",
     RESUME_VERSION_MISMATCH:
       "학습 엔진이 바뀌어 이어 할 수 없습니다. 이 가중치로 새 학습을 시작해 주세요.",

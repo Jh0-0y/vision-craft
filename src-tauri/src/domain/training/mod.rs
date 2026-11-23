@@ -3,6 +3,7 @@
 
 pub mod commands;
 pub mod files;
+pub mod manage;
 pub(crate) mod model;
 pub(crate) mod repository;
 pub mod tiling;

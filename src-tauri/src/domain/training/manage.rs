@@ -1,0 +1,228 @@
+//! B6: the training set list, deleting the files only, deleting the record.
+
+use super::model::TrainingSet;
+use super::{files, repository};
+use crate::shared::error::{AppError, AppResult};
+use rusqlite::Connection;
+use serde::Serialize;
+use std::path::Path;
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SetItem {
+    pub set: TrainingSet,
+    /// The dataset changed after this set was made (the set itself never changes).
+    pub dataset_changed: bool,
+    /// Originals gone from the workspace: the files can't be built again.
+    pub missing_originals: u32,
+    /// Training runs that point at this set (the record can't be deleted).
+    pub runs: u32,
+}
+
+pub fn list(conn: &Connection, root: &Path) -> AppResult<Vec<SetItem>> {
+    let ids: Vec<String> = conn
+        .prepare("SELECT id FROM training_sets ORDER BY created_at DESC, rowid DESC")?
+        .query_map([], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    let mut out = Vec::with_capacity(ids.len());
+    for id in ids {
+        let Some(set) = repository::get(conn, &id)? else {
+            continue;
+        };
+        let changed = repository::change_no(conn, &set.dataset_id)? != Some(set.dataset_change_no);
+        let missing = repository::build_rows(conn, &id)?
+            .iter()
+            .filter(|r| !root.join(&r.file).is_file())
+            .count() as u32;
+        out.push(SetItem {
+            dataset_changed: changed,
+            missing_originals: missing,
+            runs: runs(conn, &id, false)?,
+            set,
+        });
+    }
+    Ok(out)
+}
+
+fn runs(conn: &Connection, set_id: &str, running_only: bool) -> AppResult<u32> {
+    Ok(conn.query_row(
+        "SELECT COUNT(*) FROM training_runs WHERE set_id = ?1 AND (?2 = 0 OR state = 'running')",
+        rusqlite::params![set_id, running_only],
+        |r| r.get(0),
+    )?)
+}
+
+/// Removes the YOLO folder and keeps the record, so the same files can be built again.
+pub fn delete_files(conn: &Connection, root: &Path, id: &str) -> AppResult<()> {
+    repository::get(conn, id)?
+        .ok_or_else(|| AppError::InvalidInput("unknown training set".into()))?;
+    if runs(conn, id, true)? > 0 {
+        return Err(AppError::TrainingSetInUse);
+    }
+    if files::building(id) {
+        return Err(AppError::JobBusy);
+    }
+    let base = root.join(files::DIR);
+    for dir in [base.join(id), base.join(format!("{id}.part"))] {
+        match std::fs::remove_dir_all(&dir) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+            _ => {}
+        }
+    }
+    repository::set_files(conn, id, "deleted", None)
+}
+
+/// Deletes the files and the record; refused while a training run points at the set.
+pub fn delete_set(conn: &mut Connection, root: &Path, id: &str) -> AppResult<()> {
+    if runs(conn, id, false)? > 0 {
+        return Err(AppError::TrainingSetHasRuns);
+    }
+    delete_files(conn, root, id)?;
+    let tx = conn.transaction()?;
+    for table in ["training_set_tiles", "training_set_images"] {
+        tx.execute(&format!("DELETE FROM {table} WHERE set_id = ?1"), [id])?;
+    }
+    tx.execute("DELETE FROM training_sets WHERE id = ?1", [id])?;
+    tx.commit()?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::labeling;
+    use crate::domain::training::files::tests as ft;
+    use std::collections::BTreeMap;
+
+    /// Every file under the set's folder with its bytes.
+    fn snapshot(root: &Path, id: &str) -> BTreeMap<String, Vec<u8>> {
+        fn walk(dir: &Path, base: &Path, out: &mut BTreeMap<String, Vec<u8>>) {
+            for e in std::fs::read_dir(dir).unwrap() {
+                let p = e.unwrap().path();
+                if p.is_dir() {
+                    walk(&p, base, out);
+                } else {
+                    let rel = p.strip_prefix(base).unwrap().to_string_lossy().into_owned();
+                    out.insert(rel, std::fs::read(&p).unwrap());
+                }
+            }
+        }
+        let mut out = BTreeMap::new();
+        let dir = root.join(files::DIR).join(id);
+        walk(&dir, &dir, &mut out);
+        out
+    }
+
+    fn labeled(e: &ft::Env) -> String {
+        ft::add(e, "a");
+        let car = e.car.clone();
+        labeling::save(
+            &mut e.db.lock().unwrap(),
+            "a",
+            None,
+            &[ft::bx(&car, 0.0, 0.0, 100.0, 50.0)],
+            false,
+        )
+        .unwrap();
+        let id = ft::set(e, None);
+        files::build(&e.root(), &e.db, &id, false, &ft::fake_tiler).unwrap();
+        id
+    }
+
+    fn add_run(e: &ft::Env, set: &str, state: &str) {
+        e.db.lock()
+            .unwrap()
+            .execute(
+                "INSERT INTO training_runs (id, set_id, start_weights, epochs, imgsz, batch, seed, device,
+                   variant, lock_sha256, classes, state, created_at)
+                 VALUES ('r', ?1, 'pretrained:yolo26n.pt', 1, 640, 16, 0, 'cpu', 'mac', 'x', '[]', ?2, 0)",
+                [set, state],
+            )
+            .unwrap();
+    }
+
+    #[test]
+    fn deleting_files_keeps_the_record_and_rebuilds_the_same() {
+        let e = ft::env();
+        let id = labeled(&e);
+        let root = e.root();
+        let before = snapshot(&root, &id);
+        assert!(!before.is_empty());
+        delete_files(&e.db.lock().unwrap(), &root, &id).unwrap();
+        assert!(!root.join(files::DIR).join(&id).exists());
+        let set = repository::get(&e.db.lock().unwrap(), &id)
+            .unwrap()
+            .unwrap();
+        assert_eq!(set.files, "deleted");
+        files::build(&root, &e.db, &id, false, &ft::fake_tiler).unwrap();
+        assert_eq!(snapshot(&root, &id), before);
+    }
+
+    #[test]
+    fn a_running_training_blocks_deleting_files_and_runs_block_the_record() {
+        let e = ft::env();
+        let id = labeled(&e);
+        let root = e.root();
+        add_run(&e, &id, "running");
+        let c = &mut e.db.lock().unwrap();
+        assert!(matches!(
+            delete_files(c, &root, &id),
+            Err(AppError::TrainingSetInUse)
+        ));
+        assert!(matches!(
+            delete_set(c, &root, &id),
+            Err(AppError::TrainingSetHasRuns)
+        ));
+        c.execute("UPDATE training_runs SET state = 'done'", [])
+            .unwrap();
+        delete_files(c, &root, &id).unwrap();
+        assert!(matches!(
+            delete_set(c, &root, &id),
+            Err(AppError::TrainingSetHasRuns)
+        ));
+        c.execute("DELETE FROM training_runs", []).unwrap();
+        delete_set(c, &root, &id).unwrap();
+        assert!(repository::get(c, &id).unwrap().is_none());
+        let left: u32 = c
+            .query_row(
+                "SELECT COUNT(*) FROM training_set_images WHERE set_id = ?1",
+                [&id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(left, 0);
+    }
+
+    #[test]
+    fn the_list_points_out_changes_missing_originals_and_runs() {
+        let e = ft::env();
+        let id = labeled(&e);
+        let root = e.root();
+        let item = |c: &Connection| {
+            list(c, &root)
+                .unwrap()
+                .into_iter()
+                .find(|i| i.set.id == id)
+                .unwrap()
+        };
+        let i = item(&e.db.lock().unwrap());
+        assert_eq!(
+            (i.dataset_changed, i.missing_originals, i.runs),
+            (false, 0, 0)
+        );
+        let bump = "UPDATE datasets SET change_no = change_no + 1 WHERE id = ?1";
+        e.db.lock().unwrap().execute(bump, [&e.ds]).unwrap();
+        add_run(&e, &id, "done");
+        let p = root.join(format!("media/{}/a.png", e.ds));
+        let mut perm = std::fs::metadata(&p).unwrap().permissions();
+        #[allow(clippy::permissions_set_readonly_false)]
+        perm.set_readonly(false);
+        std::fs::set_permissions(&p, perm).unwrap();
+        std::fs::remove_file(&p).unwrap();
+        let i = item(&e.db.lock().unwrap());
+        assert_eq!(
+            (i.dataset_changed, i.missing_originals, i.runs),
+            (true, 1, 1)
+        );
+    }
+}

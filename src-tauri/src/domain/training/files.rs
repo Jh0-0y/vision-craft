@@ -342,6 +342,13 @@ fn write(root: &Path, p: &Prepared, mode: LinkMode, tiler: Tiler) -> AppResult<(
     result
 }
 
+static BUILDING: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// The set's files are being built now.
+pub fn building(set_id: &str) -> bool {
+    BUILDING.lock().unwrap().iter().any(|id| id == set_id)
+}
+
 /// Builds (or rebuilds) the YOLO folder. The DB lock is held only to read and to record the state.
 /// `tiler` is called only when some tile isn't the whole original.
 pub fn build(
@@ -351,7 +358,6 @@ pub fn build(
     allow_copy: bool,
     tiler: Tiler,
 ) -> AppResult<BuildResult> {
-    static BUILDING: Mutex<Vec<String>> = Mutex::new(Vec::new());
     if BUILDING.lock().unwrap().iter().any(|id| id == set_id) {
         return Err(AppError::JobBusy);
     }
@@ -417,7 +423,7 @@ pub(crate) mod tests {
         }
     }
 
-    fn env() -> Env {
+    pub(crate) fn env() -> Env {
         let dir = tempfile::tempdir().unwrap();
         let conn = db::open_in_memory_with(db::WORKSPACE).unwrap();
         let ds = dataset::create(&conn, "d").unwrap().id;

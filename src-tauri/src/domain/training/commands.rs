@@ -23,6 +23,26 @@ pub fn get_training_set_summary(state: State<AppState>, id: String) -> AppResult
     with_conn(&state.workspace, |_, c| super::summary(c, &id))
 }
 
+#[tauri::command]
+pub fn list_training_sets(state: State<AppState>) -> AppResult<Vec<super::manage::SetItem>> {
+    with_conn(&state.workspace, |ws, c| super::manage::list(c, &ws.root))
+}
+
+/// Deletes the YOLO folder only; the record stays and can build the same files again.
+#[tauri::command]
+pub fn delete_training_set_files(state: State<AppState>, id: String) -> AppResult<()> {
+    with_conn(&state.workspace, |ws, c| {
+        super::manage::delete_files(c, &ws.root, &id)
+    })
+}
+
+#[tauri::command]
+pub fn delete_training_set(state: State<AppState>, id: String) -> AppResult<()> {
+    with_conn_mut(&state.workspace, |ws, c| {
+        super::manage::delete_set(c, &ws.root, &id)
+    })
+}
+
 /// Links originals and writes labels off the main thread; the DB is locked only briefly.
 #[tauri::command]
 pub async fn build_training_set_files(
