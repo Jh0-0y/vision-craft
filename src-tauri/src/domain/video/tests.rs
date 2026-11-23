@@ -300,3 +300,122 @@ fn stage_copies_checks_and_cleans_up_rejections() {
         }
     }
 }
+
+/// Runs `extract-frames` in the real engine on a staged copy; returns status, result, frames.
+fn extract_real(
+    real: &crate::domain::training::files::tests::Real,
+    start: Map<String, Value>,
+    stop_after_first: bool,
+) -> (crate::domain::job::Status, Option<Value>, Vec<(u64, f64)>) {
+    use crate::domain::job::{Event, Runner};
+    let runner = std::sync::Arc::new(Runner::default());
+    let (tx, rx) = std::sync::mpsc::channel();
+    let tx = std::sync::Mutex::new(tx);
+    runner
+        .start(real.spec("video", start), move |ev| {
+            tx.lock().unwrap().send(ev).unwrap()
+        })
+        .unwrap();
+    let (mut frames, mut done) = (Vec::new(), None);
+    loop {
+        match rx.recv().unwrap() {
+            Event::Progress(p) => {
+                frames.extend(frames_of(&p));
+                if stop_after_first {
+                    runner.stop();
+                }
+            }
+            Event::Done(r) => done = Some(r),
+            Event::Status(s) if s.is_final() => return (s, done, frames),
+            _ => {}
+        }
+    }
+}
+
+/// The whole import with the real engine and our ffprobe on the security samples:
+/// `VC_ENGINE_PYTHON=… VC_FFPROBE=… VC_P6_SAMPLES=… cargo test -- --ignored real_video_import`.
+#[test]
+#[ignore]
+fn real_video_import() {
+    use crate::domain::job::Status;
+    let real = crate::domain::training::files::tests::Real::new();
+    let exe = std::path::PathBuf::from(std::env::var_os("VC_FFPROBE").expect("set VC_FFPROBE"));
+    let samples =
+        std::path::PathBuf::from(std::env::var_os("VC_P6_SAMPLES").expect("set VC_P6_SAMPLES"));
+    let mut e = env();
+    let free = 100 << 30;
+    for (name, every) in [("rot.mp4", 7), ("vfr.mp4", 1), ("vp9.webm", 10)] {
+        let s = stage(
+            &e.conn,
+            e.dir.path(),
+            &e.ds,
+            &samples.join(name),
+            &exe,
+            free,
+        )
+        .unwrap()
+        .unwrap_or_else(|p| panic!("{p:?}"));
+        let out = out_dir(&s).unwrap();
+        let start = start_message(&s, every, out.path(), free).unwrap();
+        let (status, done, frames) = extract_real(&real, start, false);
+        assert_eq!(status, Status::Done, "{name}");
+        let done = done.unwrap();
+        let want = kept(s.probe.packets, every);
+        assert_eq!(frames.len() as u64, want, "{name}");
+        assert!(frames.iter().all(|(i, _)| i % u64::from(every) == 0));
+        assert!(
+            frames.windows(2).all(|w| w[0].1 < w[1].1),
+            "{name}: times go up"
+        );
+        let (w, h) = s.frame_size();
+        let before = count(&e.conn, "SELECT count(*) FROM images");
+        assert_eq!(
+            register(&mut e.conn, s, every, &frames, &done, out.path()).unwrap() as u64,
+            want
+        );
+        let png: String = e
+            .conn
+            .query_row(
+                "SELECT file FROM images ORDER BY rowid DESC LIMIT 1",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let img = image::open(e.dir.path().join(png)).unwrap();
+        assert_eq!(
+            (img.width(), img.height()),
+            (w, h),
+            "{name}: rotated as OpenCV reads it"
+        );
+        assert_eq!(
+            count(&e.conn, "SELECT count(*) FROM images") - before,
+            want as i64
+        );
+    }
+    // Stopped mid-way: no frames left behind, nothing recorded, the copy goes.
+    let before = count(&e.conn, "SELECT count(*) FROM images");
+    let s = stage(
+        &e.conn,
+        e.dir.path(),
+        &e.ds,
+        &samples.join("big.mp4"),
+        &exe,
+        free,
+    )
+    .unwrap()
+    .unwrap_or_else(|p| panic!("{p:?}"));
+    let out = out_dir(&s).unwrap();
+    let start = start_message(&s, 1, out.path(), free).unwrap();
+    let (status, done, _) = extract_real(&real, start, true);
+    assert_eq!(status, Status::Done);
+    assert_eq!(done.unwrap()["stopped"], true);
+    assert_eq!(
+        std::fs::read_dir(out.path()).unwrap().count(),
+        0,
+        "partial frames removed"
+    );
+    let copy = s.path().to_path_buf();
+    drop((s, out));
+    assert!(!copy.exists());
+    assert_eq!(count(&e.conn, "SELECT count(*) FROM images"), before);
+}
