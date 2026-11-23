@@ -6,6 +6,7 @@ pub mod engine;
 pub mod job;
 pub mod labeling;
 pub mod media;
+pub mod run;
 pub mod settings;
 pub mod training;
 pub mod workspace;

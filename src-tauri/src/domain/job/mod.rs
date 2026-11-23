@@ -273,6 +273,20 @@ impl Runner {
     }
 }
 
+fn failed(
+    code: String,
+    message: String,
+    mut fields: serde_json::Map<String, serde_json::Value>,
+) -> Status {
+    fields.remove("job");
+    fields.remove("seq");
+    Status::Failed {
+        code,
+        message,
+        fields,
+    }
+}
+
 /// Reads the worker until its stdout closes and decides how the job ended.
 fn drive(
     live: &Live,
@@ -322,8 +336,12 @@ fn drive(
                 emit(Event::Status(Status::Running));
             }
             // A worker that can't even start (no torch, broken engine) says so before hello.
-            WorkerMsg::Failed { code, message } if !started => {
-                last = Some(Status::Failed { code, message });
+            WorkerMsg::Failed {
+                code,
+                message,
+                fields,
+            } if !started => {
+                last = Some(failed(code, message, fields));
             }
             _ if !started => {
                 last = fail("first message was not hello".into());
@@ -344,7 +362,11 @@ fn drive(
                 emit(Event::Done(result));
                 last = Some(Status::Done);
             }
-            WorkerMsg::Failed { code, message } => last = Some(Status::Failed { code, message }),
+            WorkerMsg::Failed {
+                code,
+                message,
+                fields,
+            } => last = Some(failed(code, message, fields)),
         }
     }
     wait_exit(live);
@@ -525,8 +547,24 @@ echo '{"type":"done","job":"j","seq":2,"result":{"ok":true}}'"#,
             s,
             Status::Failed {
                 code: "oom".into(),
-                message: "x".into()
+                message: "x".into(),
+                fields: Default::default()
             }
+        );
+    }
+
+    #[test]
+    fn failed_keeps_its_fields() {
+        let (s, _d) = run(&script(
+            r#"echo '{"type":"failed","job":"j","seq":1,"code":"checkpoint_rejected","message":"m","stage":5,"reason":"bad_tensor","names":["stride0:0"]}'"#,
+        ));
+        let Status::Failed { code, fields, .. } = s else {
+            panic!("{s:?}")
+        };
+        assert_eq!(code, "checkpoint_rejected");
+        assert_eq!(
+            serde_json::Value::Object(fields),
+            serde_json::json!({"stage": 5, "reason": "bad_tensor", "names": ["stride0:0"]})
         );
     }
 
@@ -551,7 +589,8 @@ echo '{"type":"done","job":"j","seq":2,"result":{"ok":true}}'"#,
             s,
             Status::Failed {
                 code: "internal".into(),
-                message: "no torch".into()
+                message: "no torch".into(),
+                fields: Default::default()
             }
         );
     }

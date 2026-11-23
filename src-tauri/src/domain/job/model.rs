@@ -46,6 +46,9 @@ pub enum WorkerMsg {
         code: String,
         #[serde(default)]
         message: String,
+        /// Extra fields, e.g. `checkpoint_rejected`'s `stage`/`reason`/`names` (also `job`, `seq`).
+        #[serde(flatten)]
+        fields: serde_json::Map<String, serde_json::Value>,
     },
     /// Reserved for binary frames (ADR-003 decision 8). Not sent yet.
     Frame,
@@ -76,6 +79,9 @@ pub enum Status {
     Failed {
         code: String,
         message: String,
+        /// The failed message's own fields besides `code`/`message` (`reason`, `stage`, …).
+        #[serde(skip_serializing_if = "serde_json::Map::is_empty")]
+        fields: serde_json::Map<String, serde_json::Value>,
     },
     /// Ended without a done/failed message (ADR-003 decision 7).
     Aborted,

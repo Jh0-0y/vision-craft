@@ -1,0 +1,1030 @@
+//! Training runs (D2): what Rust checks before a run, the worker's start message, and the run
+//! record and models after it (plan method 6). The training itself is ai's `train.py`.
+
+pub mod commands;
+mod model;
+pub mod repository;
+
+pub use model::{Model, NewRun, Run, RunState, RunWarning, StartWeights, Started};
+
+use crate::domain::job::{Event, Status};
+use crate::domain::training::{self, Warning};
+use crate::shared::error::{AppError, AppResult};
+use rusqlite::Connection;
+use serde_json::{Map, Value};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+/// Results live in `<workspace>/runs/<run id>` (Ultralytics `project`/`name`).
+pub const RUNS_DIR: &str = "runs";
+
+/// The run this app is training now; opening a workspace leaves it `running`.
+static ACTIVE: Mutex<Option<String>> = Mutex::new(None);
+
+pub fn run_dir(root: &Path, id: &str) -> PathBuf {
+    root.join(RUNS_DIR).join(id)
+}
+
+fn checkpoint(root: &Path, id: &str) -> PathBuf {
+    run_dir(root, id).join("weights").join("checkpoint.pt")
+}
+
+/// What Rust settled before starting (plan method 6, `start_training` checks).
+#[derive(Debug)]
+pub struct Prepared {
+    pub weights: PathBuf,
+    /// Whether `weights` was scrubbed; `false` makes the worker scrub it first.
+    pub cleaned: bool,
+    pub start_weights: String,
+    pub classes: String,
+    pub warnings: Vec<RunWarning>,
+}
+
+/// Checks a new run and finds its start weights. `pretrained` maps a start-weight file name
+/// to its downloaded path (`None` when it isn't a start weight of this app).
+pub fn prepare(
+    conn: &Connection,
+    root: &Path,
+    new: &NewRun,
+    pretrained: &dyn Fn(&str) -> Option<PathBuf>,
+) -> AppResult<Prepared> {
+    if new.epochs == 0 || !(320..=1280).contains(&new.imgsz) || !new.imgsz.is_multiple_of(32) {
+        return Err(AppError::InvalidInput(
+            "epochs >= 1, imgsz a multiple of 32 in 320-1280".into(),
+        ));
+    }
+    if new.batch == 0 || new.batch < -1 {
+        return Err(AppError::InvalidInput("batch is a size or -1".into()));
+    }
+    let set = training::repository::get(conn, &new.set_id)?
+        .ok_or_else(|| AppError::InvalidInput("unknown training set".into()))?;
+    if set.files != "ready"
+        || !root
+            .join(training::files::DIR)
+            .join(&set.id)
+            .join("data.yaml")
+            .is_file()
+    {
+        return Err(AppError::SetFilesMissing);
+    }
+    if training::summary(conn, &set.id)?
+        .warnings
+        .contains(&Warning::NoTrainBoxes)
+    {
+        return Err(AppError::NoTrainBoxes);
+    }
+    let mut warnings = Vec::new();
+    let (weights, cleaned, start_weights) = match &new.weights {
+        StartWeights::Pretrained { file } => {
+            let p = pretrained(file)
+                .filter(|p| p.is_file())
+                .ok_or(AppError::WeightsMissing)?;
+            (p, true, format!("pretrained:{file}"))
+        }
+        StartWeights::Model { id } => {
+            let (m, cleaned) =
+                repository::detect_model(conn, id)?.ok_or(AppError::WeightsMissing)?;
+            let p = crate::domain::workspace::resolve_inside(root, &m.file)
+                .map_err(|_| AppError::WeightsMissing)?;
+            if !p.is_file() {
+                return Err(AppError::WeightsMissing);
+            }
+            match repository::val_mixed(conn, id, &set.id)? {
+                0 => {}
+                images => warnings.push(RunWarning::ValMixed { images }),
+            }
+            (p, cleaned, format!("model:{id}"))
+        }
+    };
+    if let Some(t) = set.tile.as_ref().filter(|t| t.size != new.imgsz) {
+        warnings.push(RunWarning::ImgszNotTile {
+            imgsz: new.imgsz,
+            tile: t.size,
+        });
+    }
+    Ok(Prepared {
+        weights,
+        cleaned,
+        start_weights,
+        classes: serde_json::to_string(&set.classes).expect("plain data"),
+        warnings,
+    })
+}
+
+/// The new-run start message (plan "시작 메시지"); `max_bytes` is added by `engine::job_spec`.
+pub fn start_message(
+    root: &Path,
+    id: &str,
+    new: &NewRun,
+    p: &Prepared,
+    device: &str,
+) -> Map<String, Value> {
+    let data = root
+        .join(training::files::DIR)
+        .join(&new.set_id)
+        .join("data.yaml");
+    let v = serde_json::json!({
+        "kind": "train",
+        "data": data, "project": root.join(RUNS_DIR), "name": id,
+        "weights": p.weights, "resume": false, "cleaned": p.cleaned,
+        "epochs": new.epochs, "imgsz": new.imgsz, "batch": new.batch, "seed": new.seed,
+        "device": device,
+    });
+    let Value::Object(m) = v else { unreachable!() };
+    m
+}
+
+/// The same training as an Ultralytics CLI line (PM decision 5: function and test only).
+/// Paths are single-quoted for a POSIX shell.
+pub fn yolo_command(start: &Map<String, Value>) -> String {
+    let q = |k: &str| {
+        let s = match &start[k] {
+            Value::String(s) => s.clone(),
+            v => v.to_string(),
+        };
+        if s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || "/._-:".contains(c))
+        {
+            s
+        } else {
+            format!("'{}'", s.replace('\'', r"'\''"))
+        }
+    };
+    format!(
+        "yolo detect train data={} model={} project={} name={} exist_ok=True epochs={} imgsz={} \
+         batch={} seed={} device={}",
+        q("data"),
+        q("weights"),
+        q("project"),
+        q("name"),
+        q("epochs"),
+        q("imgsz"),
+        q("batch"),
+        q("seed"),
+        q("device")
+    )
+}
+
+/// The record after a run ended, from its final status (plan method 6 table).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Outcome {
+    pub state: RunState,
+    pub stopped_at_epoch: Option<u32>,
+    pub epochs_done: Option<u32>,
+    pub cleaned: bool,
+    pub fail_code: Option<String>,
+    pub fail_reason: Option<String>,
+}
+
+fn as_u32(v: Option<&Value>) -> Option<u32> {
+    v.and_then(Value::as_u64)
+        .and_then(|n| u32::try_from(n).ok())
+}
+
+pub fn outcome(
+    end: &Status,
+    done: Option<&Value>,
+    resume: bool,
+    checkpoint_epoch: Option<u32>,
+) -> Outcome {
+    let kept = |yes| {
+        if checkpoint_epoch.is_some() {
+            yes
+        } else {
+            RunState::NoModel
+        }
+    };
+    let base = |state| Outcome {
+        state,
+        stopped_at_epoch: None,
+        epochs_done: None,
+        cleaned: false,
+        fail_code: None,
+        fail_reason: None,
+    };
+    match (end, done) {
+        (Status::Done, Some(r)) => {
+            let stopped = r.get("stopped").and_then(Value::as_bool) != Some(false);
+            Outcome {
+                state: if stopped {
+                    kept(RunState::Stopped)
+                } else {
+                    RunState::Done
+                },
+                // null: stopped before the first epoch ("시작 전에 중지됨").
+                stopped_at_epoch: if stopped {
+                    as_u32(r.get("stopped_at_epoch"))
+                } else {
+                    None
+                },
+                epochs_done: as_u32(r.get("epochs_done")),
+                cleaned: r.get("cleaned").and_then(Value::as_bool) == Some(true),
+                fail_code: None,
+                fail_reason: None,
+            }
+        }
+        (Status::Failed { code, fields, .. }, _) => {
+            let resume_refused = resume && (code == "checkpoint_rejected" || code == "wrong_task");
+            let state = if code == "cannot_resume" || resume_refused {
+                RunState::CannotResume
+            } else {
+                RunState::Failed
+            };
+            let reason = match (fields.get("stage"), fields.get("reason")) {
+                (Some(stage), Some(Value::String(r))) => Some(format!("{stage}:{r}")),
+                (_, Some(Value::String(r))) => Some(r.clone()),
+                _ => None,
+            };
+            Outcome {
+                fail_code: Some(code.clone()),
+                fail_reason: reason,
+                ..base(state)
+            }
+        }
+        (Status::UpdateNeeded { .. }, _) => Outcome {
+            fail_code: Some("update_needed".into()),
+            ..base(RunState::Failed)
+        },
+        // Aborted, Killed, ProtocolError, or done without a result: ended without a done message.
+        _ => base(kept(RunState::Cut)),
+    }
+}
+
+/// `p` resolved, if it is a file inside `dir` (the run's result folder).
+fn inside(dir: &Path, p: &str) -> Option<PathBuf> {
+    let p = Path::new(p).canonicalize().ok()?;
+    (p.is_file() && p.starts_with(dir.canonicalize().ok()?)).then_some(p)
+}
+
+/// Follows one run's job events and keeps its record (plan method 6).
+pub struct Tracker {
+    pub root: PathBuf,
+    pub id: String,
+    pub resume: bool,
+    pub imgsz: u32,
+    checkpoint_epoch: Option<u32>,
+    done: Option<Value>,
+}
+
+impl Tracker {
+    pub fn new(
+        root: PathBuf,
+        id: String,
+        resume: bool,
+        imgsz: u32,
+        checkpoint_epoch: Option<u32>,
+    ) -> Self {
+        Tracker {
+            root,
+            id,
+            resume,
+            imgsz,
+            checkpoint_epoch,
+            done: None,
+        }
+    }
+
+    /// Records what `ev` changes. Returns the final state once the job ended.
+    pub fn on_event(&mut self, conn: &Connection, ev: &Event) -> AppResult<Option<RunState>> {
+        match ev {
+            Event::Hello(h) => repository::set_ultralytics(conn, &self.id, &h.ultralytics)?,
+            Event::Progress(m) => {
+                if let Some(epoch) = as_u32(m.get("epoch_end")) {
+                    let at = m.get("checkpoint").and_then(Value::as_str).map(Path::new);
+                    if at == Some(checkpoint(&self.root, &self.id).as_path()) {
+                        self.checkpoint_epoch = Some(epoch);
+                        repository::set_checkpoint_epoch(conn, &self.id, epoch)?;
+                    } else {
+                        log::warn!(
+                            "run {}: epoch_end checkpoint {at:?} is not the run's; ignored",
+                            self.id
+                        );
+                    }
+                }
+            }
+            Event::Done(r) => self.done = Some(r.clone()),
+            Event::Status(s) if s.is_final() => return self.finish(conn, s).map(Some),
+            Event::Status(_) => {}
+        }
+        Ok(None)
+    }
+
+    fn finish(&self, conn: &Connection, end: &Status) -> AppResult<RunState> {
+        let o = outcome(end, self.done.as_ref(), self.resume, self.checkpoint_epoch);
+        let dir = run_dir(&self.root, &self.id);
+        let file = |k: &str| {
+            let p = self.done.as_ref()?.get(k)?.as_str()?;
+            let found = inside(&dir, p);
+            if found.is_none() {
+                log::warn!(
+                    "run {}: {k} {p:?} is not a file in the run folder; ignored",
+                    self.id
+                );
+            }
+            found
+        };
+        let args = file("args_yaml").and_then(|p| std::fs::read_to_string(p).ok());
+        let now = crate::domain::dataset::now_ms();
+        repository::finish(
+            conn,
+            &self.id,
+            &repository::End {
+                state: o.state,
+                stopped_at_epoch: o.stopped_at_epoch,
+                epochs_done: o.epochs_done,
+                cleaned: o.cleaned,
+                fail_code: o.fail_code.as_deref(),
+                fail_reason: o.fail_reason.as_deref(),
+                args_yaml: args.as_deref(),
+                ended_at: now,
+            },
+        )?;
+        if o.state == RunState::Done {
+            let root = self.root.canonicalize()?;
+            for kind in ["best", "last"] {
+                let Some(p) = file(kind) else { continue };
+                let rel = p
+                    .strip_prefix(&root)
+                    .expect("inside the run folder")
+                    .to_string_lossy();
+                repository::insert_model(
+                    conn,
+                    &repository::NewModel {
+                        id: &crate::domain::dataset::new_id(),
+                        run_id: &self.id,
+                        kind,
+                        file: &rel.replace('\\', "/"),
+                        imgsz: self.imgsz,
+                        created_at: now,
+                    },
+                )?;
+            }
+        }
+        Ok(o.state)
+    }
+}
+
+/// Marks this app's run as the one training now (`None` when it ended).
+pub fn set_active(id: Option<String>) {
+    *ACTIVE.lock().unwrap() = id;
+}
+
+/// On workspace open: runs left `running` with no job behind them become `cut`/`no_model`.
+pub fn recover(conn: &Connection) -> AppResult<usize> {
+    let active = ACTIVE.lock().unwrap().clone();
+    repository::recover(conn, active.as_deref(), crate::domain::dataset::now_ms())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::job::Hello;
+    use crate::domain::labeling;
+    use crate::domain::training::files::{self, tests as ft};
+    use crate::domain::training::model::TileSettings;
+    use serde_json::json;
+
+    struct T {
+        e: ft::Env,
+        set: String,
+        weights: PathBuf,
+    }
+
+    /// A built tiled set (T=320; "big" with a box in train, "small" negative in val) and a
+    /// downloaded pretrained file.
+    fn ready() -> T {
+        let (e, set) = ft::tiled_env();
+        files::build(&e.root(), &e.db, &set, false, &ft::fake_tiler).unwrap();
+        let weights = e.root().join("yolo26n.pt");
+        std::fs::write(&weights, "pt").unwrap();
+        T { e, set, weights }
+    }
+
+    fn new(t: &T, weights: StartWeights) -> NewRun {
+        NewRun {
+            set_id: t.set.clone(),
+            weights,
+            epochs: 2,
+            imgsz: 320,
+            batch: 4,
+            seed: 0,
+        }
+    }
+
+    fn pre() -> StartWeights {
+        StartWeights::Pretrained {
+            file: "yolo26n.pt".into(),
+        }
+    }
+
+    fn prep(t: &T, n: &NewRun) -> AppResult<Prepared> {
+        let w = t.weights.clone();
+        let pretrained = move |f: &str| (f == "yolo26n.pt").then(|| w.clone());
+        prepare(&t.e.db.lock().unwrap(), &t.e.root(), n, &pretrained)
+    }
+
+    /// Inserts a `running` run as start_training does and returns its tracker.
+    fn begin(t: &T, n: &NewRun) -> (String, Tracker) {
+        let p = prep(t, n).unwrap();
+        let id = crate::domain::dataset::new_id();
+        repository::insert(
+            &t.e.db.lock().unwrap(),
+            &repository::NewRow {
+                id: &id,
+                set_id: &n.set_id,
+                start_weights: &p.start_weights,
+                epochs: n.epochs,
+                imgsz: n.imgsz,
+                batch: n.batch,
+                seed: n.seed,
+                device: "mps",
+                variant: "mac-arm64",
+                lock_sha256: "abc",
+                classes: &p.classes,
+                created_at: 1,
+            },
+        )
+        .unwrap();
+        (
+            id.clone(),
+            Tracker::new(t.e.root(), id, false, n.imgsz, None),
+        )
+    }
+
+    fn feed(t: &T, tr: &mut Tracker, evs: &[Event]) -> Option<RunState> {
+        let c = t.e.db.lock().unwrap();
+        evs.iter()
+            .map(|ev| tr.on_event(&c, ev).unwrap())
+            .last()
+            .flatten()
+    }
+
+    fn get(t: &T, id: &str) -> Run {
+        repository::get(&t.e.db.lock().unwrap(), id)
+            .unwrap()
+            .unwrap()
+    }
+
+    fn epoch_end(t: &T, id: &str, n: u32) -> Event {
+        let ck = checkpoint(&t.e.root(), id);
+        let Value::Object(m) =
+            json!({"epoch_end": n, "checkpoint": ck, "metrics": {"box_loss": 1.0}})
+        else {
+            unreachable!()
+        };
+        Event::Progress(m)
+    }
+
+    /// The files a finished train.py leaves, and its done.result.
+    fn finished(t: &T, id: &str, stopped: bool, at: Option<u32>) -> Value {
+        let w = run_dir(&t.e.root(), id).join("weights");
+        std::fs::create_dir_all(&w).unwrap();
+        for f in ["best.pt", "last.pt"] {
+            std::fs::write(w.join(f), "pt").unwrap();
+        }
+        std::fs::write(
+            run_dir(&t.e.root(), id).join("args.yaml"),
+            "distill_model: null\n",
+        )
+        .unwrap();
+        json!({
+            "epochs_done": 2, "stopped_at_epoch": at, "stopped": stopped, "cleaned": true,
+            "last": w.join("last.pt"), "best": w.join("best.pt"),
+            "args_yaml": run_dir(&t.e.root(), id).join("args.yaml"),
+        })
+    }
+
+    #[test]
+    fn a_finished_run_is_done_with_two_models() {
+        let t = ready();
+        let (id, mut tr) = begin(&t, &new(&t, pre()));
+        let hello = Hello {
+            protocol: 1,
+            python: "3.13.14".into(),
+            python_full: String::new(),
+            torch: String::new(),
+            ultralytics: "8.4.215".into(),
+            device: "mps".into(),
+            lock_sha256: "abc".into(),
+        };
+        let done = finished(&t, &id, false, None);
+        let end = feed(
+            &t,
+            &mut tr,
+            &[
+                Event::Hello(hello),
+                epoch_end(&t, &id, 1),
+                epoch_end(&t, &id, 2),
+                Event::Done(done),
+                Event::Status(Status::Done),
+            ],
+        );
+        assert_eq!(end, Some(RunState::Done));
+        let r = get(&t, &id);
+        assert_eq!(
+            (r.state, r.epochs_done, r.cleaned),
+            (RunState::Done, 2, true)
+        );
+        assert_eq!(r.ultralytics.as_deref(), Some("8.4.215"));
+        let c = t.e.db.lock().unwrap();
+        let models = repository::detect_models(&c).unwrap();
+        let mut kinds: Vec<_> = models
+            .iter()
+            .map(|m| (m.kind.as_str(), m.file.as_str()))
+            .collect();
+        kinds.sort();
+        let (b, l) = (
+            format!("runs/{id}/weights/best.pt"),
+            format!("runs/{id}/weights/last.pt"),
+        );
+        assert_eq!(kinds, [("best", b.as_str()), ("last", l.as_str())]);
+        assert_eq!(models[0].tile_size, Some(320)); // copied from the set (ADR-004 decision 8)
+        let args: String = c
+            .query_row(
+                "SELECT args_yaml FROM training_runs WHERE id = ?1",
+                [&id],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(args, "distill_model: null\n");
+    }
+
+    #[test]
+    fn stopped_runs_keep_or_lose_their_checkpoint() {
+        let t = ready();
+        // Stopped in epoch 2 after epoch 1 was saved: resumable.
+        let (id, mut tr) = begin(&t, &new(&t, pre()));
+        let done = finished(&t, &id, true, Some(2));
+        feed(
+            &t,
+            &mut tr,
+            &[
+                epoch_end(&t, &id, 1),
+                Event::Done(done),
+                Event::Status(Status::Done),
+            ],
+        );
+        let r = get(&t, &id);
+        assert_eq!(
+            (r.state, r.stopped_at_epoch, r.checkpoint_epoch),
+            (RunState::Stopped, Some(2), Some(1))
+        );
+        // Stopped before the first epoch: no model, stopped_at_epoch null.
+        let (id, mut tr) = begin(&t, &new(&t, pre()));
+        let r0 = json!({"epochs_done": 0, "stopped_at_epoch": null, "stopped": true, "cleaned": true,
+                        "last": null, "best": null, "args_yaml": null});
+        feed(&t, &mut tr, &[Event::Done(r0), Event::Status(Status::Done)]);
+        let r = get(&t, &id);
+        assert_eq!(
+            (r.state, r.stopped_at_epoch, r.checkpoint_epoch),
+            (RunState::NoModel, None, None)
+        );
+        assert!(
+            repository::detect_models(&t.e.db.lock().unwrap())
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn a_killed_run_is_cut_and_not_cleaned() {
+        let t = ready();
+        let (id, mut tr) = begin(&t, &new(&t, pre()));
+        let end = feed(
+            &t,
+            &mut tr,
+            &[
+                epoch_end(&t, &id, 1),
+                epoch_end(&t, &id, 2),
+                Event::Status(Status::Killed),
+            ],
+        );
+        assert_eq!(end, Some(RunState::Cut));
+        let r = get(&t, &id);
+        assert_eq!(
+            (r.checkpoint_epoch, r.epochs_done, r.cleaned),
+            (Some(2), 2, false)
+        );
+        // Aborted before any epoch_end: nothing to resume.
+        let (id, mut tr) = begin(&t, &new(&t, pre()));
+        assert_eq!(
+            feed(&t, &mut tr, &[Event::Status(Status::Aborted)]),
+            Some(RunState::NoModel)
+        );
+        assert_eq!(get(&t, &id).state, RunState::NoModel);
+    }
+
+    #[test]
+    fn paths_outside_the_run_folder_are_ignored() {
+        let t = ready();
+        let (id, mut tr) = begin(&t, &new(&t, pre()));
+        let Value::Object(m) =
+            json!({"epoch_end": 1, "checkpoint": t.e.root().join("x/checkpoint.pt")})
+        else {
+            unreachable!()
+        };
+        let mut done = finished(&t, &id, false, None);
+        std::fs::write(t.e.root().join("evil.pt"), "pt").unwrap();
+        done["best"] = json!(t.e.root().join("evil.pt"));
+        done["last"] = json!(run_dir(&t.e.root(), &id).join("weights/../../../evil.pt"));
+        feed(
+            &t,
+            &mut tr,
+            &[
+                Event::Progress(m),
+                Event::Done(done),
+                Event::Status(Status::Done),
+            ],
+        );
+        assert_eq!(get(&t, &id).checkpoint_epoch, None);
+        assert!(
+            repository::detect_models(&t.e.db.lock().unwrap())
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn failures_map_to_their_states() {
+        let failed = |code: &str, fields: Value| Status::Failed {
+            code: code.into(),
+            message: String::new(),
+            fields: fields.as_object().unwrap().clone(),
+        };
+        let rejected = failed(
+            "checkpoint_rejected",
+            json!({"stage": 3, "reason": "unsupported_kind"}),
+        );
+        let o = outcome(&rejected, None, false, None);
+        assert_eq!(
+            (o.state, o.fail_reason.as_deref()),
+            (RunState::Failed, Some("3:unsupported_kind"))
+        );
+        assert_eq!(
+            outcome(&rejected, None, true, Some(2)).state,
+            RunState::CannotResume
+        );
+        let o = outcome(
+            &failed("cannot_resume", json!({"reason": "finished"})),
+            None,
+            true,
+            Some(2),
+        );
+        assert_eq!(
+            (o.state, o.fail_reason.as_deref()),
+            (RunState::CannotResume, Some("finished"))
+        );
+        assert_eq!(
+            outcome(&failed("wrong_task", json!({})), None, true, None).state,
+            RunState::CannotResume
+        );
+        for code in ["out_of_memory", "data_error", "internal"] {
+            assert_eq!(
+                outcome(&failed(code, json!({})), None, false, Some(1)).state,
+                RunState::Failed
+            );
+        }
+        let pe = Status::ProtocolError {
+            detail: String::new(),
+        };
+        assert_eq!(outcome(&pe, None, false, Some(1)).state, RunState::Cut);
+        assert_eq!(
+            outcome(&Status::Done, None, false, Some(1)).state,
+            RunState::Cut
+        );
+    }
+
+    #[test]
+    fn opening_the_workspace_cuts_runs_whose_app_died() {
+        let t = ready();
+        let (a, mut tr) = begin(&t, &new(&t, pre()));
+        feed(&t, &mut tr, &[epoch_end(&t, &a, 3)]);
+        let (b, _) = begin(&t, &new(&t, pre()));
+        let (c, _) = begin(&t, &new(&t, pre()));
+        // `c` is this app's running job; the other two were left by an app that died.
+        assert_eq!(
+            repository::recover(&t.e.db.lock().unwrap(), Some(&c), 9).unwrap(),
+            2
+        );
+        assert_eq!(
+            (get(&t, &a).state, get(&t, &a).cleaned),
+            (RunState::Cut, false)
+        );
+        assert_eq!(get(&t, &b).state, RunState::NoModel);
+        assert_eq!(get(&t, &c).state, RunState::Running);
+    }
+
+    #[test]
+    fn start_checks() {
+        let t = ready();
+        let mut n = new(&t, pre());
+        n.imgsz = 330;
+        assert!(matches!(prep(&t, &n), Err(AppError::InvalidInput(_))));
+        n.imgsz = 640;
+        let p = prep(&t, &n).unwrap();
+        assert_eq!(
+            p.warnings,
+            [RunWarning::ImgszNotTile {
+                imgsz: 640,
+                tile: 320
+            }]
+        );
+        let missing = new(
+            &t,
+            StartWeights::Pretrained {
+                file: "yolo26x.pt".into(),
+            },
+        );
+        assert!(matches!(prep(&t, &missing), Err(AppError::WeightsMissing)));
+        // A model of another task is not offered and can't be picked.
+        t.e.db.lock().unwrap().execute_batch(
+            "INSERT INTO training_runs (id, set_id, start_weights, epochs, imgsz, batch, seed, device,
+               variant, lock_sha256, classes, state, created_at)
+             SELECT 'r0', id, 'x', 1, 320, 1, 0, 'mps', 'mac-arm64', 'a', '[]', 'done', 0 FROM training_sets;
+             INSERT INTO models (id, run_id, kind, file, classes, imgsz, task, created_at)
+             VALUES ('seg', 'r0', 'best', 'yolo26n.pt', '[]', 320, 'segment', 0);",
+        )
+        .unwrap();
+        assert!(
+            repository::detect_models(&t.e.db.lock().unwrap())
+                .unwrap()
+                .is_empty()
+        );
+        let seg = new(&t, StartWeights::Model { id: "seg".into() });
+        assert!(matches!(prep(&t, &seg), Err(AppError::WeightsMissing)));
+        // Files not built.
+        let other = ft::set(&t.e, None);
+        let unbuilt = NewRun {
+            set_id: other,
+            ..new(&t, pre())
+        };
+        assert!(matches!(prep(&t, &unbuilt), Err(AppError::SetFilesMissing)));
+    }
+
+    #[test]
+    fn no_boxes_in_train_blocks() {
+        let t = ready();
+        let rev: i64 =
+            t.e.db
+                .lock()
+                .unwrap()
+                .query_row(
+                    "SELECT MAX(rev) FROM label_revisions WHERE image_id = 'big'",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+        labeling::save(&mut t.e.db.lock().unwrap(), "big", Some(rev), &[], true).unwrap();
+        let set = ft::set(
+            &t.e,
+            Some(TileSettings {
+                size: 320,
+                stride: 256,
+                keep_pct: 10,
+                empty: crate::domain::training::model::EmptyTiles::All,
+            }),
+        );
+        files::build(&t.e.root(), &t.e.db, &set, false, &ft::fake_tiler).unwrap();
+        let n = NewRun {
+            set_id: set,
+            ..new(&t, pre())
+        };
+        assert!(matches!(prep(&t, &n), Err(AppError::NoTrainBoxes)));
+    }
+
+    #[test]
+    fn a_model_start_passes_its_cleaned_state_and_warns_on_val_mixing() {
+        let t = ready();
+        let (id, mut tr) = begin(&t, &new(&t, pre()));
+        let mut done = finished(&t, &id, false, None);
+        done["cleaned"] = json!(false);
+        feed(
+            &t,
+            &mut tr,
+            &[Event::Done(done), Event::Status(Status::Done)],
+        );
+        let model = repository::detect_models(&t.e.db.lock().unwrap()).unwrap()[0]
+            .id
+            .clone();
+        // A second set whose val holds "big", the first set's train image.
+        ft::add(&t.e, "c");
+        let car = t.e.car.clone();
+        labeling::save(
+            &mut t.e.db.lock().unwrap(),
+            "c",
+            None,
+            &[ft::bx(&car, 0.0, 0.0, 50.0, 50.0)],
+            false,
+        )
+        .unwrap();
+        let seed = (0..1000)
+            .find(|&s| {
+                training::split_of(s, "big", 50) == training::model::Split::Val
+                    && training::split_of(s, "c", 50) == training::model::Split::Train
+            })
+            .unwrap();
+        let new_set = crate::domain::training::NewTrainingSet {
+            name: "b".into(),
+            dataset_id: t.e.ds.clone(),
+            seed,
+            val_pct: 50,
+            tile: None,
+            bg_warn_pct: 50,
+        };
+        let b = training::create(&mut t.e.db.lock().unwrap(), &new_set)
+            .unwrap()
+            .id;
+        files::build(&t.e.root(), &t.e.db, &b, false, &ft::fake_tiler).unwrap();
+        let n = NewRun {
+            set_id: b,
+            ..new(&t, StartWeights::Model { id: model })
+        };
+        let p = prep(&t, &n).unwrap();
+        assert_eq!(p.warnings, [RunWarning::ValMixed { images: 1 }]);
+        assert!(!p.cleaned);
+        let start = start_message(&t.e.root(), "r1", &n, &p, "mps");
+        assert_eq!(start["cleaned"], json!(false));
+        assert_eq!(start["resume"], json!(false));
+    }
+
+    #[test]
+    fn start_message_and_yolo_command() {
+        let root = Path::new("/ws");
+        let n = NewRun {
+            set_id: "s1".into(),
+            weights: StartWeights::Pretrained {
+                file: "yolo26n.pt".into(),
+            },
+            epochs: 100,
+            imgsz: 640,
+            batch: 16,
+            seed: 0,
+        };
+        let p = Prepared {
+            weights: "/data/components/weights/yolo26n.pt".into(),
+            cleaned: true,
+            start_weights: String::new(),
+            classes: String::new(),
+            warnings: vec![],
+        };
+        let start = start_message(root, "r1", &n, &p, "mps");
+        assert_eq!(
+            Value::Object(start.clone()),
+            json!({"kind": "train", "data": "/ws/training-sets/s1/data.yaml", "project": "/ws/runs",
+                   "name": "r1", "weights": "/data/components/weights/yolo26n.pt", "resume": false,
+                   "cleaned": true, "epochs": 100, "imgsz": 640, "batch": 16, "seed": 0, "device": "mps"})
+        );
+        assert_eq!(
+            yolo_command(&start),
+            "yolo detect train data=/ws/training-sets/s1/data.yaml model=/data/components/weights/yolo26n.pt \
+             project=/ws/runs name=r1 exist_ok=True epochs=100 imgsz=640 batch=16 seed=0 device=mps"
+        );
+        let mut odd = start.clone();
+        odd["project"] = json!("/my runs/it's");
+        assert!(yolo_command(&odd).contains(r"project='/my runs/it'\''s'"));
+    }
+
+    /// Real worker and engine, small data, 2 epochs:
+    /// `VC_ENGINE_PYTHON=<engine venv python> VC_START_PT=<yolo26n.pt> cargo test -- --ignored train_real --nocapture`.
+    #[test]
+    #[ignore]
+    fn train_real() {
+        use crate::domain::job::Runner;
+        let real = ft::Real::new();
+        let (e, set) = ft::tiled_env();
+        ft::real_sources(&e);
+        files::build(&e.root(), &e.db, &set, false, &ft::fake_tiler).unwrap();
+        let weights = PathBuf::from(std::env::var_os("VC_START_PT").expect("set VC_START_PT"));
+        let t = T { e, set, weights };
+        let mut n = new(&t, pre());
+        n.batch = 2;
+        let p = prep(&t, &n).unwrap();
+        let (id, tr) = begin(&t, &n);
+        let start = start_message(&t.e.root(), &id, &n, &p, "cpu");
+        let command = yolo_command(&start);
+        let (tx, rx) = std::sync::mpsc::channel();
+        let tx = Mutex::new(tx);
+        Runner::default()
+            .start(real.spec(&id, start), move |ev| {
+                tx.lock().unwrap().send(ev).unwrap()
+            })
+            .unwrap();
+        let mut tr = tr;
+        let mut epoch_ends = 0;
+        let end = loop {
+            let ev = rx.recv().unwrap();
+            if let Event::Progress(m) = &ev {
+                epoch_ends += m.contains_key("epoch_end") as u32;
+            }
+            if let Some(end) = feed(&t, &mut tr, &[ev]) {
+                break end;
+            }
+        };
+        let log = std::fs::read_dir(real.data.path().join("logs"))
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        assert_eq!(
+            end,
+            RunState::Done,
+            "{}",
+            std::fs::read_to_string(log).unwrap_or_default()
+        );
+        assert_eq!(epoch_ends, 2);
+        let r = get(&t, &id);
+        assert_eq!(
+            (r.epochs_done, r.cleaned, r.checkpoint_epoch),
+            (2, true, Some(2))
+        );
+        let models = repository::detect_models(&t.e.db.lock().unwrap()).unwrap();
+        assert_eq!(models.len(), 2);
+        assert!(
+            !run_dir(&t.e.root(), &id)
+                .join("weights/checkpoint.pt")
+                .exists()
+        );
+        let args: String =
+            t.e.db
+                .lock()
+                .unwrap()
+                .query_row(
+                    "SELECT args_yaml FROM training_runs WHERE id = ?1",
+                    [&id],
+                    |r| r.get(0),
+                )
+                .unwrap();
+        assert!(args.lines().any(|l| l == "distill_model: null"), "{args}");
+        let pretrained = args.lines().find(|l| l.starts_with("pretrained:")).unwrap();
+        assert!(!pretrained.contains('/'), "{pretrained}");
+
+        // The finished .pt files hold no paths and no git info.
+        let root = t.e.root().to_string_lossy().into_owned();
+        for m in &models {
+            let script = "import sys, torch\n\
+                          c = torch.load(sys.argv[1], map_location='cpu', weights_only=False)\n\
+                          print(repr(c.get('git')), repr(c.get('train_args')))\n";
+            let out = std::process::Command::new(&real.python)
+                .args(["-I", "-B", "-c", script])
+                .arg(t.e.root().join(&m.file))
+                .env_clear()
+                // A full load to read every field; this test trusts the file it just made.
+                .envs(
+                    crate::domain::job::worker_env(real.data.path())
+                        .into_iter()
+                        .filter(|(k, _)| *k != "TORCH_FORCE_WEIGHTS_ONLY_LOAD"),
+                )
+                .output()
+                .unwrap();
+            let text = String::from_utf8_lossy(&out.stdout);
+            println!("{}: {text}", m.kind);
+            assert!(
+                out.status.success(),
+                "{}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            assert!(
+                !text.contains(&root),
+                "{} still names the workspace: {text}",
+                m.kind
+            );
+            assert!(
+                text.starts_with("None") || text.starts_with("{}"),
+                "git: {text}"
+            );
+        }
+
+        // The same training from the yolo command gives the same args.yaml (paths aside).
+        let other = tempfile::tempdir().unwrap();
+        let cli = command.replace(
+            &format!("project={}", t.e.root().join(RUNS_DIR).display()),
+            &format!("project={}", other.path().display()),
+        );
+        let yolo = real.python.with_file_name("yolo");
+        let out = std::process::Command::new(&yolo)
+            .args(cli.split(' ').skip(1))
+            .current_dir(other.path())
+            .env_clear()
+            .envs(crate::domain::job::worker_env(real.data.path()))
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let cli_args = std::fs::read_to_string(other.path().join(&id).join("args.yaml")).unwrap();
+        let strip = |a: &str| -> Vec<String> {
+            a.lines()
+                .filter(|l| {
+                    !["project:", "save_dir:", "model:"]
+                        .iter()
+                        .any(|k| l.starts_with(k))
+                })
+                .map(str::to_owned)
+                .collect()
+        };
+        assert_eq!(strip(&args), strip(&cli_args));
+    }
+}

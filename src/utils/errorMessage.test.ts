@@ -21,6 +21,9 @@ const errors = {
   ENGINE_UNSUPPORTED: "engine unsupported",
   ENGINE_MISSING: "engine missing",
   JOB_FAILED: "job failed",
+  SET_FILES_MISSING: "set files missing",
+  NO_TRAIN_BOXES: "no train boxes",
+  WEIGHTS_MISSING: "weights missing",
   UNKNOWN: "unknown",
   dismiss: "dismiss",
 };

@@ -1,0 +1,123 @@
+use serde::{Deserialize, Serialize};
+
+/// What training starts from (D2): an official pretrained file or a model this app made.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum StartWeights {
+    /// A start weight from `components.json`, by file name (e.g. `yolo26n.pt`).
+    Pretrained {
+        file: String,
+    },
+    Model {
+        id: String,
+    },
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewRun {
+    pub set_id: String,
+    pub weights: StartWeights,
+    pub epochs: u32,
+    pub imgsz: u32,
+    /// Ultralytics `batch`: a size, or -1 for auto.
+    pub batch: i32,
+    pub seed: u32,
+}
+
+/// How a run ended (plan method 6, "끝난 뒤 상태").
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RunState {
+    Running,
+    Done,
+    Stopped,
+    Cut,
+    NoModel,
+    CannotResume,
+    Failed,
+}
+
+impl RunState {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            RunState::Running => "running",
+            RunState::Done => "done",
+            RunState::Stopped => "stopped",
+            RunState::Cut => "cut",
+            RunState::NoModel => "no_model",
+            RunState::CannotResume => "cannot_resume",
+            RunState::Failed => "failed",
+        }
+    }
+
+    pub fn parse(s: &str) -> RunState {
+        match s {
+            "running" => RunState::Running,
+            "done" => RunState::Done,
+            "stopped" => RunState::Stopped,
+            "cut" => RunState::Cut,
+            "no_model" => RunState::NoModel,
+            "cannot_resume" => RunState::CannotResume,
+            _ => RunState::Failed,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Run {
+    pub id: String,
+    pub set_id: String,
+    pub start_weights: String,
+    pub epochs: u32,
+    pub imgsz: u32,
+    pub batch: i32,
+    pub seed: u32,
+    pub device: String,
+    pub ultralytics: Option<String>,
+    pub state: RunState,
+    pub stopped_at_epoch: Option<u32>,
+    pub checkpoint_epoch: Option<u32>,
+    pub epochs_done: u32,
+    pub cleaned: bool,
+    pub fail_code: Option<String>,
+    pub fail_reason: Option<String>,
+    pub created_at: i64,
+    pub ended_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Model {
+    pub id: String,
+    pub run_id: String,
+    /// `best` or `last`.
+    pub kind: String,
+    /// Workspace-relative.
+    pub file: String,
+    pub imgsz: u32,
+    pub task: String,
+    pub tile_size: Option<u32>,
+    pub created_at: i64,
+}
+
+/// Shown before training starts; never blocks.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum RunWarning {
+    /// Train images of the start model's training set are in this set's val.
+    #[serde(rename_all = "camelCase")]
+    ValMixed { images: u32 },
+    /// Tiles are cut at `tile` px but training resizes to `imgsz`.
+    ImgszNotTile { imgsz: u32, tile: u32 },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Started {
+    pub run: Run,
+    pub warnings: Vec<RunWarning>,
+    /// The same training as a `yolo` command (no screen yet, PM decision 5).
+    pub command: String,
+}

@@ -50,6 +50,15 @@ pub enum AppError {
     /// A worker job ended without doing its work (failed, stopped or killed).
     #[error("job failed: {0}")]
     JobFailed(String),
+    /// The training set's YOLO folder isn't built (or was deleted); build it again.
+    #[error("the training set files are not ready")]
+    SetFilesMissing,
+    /// No boxes in train: training would learn nothing (ADR-004 decision 14).
+    #[error("the training set has no boxes in train")]
+    NoTrainBoxes,
+    /// The start weights file is missing (not downloaded, or the model file was removed).
+    #[error("start weights not found")]
+    WeightsMissing,
 }
 
 impl AppError {
@@ -73,6 +82,9 @@ impl AppError {
             AppError::Cancelled => "CANCELLED",
             AppError::EngineMissing => "ENGINE_MISSING",
             AppError::JobFailed(_) => "JOB_FAILED",
+            AppError::SetFilesMissing => "SET_FILES_MISSING",
+            AppError::NoTrainBoxes => "NO_TRAIN_BOXES",
+            AppError::WeightsMissing => "WEIGHTS_MISSING",
         }
     }
 }

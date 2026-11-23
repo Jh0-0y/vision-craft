@@ -338,6 +338,10 @@ export const ko: Dict = {
       "이 Mac에서는 학습 엔진을 쓸 수 없습니다. macOS 15 이상이 필요합니다.",
     ENGINE_MISSING: "학습 엔진이 없습니다. 설정에서 학습 엔진을 설치해 주세요.",
     JOB_FAILED: "작업을 끝내지 못했습니다. 다시 시도해 주세요.",
+    SET_FILES_MISSING:
+      "학습 데이터 파일이 없습니다. 학습 데이터를 다시 만들어 주세요.",
+    NO_TRAIN_BOXES: "train에 경계 상자가 없어 학습할 수 없습니다.",
+    WEIGHTS_MISSING: "시작 가중치 파일이 없습니다.",
     UNKNOWN: "문제가 발생했습니다.",
     dismiss: "닫기",
   },

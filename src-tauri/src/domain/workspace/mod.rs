@@ -66,6 +66,8 @@ pub fn open_conn(root: &Path) -> AppResult<Connection> {
 
 fn connect(root: PathBuf) -> AppResult<Workspace> {
     let conn = open_conn(&root)?;
+    // A run still `running` here lost its app: it ended without a done message.
+    crate::domain::run::recover(&conn)?;
     Ok(Workspace {
         root,
         conn: Mutex::new(conn),

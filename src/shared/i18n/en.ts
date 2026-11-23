@@ -353,6 +353,10 @@ export const en = {
     ENGINE_MISSING:
       "The training engine isn't installed. Install it in Settings.",
     JOB_FAILED: "The task didn't finish. Try again.",
+    SET_FILES_MISSING:
+      "The training set files are missing. Build the training set again.",
+    NO_TRAIN_BOXES: "There are no boxes in train, so training can't start.",
+    WEIGHTS_MISSING: "The start weights file is missing.",
     UNKNOWN: "Something went wrong.",
     dismiss: "Dismiss",
   },

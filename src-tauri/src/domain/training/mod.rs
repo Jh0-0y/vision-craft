@@ -3,16 +3,16 @@
 
 pub mod commands;
 pub mod files;
-mod model;
-mod repository;
+pub(crate) mod model;
+pub(crate) mod repository;
 pub mod tiling;
 
-pub use model::{NewTrainingSet, Summary, TrainingSet};
+pub use model::{NewTrainingSet, Summary, TrainingSet, Warning};
 
 use crate::domain::dataset::{new_id, now_ms};
 use crate::domain::labeling;
 use crate::shared::error::{AppError, AppResult};
-use model::{ClassCount, ClassNo, EmptyTiles, SideCounts, Split, TileCounts, Warning};
+use model::{ClassCount, ClassNo, EmptyTiles, SideCounts, Split, TileCounts};
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;

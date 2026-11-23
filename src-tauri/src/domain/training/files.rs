@@ -390,7 +390,7 @@ fn build_one(
 }
 
 #[cfg(test)]
-pub(super) mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::domain::dataset;
     use crate::domain::labeling::Shape;
@@ -402,17 +402,17 @@ pub(super) mod tests {
         pub static FORCE: Cell<Option<LinkMode>> = const { Cell::new(None) };
     }
 
-    struct Env {
-        dir: tempfile::TempDir,
-        db: Mutex<Connection>,
-        ds: String,
-        car: String,
-        bus: String,
+    pub(crate) struct Env {
+        pub dir: tempfile::TempDir,
+        pub db: Mutex<Connection>,
+        pub ds: String,
+        pub car: String,
+        pub bus: String,
     }
 
     impl Env {
         /// Workspace roots are canonical (`/var` is a symlink on macOS).
-        fn root(&self) -> PathBuf {
+        pub fn root(&self) -> PathBuf {
             self.dir.path().canonicalize().unwrap()
         }
     }
@@ -435,7 +435,7 @@ pub(super) mod tests {
     }
 
     /// A 200x100 image stored like an import does (read-only file under media/).
-    fn add(e: &Env, id: &str) {
+    pub(crate) fn add(e: &Env, id: &str) {
         let rel = format!("media/{}/{id}.png", e.ds);
         let p = e.root().join(&rel);
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
@@ -450,14 +450,14 @@ pub(super) mod tests {
         ).unwrap();
     }
 
-    fn bx(class: &str, x: f64, y: f64, w: f64, h: f64) -> Shape {
+    pub(crate) fn bx(class: &str, x: f64, y: f64, w: f64, h: f64) -> Shape {
         Shape {
             class_id: class.into(),
             geom: Geom::Box { x, y, w, h },
         }
     }
 
-    fn set(e: &Env, tile: Option<TileSettings>) -> String {
+    pub(crate) fn set(e: &Env, tile: Option<TileSettings>) -> String {
         let new = NewTrainingSet {
             name: "s".into(),
             dataset_id: e.ds.clone(),
@@ -678,7 +678,7 @@ pub(super) mod tests {
     }
 
     /// Stand-in for the worker: cuts nothing, writes a PNG of the asked size at each `dst`.
-    fn fake_tiler(list: &Path) -> AppResult<()> {
+    pub(crate) fn fake_tiler(list: &Path) -> AppResult<()> {
         let items: Vec<serde_json::Value> =
             serde_json::from_slice(&std::fs::read(list).unwrap()).unwrap();
         for it in items {
@@ -693,7 +693,7 @@ pub(super) mod tests {
         Ok(())
     }
 
-    fn tiled_env() -> (Env, String) {
+    pub(crate) fn tiled_env() -> (Env, String) {
         let e = env();
         add_sized(&e, "big", 800, 400); // T=320, S=256: x [0, 256, 480], y [0, 80] -> 6 tiles
         add(&e, "small"); // 200x100: one tile, the whole original
@@ -885,26 +885,56 @@ pub(super) mod tests {
     /// `VC_ENGINE_PYTHON=<engine venv python> cargo test -- --ignored tiles_real --nocapture`.
     /// Every tile PNG must equal the same rectangle of the source, and Ultralytics must read the
     /// folder with the same image and box counts.
-    #[test]
-    #[ignore]
-    fn tiles_real() {
-        use crate::domain::job::{self, Event, Expect, Runner, Spec, Status};
-        let python =
-            PathBuf::from(std::env::var_os("VC_ENGINE_PYTHON").expect("set VC_ENGINE_PYTHON"));
-        let lock = python
-            .parent()
-            .unwrap()
-            .parent()
-            .unwrap()
-            .parent()
-            .unwrap()
-            .join("uv.lock");
-        let lock_sha256 = crate::domain::engine::sha256_file(&lock).unwrap();
-        let (e, id) = tiled_env();
-        // Real pixels for both originals.
-        let src = |name: &str| e.root().join(format!("media/{}/{name}.png", e.ds));
+    /// The engine for `--ignored` real-engine tests: `VC_ENGINE_PYTHON=<engine venv python>`.
+    pub(crate) struct Real {
+        pub python: PathBuf,
+        pub lock_sha256: String,
+        /// The app data folder (settings.json written, as the worker requires).
+        pub data: tempfile::TempDir,
+    }
+
+    impl Real {
+        pub fn new() -> Real {
+            let python =
+                PathBuf::from(std::env::var_os("VC_ENGINE_PYTHON").expect("set VC_ENGINE_PYTHON"));
+            let lock = python.ancestors().nth(3).unwrap().join("uv.lock");
+            let data = tempfile::tempdir().unwrap();
+            crate::domain::engine::write_settings(data.path()).unwrap();
+            Real {
+                lock_sha256: crate::domain::engine::sha256_file(&lock).unwrap(),
+                python,
+                data,
+            }
+        }
+
+        pub fn spec(
+            &self,
+            id: &str,
+            mut start: serde_json::Map<String, serde_json::Value>,
+        ) -> crate::domain::job::Spec {
+            use crate::domain::job::{self, Expect, Spec};
+            start.insert("max_bytes".into(), 805_306_368.into());
+            let worker = Path::new(env!("CARGO_MANIFEST_DIR")).join("resources/worker/main.py");
+            Spec {
+                id: id.into(),
+                program: self.python.clone(),
+                args: vec!["-I".into(), "-B".into(), worker.into()],
+                cwd: self.data.path().join("cwd"),
+                log_dir: self.data.path().join("logs"),
+                env: job::worker_env(self.data.path()),
+                expect: Expect {
+                    lock_sha256: self.lock_sha256.clone(),
+                    python: "3.13.14".into(),
+                },
+                start,
+            }
+        }
+    }
+
+    /// Real pixels for the originals of [`tiled_env`].
+    pub(crate) fn real_sources(e: &Env) {
         for (name, w, h) in [("big", 800, 400), ("small", 200, 100)] {
-            let p = src(name);
+            let p = e.root().join(format!("media/{}/{name}.png", e.ds));
             let mut perm = std::fs::metadata(&p).unwrap().permissions();
             #[allow(clippy::permissions_set_readonly_false)]
             perm.set_readonly(false);
@@ -915,27 +945,21 @@ pub(super) mod tests {
             .save_with_format(&p, image::ImageFormat::Png)
             .unwrap();
         }
-        let data = tempfile::tempdir().unwrap();
-        crate::domain::engine::write_settings(data.path()).unwrap(); // the worker refuses without it
-        let worker = Path::new(env!("CARGO_MANIFEST_DIR")).join("resources/worker/main.py");
+    }
+
+    #[test]
+    #[ignore]
+    fn tiles_real() {
+        use crate::domain::job::{Event, Runner, Status};
+        let real = Real::new();
+        let (e, id) = tiled_env();
+        real_sources(&e);
+        let src = |name: &str| e.root().join(format!("media/{}/{name}.png", e.ds));
         let tiler = |list: &Path| -> AppResult<()> {
             let mut start = serde_json::Map::new();
             start.insert("kind".into(), "tile".into());
             start.insert("list".into(), list.to_string_lossy().into_owned().into());
-            start.insert("max_bytes".into(), 805_306_368.into());
-            let spec = Spec {
-                id: "tiles".into(),
-                program: python.clone(),
-                args: vec!["-I".into(), "-B".into(), worker.clone().into()],
-                cwd: data.path().join("cwd"),
-                log_dir: data.path().join("logs"),
-                env: job::worker_env(data.path()),
-                expect: Expect {
-                    lock_sha256: lock_sha256.clone(),
-                    python: "3.13.14".into(),
-                },
-                start,
-            };
+            let spec = real.spec("tiles", start);
             let (tx, rx) = std::sync::mpsc::channel();
             let tx = Mutex::new(tx);
             Runner::default()
@@ -985,10 +1009,10 @@ pub(super) mod tests {
              \x20   print(s, len(ds.labels), sum(len(l['cls']) for l in ds.labels))\n",
             dir.join("data.yaml").to_string_lossy()
         );
-        let out = std::process::Command::new(&python)
+        let out = std::process::Command::new(&real.python)
             .args(["-I", "-B", "-c", &script])
             .env_clear()
-            .envs(job::worker_env(data.path()))
+            .envs(crate::domain::job::worker_env(real.data.path()))
             .output()
             .unwrap();
         let text = String::from_utf8_lossy(&out.stdout);
