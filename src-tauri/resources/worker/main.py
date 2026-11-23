@@ -23,7 +23,7 @@ ENGINE_RESOURCES = Path(__file__).resolve().parents[1] / "engine"
 INTEGRATIONS = ("clearml", "comet", "dvc", "mlflow", "raytune", "tensorboard", "wandb")
 # kind -> module next to this file (see job.py)
 JOBS = {"train": "train", "tile": "tile", "val": "val", "predict-image": "predict", "inspect-model": "inspect_model",
-        "extract-frames": "extract_frames"}
+        "extract-frames": "extract_frames", "predict-video": "predict_video"}
 
 # Module level on purpose (security S11): a spawn child (DataLoader worker, Windows CUDA) re-imports
 # this file as __mp_main__, so these run there too. Inside main() the children would be unguarded.

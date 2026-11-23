@@ -29,10 +29,9 @@ def positive(v) -> bool:
     return type(v) is int and v > 0
 
 
-def check_start(start: dict) -> tuple[Path, Path, int, dict, dict]:
-    bad = [k for k in ("video", "out") if not isinstance(start.get(k), str) or not start[k]]
-    if not positive(start.get("every")):
-        bad.append("every")
+def check_video(start: dict, limit_keys) -> list[str]:
+    """Bad `video`, `probe` and `limits` fields (shared with `predict_video.py`)."""
+    bad = [] if isinstance(start.get("video"), str) and start["video"] else ["video"]
     probe, limits = start.get("probe"), start.get("limits")
     if not isinstance(probe, dict):
         bad.append("probe")
@@ -50,13 +49,26 @@ def check_start(start: dict) -> tuple[Path, Path, int, dict, dict]:
     if not isinstance(limits, dict):
         bad.append("limits")
     else:
-        bad += [f"limits.{k}" for k in LIMITS if not positive(limits.get(k))]
+        bad += [f"limits.{k}" for k in limit_keys if not positive(limits.get(k))]
+    return bad
+
+
+def check_start(start: dict) -> tuple[Path, Path, int, dict, dict]:
+    bad = check_video(start, LIMITS)
+    if not isinstance(start.get("out"), str) or not start["out"]:
+        bad.append("out")
+    if not positive(start.get("every")):
+        bad.append("every")
     if bad:
         raise JobFailed("bad_start", ", ".join(bad))
     out = Path(start["out"])
     if not out.is_dir() or any(out.iterdir()):
         raise JobFailed("bad_start", "out must be an existing empty folder")
-    return Path(start["video"]), out, start["every"], probe, limits
+    return Path(start["video"]), out, start["every"], start["probe"], start["limits"]
+
+
+def fail(reason: str, message: str, **fields) -> JobFailed:
+    return JobFailed("data_error", message, reason=reason, cleaned=True, **fields)
 
 
 def opened(cap, probe: dict) -> tuple[int, int, dict]:
@@ -84,17 +96,11 @@ def opened(cap, probe: dict) -> tuple[int, int, dict]:
     return w, h, {k: [a, b] for k, (a, b, ok) in checks.items() if not ok}
 
 
-def run(start: dict, emit, stop) -> dict:
-    video, out, every, probe, limits = check_start(start)
+def open_video(video: Path, probe: dict, limits: dict):
+    """(capture, width, height after rotation), checked against `probe` and the size limits."""
     import cv2
 
-    written: list[Path] = []
-
-    def fail(reason: str, message: str, **fields):
-        return JobFailed("data_error", message, reason=reason, cleaned=True, **fields)
-
     cap = cv2.VideoCapture(str(video), cv2.CAP_FFMPEG)
-    done = False
     try:
         if not cap.isOpened():
             raise fail("cannot_open", "cannot open", src=str(video))
@@ -103,7 +109,46 @@ def run(start: dict, emit, stop) -> dict:
             raise fail("probe_mismatch", ", ".join(mismatch), mismatch=mismatch)
         if w > limits["max_width"] or h > limits["max_height"]:
             raise fail("too_large", f"{w}x{h}", width=w, height=h)
+    except BaseException:
+        cap.release()
+        raise
+    return cap, w, h
 
+
+def decode(cap, w: int, h: int, probe: dict, limits: dict, stop, every: int = 1):
+    """Yields (frame number, BGR frame or None when skipped, time in ms or None) in decoding order
+    until the end or `stop`. Raises on too many frames, a frame of another shape, or (at the end)
+    a count off from `probe.frames`."""
+    import cv2
+
+    i = 0
+    while not stop.is_set():
+        keep = i % every == 0
+        ok, img = cap.read() if keep else (cap.grab(), None)
+        if not ok:
+            break
+        if i >= min(probe["frames"] + FRAME_SLACK, limits["max_frames"]):
+            raise fail("too_many_frames", f"over {probe['frames']}", decoded=i + 1, expected=probe["frames"])
+        if keep:
+            # A stream may change size midway; ffprobe saw only the first (security 4).
+            if img.shape != (h, w, 3) or img.dtype != "uint8":
+                raise fail("frame_shape", f"frame {i}: {img.shape} {img.dtype}", frame=i)
+            yield i, img, cap.get(cv2.CAP_PROP_POS_MSEC)
+        else:
+            yield i, None, None
+        i += 1
+    if not stop.is_set() and abs(i - probe["frames"]) > FRAME_SLACK:
+        raise fail("frame_count", f"decoded {i} of {probe['frames']}", decoded=i, expected=probe["frames"])
+
+
+def run(start: dict, emit, stop) -> dict:
+    video, out, every, probe, limits = check_start(start)
+    import cv2
+
+    written: list[Path] = []
+    cap, w, h = open_video(video, probe, limits)
+    done = False
+    try:
         t0 = last = time.monotonic()
         i = out_bytes = 0
         new: list[list] = []
@@ -119,36 +164,24 @@ def run(start: dict, emit, stop) -> dict:
                 raise fail("disk_full", f"{free} bytes free", free_bytes=free)
 
         disk_ok()
-        while not stop.is_set():
-            keep = i % every == 0
-            ok, img = cap.read() if keep else (cap.grab(), None)
-            if not ok:
-                break
-            if i >= min(probe["frames"] + FRAME_SLACK, limits["max_frames"]):
-                raise fail("too_many_frames", f"over {probe['frames']}", decoded=i + 1, expected=probe["frames"])
-            if keep:
-                # A stream may change size midway; ffprobe saw only the first (security 4).
-                if img.shape != (h, w, 3) or img.dtype != "uint8":
-                    raise fail("frame_shape", f"frame {i}: {img.shape} {img.dtype}", frame=i)
-                dst, tmp = out / f"{i:08d}.png", out / f"{i:08d}.tmp.png"
-                t_ms = cap.get(cv2.CAP_PROP_POS_MSEC)
+        for n, img, t_ms in decode(cap, w, h, probe, limits, stop, every):
+            if img is not None:
+                dst, tmp = out / f"{n:08d}.png", out / f"{n:08d}.tmp.png"
                 if not cv2.imwrite(str(tmp), img):
                     raise fail("cannot_write", f"{dst}: cannot write", dst=str(dst))
                 os.replace(tmp, dst)
                 written.append(dst)
                 out_bytes += dst.stat().st_size
-                new.append([i, t_ms])
+                new.append([n, t_ms])
                 if out_bytes > limits["max_out_bytes"]:
                     raise fail("out_too_big", f"over {limits['max_out_bytes']}", out_bytes=out_bytes)
-            i += 1
+            i = n + 1
             if time.monotonic() - last >= EVERY or len(new) >= CHUNK:
                 disk_ok()
                 report(time.monotonic() - last)
                 last = time.monotonic()
         if stop.is_set():
             return {"stopped": True, "cleaned": True}
-        if abs(i - probe["frames"]) > FRAME_SLACK:
-            raise fail("frame_count", f"decoded {i} of {probe['frames']}", decoded=i, expected=probe["frames"])
         report(time.monotonic() - last)
         done = True
     finally:
