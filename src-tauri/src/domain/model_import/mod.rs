@@ -174,9 +174,13 @@ pub fn recover(conn: &Connection, root: &Path) -> AppResult<()> {
         .prepare("SELECT file FROM models WHERE source = 'imported'")?
         .query_map([], |r| r.get(0))?
         .collect::<Result<_, _>>()?;
-    // Only our own names: a worker scrubbing a model writes `<ID>.pt.scrub.tmp` next to it.
+    // Only our own names, scrub leftovers too (a worker writes `<ID>.pt.scrub.tmp` next to it).
+    // shortcut: a job still scrubbing in this workspace loses its temp file and fails (the
+    // original stays), only if the same folder is reopened mid-job; hold the path if that matters.
     copy_in::sweep(&root.join(DIR), |name| {
-        let ours = name.ends_with(".pt") || (name.starts_with('.') && name.ends_with(".part"));
+        let ours = name.ends_with(".pt")
+            || name.ends_with(".pt.scrub.tmp")
+            || (name.starts_with('.') && name.ends_with(".part"));
         !ours || files.iter().any(|f| *f == format!("{DIR}/{name}"))
     });
     Ok(())
@@ -363,7 +367,7 @@ mod tests {
         let live = Scratch::temp(dir.join("m4.pt"));
         std::fs::write(live.path(), "x").unwrap();
         recover(&e.conn, &e.root()).unwrap();
-        assert_eq!(e.models_dir(), ["m1.pt", "m1.pt.scrub.tmp", "m4.pt"]);
+        assert_eq!(e.models_dir(), ["m1.pt", "m4.pt"]);
     }
 
     #[test]

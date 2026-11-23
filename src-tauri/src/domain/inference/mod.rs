@@ -205,6 +205,24 @@ pub fn start_message(
     Ok((m, image))
 }
 
+/// After the job: remembers a scrub it did (`cleaned`) in the workspace at `root`, then its
+/// outcome. Not recording only costs a repeat scrub next time, so the prediction still goes out.
+pub fn finish(
+    root: &Path,
+    model_id: &str,
+    status: &crate::domain::job::Status,
+    done: Option<&Value>,
+) -> PredictOutcome {
+    if let (crate::domain::job::Status::Done, Some(r)) = (status, done) {
+        let noted = crate::domain::workspace::open_conn(root)
+            .and_then(|c| validation::note_cleaned(&c, model_id, r));
+        if let Err(e) = noted {
+            log::warn!("predict {model_id}: recording cleaned failed: {e}");
+        }
+    }
+    outcome(status, done)
+}
+
 /// The job's end as the screen gets it; a result that doesn't parse is a protocol error.
 pub fn outcome(status: &crate::domain::job::Status, done: Option<&Value>) -> PredictOutcome {
     use crate::domain::job::{Failure, Status};
@@ -395,6 +413,54 @@ mod tests {
         )
         .unwrap();
         assert!(start_message(&c, &root, "j", &new("big", None), "mps").is_err());
+    }
+
+    #[test]
+    fn finish_records_a_scrub_only_of_a_finished_job() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let c = crate::domain::workspace::open_conn(root).unwrap();
+        crate::domain::run::repository::insert_imported(
+            &c,
+            &crate::domain::run::repository::Imported {
+                id: "m",
+                file: "models/m.pt",
+                names: &["car".into()],
+                imgsz: 640,
+                original_name: "m.pt",
+                ultralytics: None,
+                created_at: 1,
+            },
+        )
+        .unwrap();
+        let cleaned = || {
+            crate::domain::run::repository::detect_model(&c, "m")
+                .unwrap()
+                .unwrap()
+                .1
+        };
+        let failed = Status::Failed {
+            code: "data_error".into(),
+            message: String::new(),
+            fields: Default::default(),
+        };
+        let r = json!({"stopped": true, "cleaned": true});
+        assert!(matches!(
+            finish(root, "m", &failed, Some(&r)),
+            PredictOutcome::Failed { .. }
+        ));
+        assert!(!cleaned());
+        assert_eq!(
+            finish(root, "m", &Status::Done, Some(&r)),
+            PredictOutcome::Stopped
+        );
+        assert!(cleaned(), "a stopped job scrubbed it too");
+        // No workspace DB to record in: the outcome still goes out.
+        let gone = dir.path().join("nope");
+        assert_eq!(
+            finish(&gone, "m", &Status::Done, Some(&r)),
+            PredictOutcome::Stopped
+        );
     }
 
     #[test]

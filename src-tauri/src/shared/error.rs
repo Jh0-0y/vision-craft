@@ -59,6 +59,9 @@ pub enum AppError {
     /// The start weights file is missing (not downloaded, or the model file was removed).
     #[error("start weights not found")]
     WeightsMissing,
+    /// The model a validation or inference uses has no file (or no record) any more.
+    #[error("model file not found")]
+    ModelMissing,
     /// A training is running on this set; its files stay until it ends.
     #[error("a training is using this training set")]
     TrainingSetInUse,
@@ -100,6 +103,7 @@ impl AppError {
             AppError::SetFilesMissing => "SET_FILES_MISSING",
             AppError::NoTrainBoxes => "NO_TRAIN_BOXES",
             AppError::WeightsMissing => "WEIGHTS_MISSING",
+            AppError::ModelMissing => "MODEL_MISSING",
             AppError::TrainingSetInUse => "TRAINING_SET_IN_USE",
             AppError::TrainingSetHasRuns => "TRAINING_SET_HAS_RUNS",
             AppError::RunNotResumable => "RUN_NOT_RESUMABLE",

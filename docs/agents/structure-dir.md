@@ -53,5 +53,5 @@ description: 폴더별 역할. 파일을 어디에 둘지 정할 때
 | `cache/thumbs/` | 썸네일. 지워도 다시 만든다 |
 | `training-sets/<ID>/` | 학습 데이터 폴더와 `data.yaml`. 타일 학습 데이터는 슬라이스 점수용 원본 val(`val-full/`, `data-full.yaml`)도 둔다 |
 | `runs/<ID>/` | 학습 하나의 Ultralytics 출력(가중치, `args.yaml`) |
-| `models/<ID>.pt` | 가져온 모델(`models.source = 'imported'`). 등록되지 않은 파일과 `.part`는 작업 폴더를 열 때 지운다 |
+| `models/<ID>.pt` | 가져온 모델(`models.source = 'imported'`). 작업 폴더를 열 때 `.pt`로 끝나는 이름(폴더 포함) 중 등록되지 않은 것, `.<ID>.part`, 작업자가 남긴 `<ID>.pt.scrub.tmp`를 지운다 |
 | `jobs/<작업 ID>/` | 검증·추론 중 Ultralytics가 쓰는 임시 폴더. 끝나면 지우고, 남은 것은 작업 폴더를 열 때 지운다 |

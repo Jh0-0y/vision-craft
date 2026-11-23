@@ -55,15 +55,7 @@ pub async fn predict_image(app: AppHandle, new: NewPredict) -> AppResult<Predict
         let _image = Scratch::hold(image);
         let _out = Scratch::temp(crate::domain::validation::out_dir(&root, &id));
         let (status, done) = jobs::run_worker(&app, &engine, id, start, |_| {})?;
-        if let (crate::domain::job::Status::Done, Some(r)) = (&status, &done) {
-            // Not recording only costs a repeat scrub next time, so the prediction still goes out.
-            let noted = crate::domain::workspace::open_conn(&root)
-                .and_then(|c| crate::domain::validation::note_cleaned(&c, &new.model_id, r));
-            if let Err(e) = noted {
-                log::warn!("predict {}: recording cleaned failed: {e}", new.model_id);
-            }
-        }
-        Ok(super::outcome(&status, done.as_ref()))
+        Ok(super::finish(&root, &new.model_id, &status, done.as_ref()))
     })
     .await
     .map_err(|e| AppError::InvalidInput(e.to_string()))?

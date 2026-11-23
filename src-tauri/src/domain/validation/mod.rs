@@ -60,10 +60,10 @@ pub fn slice_message(model: &Model, o: &SliceOpts) -> AppResult<Value> {
 
 /// A model usable by a job: the record, its file, and whether the file was scrubbed.
 pub fn model_file(conn: &Connection, root: &Path, id: &str) -> AppResult<(Model, PathBuf, bool)> {
-    let (m, cleaned) = run::repository::detect_model(conn, id)?.ok_or(AppError::WeightsMissing)?;
-    let p = resolve_inside(root, &m.file).map_err(|_| AppError::WeightsMissing)?;
+    let (m, cleaned) = run::repository::detect_model(conn, id)?.ok_or(AppError::ModelMissing)?;
+    let p = resolve_inside(root, &m.file).map_err(|_| AppError::ModelMissing)?;
     if !p.is_file() {
-        return Err(AppError::WeightsMissing);
+        return Err(AppError::ModelMissing);
     }
     Ok((m, p, cleaned))
 }
@@ -115,6 +115,22 @@ pub fn start_message(
         "device": device, "slice": slice,
     });
     let Value::Object(m) = v else { unreachable!() };
+    Ok(m)
+}
+
+/// [`start_message`], then holds the set's files for the job ([`files::release`] when it ends).
+/// Call it under the workspace lock: a delete or rebuild can't slip in after the files check.
+pub fn begin(
+    conn: &Connection,
+    root: &Path,
+    id: &str,
+    new: &NewVal,
+    device: &str,
+) -> AppResult<Map<String, Value>> {
+    let m = start_message(conn, root, id, new, device)?;
+    if !files::hold(&new.set_id) {
+        return Err(AppError::JobBusy);
+    }
     Ok(m)
 }
 
@@ -383,8 +399,39 @@ mod tests {
         std::fs::remove_file(root.join("models/m.pt")).unwrap();
         assert!(matches!(
             start_message(&c, &root, "j", &new(&set, None), "mps"),
-            Err(AppError::WeightsMissing)
+            Err(AppError::ModelMissing)
         ));
+    }
+
+    #[test]
+    fn begin_holds_the_set_only_when_the_job_can_start() {
+        let (e, set) = env(&["car", "bus"]);
+        let root = e.root();
+        let rebuild = || files::build(&root, &e.db, &set, false, &ft::fake_tiler);
+        // Refused before the hold: the set stays free to rebuild.
+        std::fs::rename(root.join("models/m.pt"), root.join("models/x")).unwrap();
+        let refused = begin(&e.db.lock().unwrap(), &root, "j", &new(&set, None), "mps");
+        assert!(matches!(refused, Err(AppError::ModelMissing)));
+        assert!(rebuild().is_ok());
+        std::fs::rename(root.join("models/x"), root.join("models/m.pt")).unwrap();
+        // Started: no rebuild until the job releases it.
+        begin(&e.db.lock().unwrap(), &root, "j", &new(&set, None), "mps").unwrap();
+        assert!(matches!(rebuild(), Err(AppError::TrainingSetInUse)));
+        files::release(&set);
+        // While its files are being built, a validation can't start on them (the DB says
+        // `building` first; `hold` refuses too if a build slips in after that check).
+        let during = |_: &Path| {
+            let r = begin(&e.db.lock().unwrap(), &root, "j", &new(&set, None), "mps");
+            assert!(matches!(r, Err(AppError::SetFilesMissing)), "{r:?}");
+            assert!(!files::hold(&set), "hold refuses a set being built");
+            assert!(!files::held(&set));
+            Ok::<(), AppError>(())
+        };
+        files::build(&root, &e.db, &set, false, &|l: &Path| {
+            during(l)?;
+            ft::fake_tiler(l)
+        })
+        .unwrap();
     }
 
     fn result(stopped: bool) -> Value {

@@ -7,7 +7,7 @@ use crate::domain::run::commands::{JOB_PROGRESS, JOB_STATUS};
 use crate::domain::training::files;
 use crate::domain::workspace::{self, with_conn};
 use crate::shared::copy_in::Scratch;
-use crate::shared::error::{AppError, AppResult};
+use crate::shared::error::AppResult;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 /// Starts a `val` job and returns its ID. Status and progress go out as `job://status` and
@@ -19,12 +19,10 @@ pub fn start_validation(app: AppHandle, new: NewVal) -> AppResult<String> {
     let engine = jobs::installed(&app)?;
     let id = crate::domain::dataset::new_id();
     let (root, start) = with_conn(&state.workspace, |ws, c| {
-        let start = super::start_message(c, &ws.root, &id, &new, &engine.device)?;
-        // Under the same lock as the files check: a delete or rebuild can't slip in between.
-        if !files::hold(&new.set_id) {
-            return Err(AppError::JobBusy);
-        }
-        Ok((ws.root.clone(), start))
+        Ok((
+            ws.root.clone(),
+            super::begin(c, &ws.root, &id, &new, &engine.device)?,
+        ))
     })?;
     let out = Scratch::temp(super::out_dir(&root, &id));
     let (emitter, val_id) = (app.clone(), id.clone());
