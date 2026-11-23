@@ -143,9 +143,12 @@ function Interval({
 }>) {
   const { t } = useI18n();
   const v = t.video;
-  const [mode, setMode] = useState<"all" | "every">("every");
+  // Every frame by default (ADR-004 decision 3).
+  const [mode, setMode] = useState<"all" | "every">("all");
   const [n, setN] = useState(10);
-  const every = mode === "all" ? 1 : Math.min(Math.max(1, n || 1), info.frames);
+  const whole = mode === "all" || Number.isInteger(n);
+  const every =
+    mode === "all" ? 1 : Math.min(Math.max(1, Math.trunc(n) || 1), info.frames);
   const e = estimate(info, every);
   const [h, m, s] = hms(info.duration);
 
@@ -159,7 +162,7 @@ function Interval({
           <Button onClick={onClose}>{v.cancel}</Button>
           <Button
             variant="primary"
-            disabled={!e.fits}
+            disabled={!e.fits || !whole}
             onClick={() => onStart(every)}
           >
             {v.start(e.count)}
@@ -192,6 +195,7 @@ function Interval({
             type="number"
             min={1}
             max={info.frames}
+            step={1}
             value={n}
             onChange={(ev) => setN(Number(ev.target.value))}
           />

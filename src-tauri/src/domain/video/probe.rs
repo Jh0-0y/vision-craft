@@ -51,10 +51,20 @@ pub struct Probe {
     pub r_frame_rate: String,
     /// `nb_read_packets` (`nb_frames` is N/A in mkv and webm).
     pub packets: u64,
+    /// `nb_frames` where the container stores it (mp4, mov).
+    pub nb_frames: Option<u64>,
     pub duration: f64,
 }
 
 impl Probe {
+    /// The worker's `probe.frames` and `frames_from` (vc-ai plan, PM review 5).
+    pub fn frames(&self) -> (u64, &'static str) {
+        match self.nb_frames {
+            Some(n) => (n, "nb_frames"),
+            None => (self.packets, "packets"),
+        }
+    }
+
     /// The extension the checked copy may take (security 3, "복사본 이름").
     pub fn ext(&self) -> &'static str {
         if self.format_name == FORMATS[0] {
@@ -141,6 +151,7 @@ pub fn judge(json: &[u8]) -> AppResult<Probe> {
         .filter(|(n, d)| *d != 0 && (1.0..=MAX_FPS).contains(&(f64::from(*n) / f64::from(*d))))
         .ok_or_else(|| reject("fps"))?;
     let r_frame_rate = s["r_frame_rate"].as_str().ok_or_else(|| reject("fps"))?;
+    let nb_frames = num_str::<u64>(&s["nb_frames"]).filter(|n| (1..=MAX_FRAMES).contains(n));
     Ok(Probe {
         format_name: format_name.into(),
         codec: codec.into(),
@@ -151,6 +162,7 @@ pub fn judge(json: &[u8]) -> AppResult<Probe> {
         fps,
         r_frame_rate: r_frame_rate.into(),
         packets,
+        nb_frames,
         duration,
     })
 }
@@ -168,7 +180,7 @@ pub fn args(file: &Path) -> Vec<OsString> {
         "-count_packets",
         "-show_entries",
         "format=format_name,duration,size,nb_streams:stream=index,codec_type,codec_name,pix_fmt,\
-         width,height,r_frame_rate,avg_frame_rate,nb_read_packets:stream_disposition=attached_pic:\
+         width,height,r_frame_rate,avg_frame_rate,nb_frames,nb_read_packets:stream_disposition=attached_pic:\
          stream_side_data=rotation",
         "-of",
         "json",
@@ -182,6 +194,10 @@ pub fn args(file: &Path) -> Vec<OsString> {
 /// Runs `ffprobe` (no shell) on the copy and judges it: exit 0, at most 1 MiB of json within
 /// 30 s, then [`judge`]. A copy outside the workspace is never passed here.
 pub fn run(ffprobe: &Path, file: &Path) -> AppResult<Probe> {
+    run_within(ffprobe, file, TIMEOUT)
+}
+
+fn run_within(ffprobe: &Path, file: &Path, timeout: Duration) -> AppResult<Probe> {
     assert!(file.is_absolute(), "ffprobe gets absolute paths only");
     let mut cmd = Command::new(ffprobe);
     cmd.args(args(file))
@@ -203,7 +219,7 @@ pub fn run(ffprobe: &Path, file: &Path) -> AppResult<Probe> {
         if let Some(s) = child.try_wait()? {
             break Some(s);
         }
-        if start.elapsed() > TIMEOUT {
+        if start.elapsed() > timeout {
             let _ = child.kill();
             let _ = child.wait();
             break None;
@@ -231,7 +247,7 @@ mod tests {
                 {"index": 0, "codec_name": "aac", "codec_type": "audio", "disposition": {"attached_pic": 0}},
                 {"index": 1, "codec_name": "h264", "codec_type": "video", "width": 320, "height": 240,
                  "pix_fmt": "yuv420p", "r_frame_rate": "30/1", "avg_frame_rate": "450/29",
-                 "nb_read_packets": "60", "disposition": {"attached_pic": 0},
+                 "nb_frames": "60", "nb_read_packets": "60", "disposition": {"attached_pic": 0},
                  "side_data_list": [{"rotation": 90}]},
                 {"index": 2, "codec_name": "mjpeg", "codec_type": "video", "width": 9000, "height": 9000,
                  "disposition": {"attached_pic": 1}}
@@ -267,10 +283,15 @@ mod tests {
                 fps: (450, 29),
                 r_frame_rate: "30/1".into(),
                 packets: 60,
+                nb_frames: Some(60),
                 duration: 2.0,
             }
         );
         assert_eq!(p.ext(), "mp4");
+        assert_eq!(p.frames(), (60, "nb_frames"));
+        let mut mkv = good();
+        mkv["streams"][1]["nb_frames"] = json!("N/A");
+        assert_eq!(judged(&mkv).unwrap().frames(), (60, "packets"));
     }
 
     #[test]
@@ -410,6 +431,48 @@ mod tests {
         ] {
             assert!(!a.iter().any(|x| x == banned));
         }
+    }
+
+    /// A stand-in ffprobe: a shell script (unix only; the limits are OS-independent code).
+    #[cfg(unix)]
+    fn fake(dir: &Path, body: &str) -> std::path::PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let exe = dir.join("ffprobe");
+        std::fs::write(&exe, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        exe
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_slow_or_chatty_ffprobe_is_a_rejection() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("x.video");
+        let reason = |r: AppResult<Probe>| match r {
+            Err(AppError::VideoRejected { reason }) => reason,
+            other => panic!("{other:?}"),
+        };
+        let slow = fake(dir.path(), "exec /bin/sleep 30");
+        let t = Instant::now();
+        let r = run_within(&slow, &file, Duration::from_millis(300));
+        assert_eq!(reason(r), "probe_timeout");
+        assert!(
+            t.elapsed() < Duration::from_secs(5),
+            "killed, not waited out"
+        );
+        // Valid json padded past 1 MiB is still refused.
+        let json = serde_json::to_string(&good()).unwrap();
+        let chatty = fake(
+            dir.path(),
+            &format!(
+                "printf '%s' '{json}'; exec /usr/bin/head -c 1100000 /dev/zero | /usr/bin/tr '\\0' ' '"
+            ),
+        );
+        assert_eq!(reason(run(&chatty, &file)), "probe_failed");
+        let fine = fake(dir.path(), &format!("printf '%s' '{json}'"));
+        assert!(run(&fine, &file).is_ok());
+        let failing = fake(dir.path(), &format!("printf '%s' '{json}'; exit 1"));
+        assert_eq!(reason(run(&failing, &file)), "probe_failed");
     }
 
     /// Our ffprobe on the security samples (`VC_FFPROBE`, `VC_P6_SAMPLES`); skipped without them.

@@ -20,9 +20,31 @@ const EMIT_EVERY: Duration = Duration::from_millis(100);
 /// No progress line for this long and the job is stopped (security limits section 2).
 const STALL: Duration = Duration::from_secs(120);
 
-/// Checked copies waiting for S04's answer, by video ID.
+/// Checked copies waiting for S04's answer, by video ID, and whether a pick or an import runs.
 #[derive(Default)]
-pub struct StagedVideos(Mutex<HashMap<String, Staged>>);
+pub struct StagedVideos(Mutex<HashMap<String, Staged>>, AtomicBool);
+
+/// One video pick or import at a time (PM review C-1); released on drop.
+struct Active(AppHandle);
+
+impl Active {
+    fn take(app: &AppHandle) -> AppResult<Self> {
+        let videos = app.state::<StagedVideos>();
+        if app.state::<job::Runner>().busy() || videos.1.swap(true, Ordering::SeqCst) {
+            return Err(AppError::JobBusy);
+        }
+        Ok(Self(app.clone()))
+    }
+}
+
+impl Drop for Active {
+    fn drop(&mut self) {
+        self.0
+            .state::<StagedVideos>()
+            .1
+            .store(false, Ordering::SeqCst);
+    }
+}
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -40,12 +62,15 @@ fn data_dir(app: &AppHandle) -> AppResult<std::path::PathBuf> {
         .map_err(|e| AppError::Io(std::io::Error::other(e.to_string())))
 }
 
-/// Needs the engine (`ENGINE_MISSING`) and our ffmpeg (`FFMPEG_MISSING`) before the picker opens.
-/// `None` when the user cancels.
+/// Needs the engine (`ENGINE_MISSING`) and our ffmpeg (`FFMPEG_MISSING`) before the picker opens,
+/// and no job or other video import (`JOB_BUSY`, before anything is copied). A copy still waiting
+/// for S04 goes. `None` when the user cancels.
 #[tauri::command]
 pub async fn pick_video(app: AppHandle, dataset_id: String) -> AppResult<Option<Picked>> {
     jobs::installed(&app)?;
     let (_, ffprobe) = components::ffmpeg(&data_dir(&app)?)?;
+    let active = Active::take(&app)?;
+    app.state::<StagedVideos>().0.lock().unwrap().clear();
     let root = with_conn(&app.state::<AppState>().workspace, |ws, _| {
         Ok(ws.root.clone())
     })?;
@@ -62,7 +87,7 @@ pub async fn pick_video(app: AppHandle, dataset_id: String) -> AppResult<Option<
         .map_err(|e| AppError::InvalidInput(e.to_string()))?;
     let busy = Busy::new();
     tauri::async_runtime::spawn_blocking(move || {
-        let _busy = busy;
+        let (_busy, _active) = (busy, active);
         let free = components::free_space(&root)?;
         let staged = with_conn(&app.state::<AppState>().workspace, |ws, c| {
             if ws.root != root {
@@ -74,7 +99,8 @@ pub async fn pick_video(app: AppHandle, dataset_id: String) -> AppResult<Option<
         })?;
         Ok(Some(match staged {
             Ok(s) => {
-                let info = s.info(free);
+                // After the copy: S04 checks the frames against what is left (PM review C-2).
+                let info = s.info(components::free_space(&root)?);
                 app.state::<StagedVideos>()
                     .0
                     .lock()
@@ -99,7 +125,6 @@ pub fn discard_video(videos: State<StagedVideos>, video_id: String) {
 /// `stop_job` stops it. The staged copy is used up either way (kept only when frames were added).
 #[tauri::command]
 pub async fn import_video(app: AppHandle, video_id: String, every: u32) -> AppResult<Outcome> {
-    let engine = jobs::installed(&app)?;
     let staged = app
         .state::<StagedVideos>()
         .0
@@ -107,9 +132,12 @@ pub async fn import_video(app: AppHandle, video_id: String, every: u32) -> AppRe
         .unwrap()
         .remove(&video_id)
         .ok_or_else(|| AppError::InvalidInput(format!("no staged video {video_id}")))?;
+    // From here every failure drops `staged`, which deletes the copy.
+    let engine = jobs::installed(&app)?;
+    let active = Active::take(&app)?;
     let busy = Busy::new();
     tauri::async_runtime::spawn_blocking(move || {
-        let _busy = busy;
+        let (_busy, _active) = (busy, active);
         let out = super::out_dir(&staged)?;
         let free = components::free_space(&staged.root)?;
         let start = super::start_message(&staged, every, out.path(), free)?;

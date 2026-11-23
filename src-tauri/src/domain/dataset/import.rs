@@ -163,14 +163,14 @@ fn import_one(
     Ok((id, info.width, info.height))
 }
 
-fn set_readonly(p: &Path) -> std::io::Result<()> {
+pub(crate) fn set_readonly(p: &Path) -> std::io::Result<()> {
     let mut perm = std::fs::metadata(p)?.permissions();
     perm.set_readonly(true);
     std::fs::set_permissions(p, perm)
 }
 
 #[allow(clippy::permissions_set_readonly_false)] // only used to delete our own copy
-fn make_writable(p: &Path) -> std::io::Result<()> {
+pub(crate) fn make_writable(p: &Path) -> std::io::Result<()> {
     let mut perm = std::fs::metadata(p)?.permissions();
     perm.set_readonly(false);
     std::fs::set_permissions(p, perm)

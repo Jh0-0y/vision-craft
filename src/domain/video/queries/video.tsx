@@ -60,8 +60,9 @@ export function useVideoImport(session: string) {
     );
 
   const pick = (datasetId: string) => {
-    if (state.step === "picked") {
-      void discardVideo(state.info.videoId);
+    // One at a time: a second ⇧⌘I would drop the band and leave a copy behind (PM review C-1).
+    if (["picking", "picked", "running"].includes(state.step)) {
+      return;
     }
     setState({ step: "picking" });
     pickVideo(datasetId).then(
@@ -86,7 +87,11 @@ export function useVideoImport(session: string) {
     importVideo(info.videoId, every)
       .then(
         (outcome) => setState({ step: "finished", outcome, error: null }),
-        fail,
+        (error: AppError) => {
+          // A call that never reached Rust leaves the copy staged.
+          void discardVideo(info.videoId);
+          fail(error);
+        },
       )
       .finally(() =>
         queryClient.invalidateQueries({ queryKey: ["dataset", session] }),

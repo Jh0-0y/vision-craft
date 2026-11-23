@@ -217,6 +217,7 @@ pub fn start_message(
         )));
     }
     let (w, h) = staged.frame_size();
+    let (frames, from) = p.frames();
     crate::domain::components::check_space(
         free,
         frame_bytes(w, h) * kept(p.packets, every) + RESERVE,
@@ -231,10 +232,10 @@ pub fn start_message(
             "height": p.height,
             "rotation": p.rotation,
             "fps": [p.fps.0, p.fps.1],
-            "frames": p.packets,
-            // nb_read_packets, not nb_frames (N/A in mkv and webm): the worker checks the count
-            // only after decoding to the end (PM 18:50).
-            "frames_from": "packets",
+            "frames": frames,
+            // `nb_frames` when the container has it (mp4, mov): the worker then checks it on open
+            // too. Otherwise `nb_read_packets`, checked only after decoding to the end.
+            "frames_from": from,
             "codec": p.codec,
         },
         "limits": {
@@ -302,7 +303,9 @@ pub fn register(
             let rel = format!("{rel_dir}/{image_id}.png");
             let dst = staged.root.join(&rel);
             std::fs::rename(&src, &dst)?;
-            moved.push(dst);
+            moved.push(dst.clone());
+            // Frames are dataset images: read-only like imported ones (forbidden.md).
+            dataset::import::set_readonly(&dst)?;
             let info = Inspected {
                 format: Format::Png,
                 width: w,
@@ -333,6 +336,7 @@ pub fn register(
         }
         Err(e) => {
             for p in moved {
+                let _ = dataset::import::make_writable(&p);
                 let _ = std::fs::remove_file(p);
             }
             Err(e)

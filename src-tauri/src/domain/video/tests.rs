@@ -28,6 +28,7 @@ fn probe(rotation: i32) -> Probe {
         fps: (30, 1),
         r_frame_rate: "30/1".into(),
         packets: 60,
+        nb_frames: None,
         duration: 2.0,
     }
 }
@@ -109,6 +110,12 @@ fn start_message_has_the_agreed_shape_and_checks_space() {
         start_message(&s, 1, out, RESERVE),
         Err(AppError::NoSpace { .. })
     ));
+    // mp4 with `nb_frames`: the worker checks it on open too (PM review 5).
+    let mut s2 = staged(&e, 0);
+    s2.probe.nb_frames = Some(59);
+    let m = start_message(&s2, 1, out, free).unwrap();
+    assert_eq!(m["probe"]["frames"], 59);
+    assert_eq!(m["probe"]["frames_from"], "nb_frames");
     // Rotated 90: frames are 240 wide.
     assert_eq!(s.info(free).width, 240);
 }
@@ -202,6 +209,82 @@ fn stopping_leaves_no_copy_and_no_partial_frames() {
     let paths = (s.path().to_path_buf(), out.path().to_path_buf());
     drop((s, out)); // what the command does on `stopped` or `failed`
     assert!(!paths.0.exists() && !paths.1.exists());
+}
+
+#[test]
+fn registered_frames_are_read_only_and_split_by_video() {
+    let mut e = env();
+    for _ in 0..2 {
+        let s = staged(&e, 0);
+        let (out, frames, result) = extracted(&s, 20);
+        register(&mut e.conn, s, 20, &frames, &result, out.path()).unwrap();
+    }
+    let files: Vec<String> = e
+        .conn
+        .prepare("SELECT file FROM images")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(files.len(), 6);
+    for f in &files {
+        let meta = std::fs::metadata(e.dir.path().join(f)).unwrap();
+        assert!(meta.permissions().readonly(), "{f}");
+    }
+    // `create` reads the frames from the DB and keeps each 2 s video on one side.
+    let ids: Vec<String> = e
+        .conn
+        .prepare("SELECT id FROM images")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    crate::domain::labeling::set_negative(&mut e.conn, &e.ds, &ids, true).unwrap();
+    let set = crate::domain::training::create(
+        &mut e.conn,
+        &crate::domain::training::NewTrainingSet {
+            name: "s".into(),
+            dataset_id: e.ds.clone(),
+            seed: 1,
+            val_pct: 20,
+            tile: None,
+            bg_warn_pct: 50,
+        },
+    )
+    .unwrap();
+    let sides: Vec<(String, i64)> = e
+        .conn
+        .prepare(
+            "SELECT i.video_id, count(DISTINCT t.split) FROM training_set_images t
+             JOIN images i ON i.id = t.image_id WHERE t.set_id = ?1 GROUP BY i.video_id",
+        )
+        .unwrap()
+        .query_map([&set.id], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(sides.len(), 2);
+    assert!(sides.iter().all(|(_, n)| *n == 1), "{sides:?}");
+}
+
+#[test]
+fn a_file_over_16_gib_is_refused_before_copying() {
+    let e = env();
+    let src = e.dir.path().join("big.mp4");
+    // Sparse: no 16 GiB written.
+    std::fs::File::create(&src)
+        .unwrap()
+        .set_len(MAX_BYTES + 1)
+        .unwrap();
+    let ffprobe = Path::new("/nonexistent/ffprobe");
+    match stage(&e.conn, e.dir.path(), &e.ds, &src, ffprobe, u64::MAX / 2).unwrap() {
+        Err(Picked::Rejected { reason, .. }) => assert_eq!(reason, "too_large"),
+        _ => panic!("not refused"),
+    }
+    let dir = e.dir.path().join(DIR);
+    assert!(!dir.exists() || std::fs::read_dir(dir).unwrap().count() == 0);
 }
 
 #[test]
