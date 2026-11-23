@@ -5,9 +5,9 @@ use crate::shared::error::{AppError, AppResult};
 use serde::Serialize;
 use serde_json::Value;
 use std::ffi::OsString;
-use std::io::Read;
+use std::io::{BufRead, Read};
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::{ChildStdout, Command, Stdio};
 use std::time::{Duration, Instant};
 
 pub const FORMATS: [&str; 2] = ["mov,mp4,m4a,3gp,3g2,mj2", "matroska,webm"];
@@ -245,8 +245,35 @@ pub fn run(ffprobe: &Path, file: &Path) -> AppResult<Probe> {
 
 fn run_within(ffprobe: &Path, file: &Path, timeout: Duration) -> AppResult<Probe> {
     assert!(file.is_absolute(), "ffprobe gets absolute paths only");
+    let out = spawn_read(ffprobe, args(file), timeout, |mut stdout| {
+        let mut out = Vec::new();
+        let _ = (&mut stdout).take(MAX_OUT as u64 + 1).read_to_end(&mut out);
+        out
+    })?;
+    match out {
+        Ran::TimedOut => Err(reject("probe_timeout")),
+        Ran::Failed => Err(reject("probe_failed")),
+        Ran::Done(out) if out.len() > MAX_OUT => Err(reject("probe_failed")),
+        Ran::Done(out) => judge(&out),
+    }
+}
+
+enum Ran<T> {
+    Done(T),
+    Failed,
+    TimedOut,
+}
+
+/// Runs `ffprobe` (no shell, empty environment) with `read` consuming its stdout on a thread,
+/// killing it after `timeout`. A copy outside the workspace is never passed here.
+fn spawn_read<T: Send + 'static>(
+    ffprobe: &Path,
+    args: Vec<OsString>,
+    timeout: Duration,
+    read: impl FnOnce(ChildStdout) -> T + Send + 'static,
+) -> AppResult<Ran<T>> {
     let mut cmd = Command::new(ffprobe);
-    cmd.args(args(file))
+    cmd.args(args)
         .env_clear()
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -254,12 +281,8 @@ fn run_within(ffprobe: &Path, file: &Path, timeout: Duration) -> AppResult<Probe
     #[cfg(windows)]
     std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0800_0000); // CREATE_NO_WINDOW
     let mut child = cmd.spawn()?;
-    let mut stdout = child.stdout.take().expect("piped");
-    let reader = std::thread::spawn(move || {
-        let mut out = Vec::new();
-        let _ = (&mut stdout).take(MAX_OUT as u64 + 1).read_to_end(&mut out);
-        out
-    });
+    let stdout = child.stdout.take().expect("piped");
+    let reader = std::thread::spawn(move || read(stdout));
     let start = Instant::now();
     let status = loop {
         if let Some(s) = child.try_wait()? {
@@ -273,13 +296,83 @@ fn run_within(ffprobe: &Path, file: &Path, timeout: Duration) -> AppResult<Probe
         std::thread::sleep(Duration::from_millis(20));
     };
     // After a kill the pipe closes, so the reader ends too.
-    let out = reader.join().unwrap_or_default();
-    match status {
-        None => Err(reject("probe_timeout")),
-        Some(s) if !s.success() => Err(reject("probe_failed")),
-        Some(_) if out.len() > MAX_OUT => Err(reject("probe_failed")),
-        Some(_) => judge(&out),
+    let out = reader.join();
+    Ok(match (status, out) {
+        (None, _) => Ran::TimedOut,
+        (Some(s), Ok(out)) if s.success() => Ran::Done(out),
+        _ => Ran::Failed,
+    })
+}
+
+/// Arguments listing the presentation time of every packet of the one video stream that is not
+/// a cover (`V`), one per line. Same input rules as [`args`].
+pub fn pts_args(file: &Path) -> Vec<OsString> {
+    let mut input = OsString::from("file:");
+    input.push(file);
+    [
+        "-hide_banner",
+        "-v",
+        "error",
+        "-protocol_whitelist",
+        "file",
+        "-select_streams",
+        "V",
+        "-show_entries",
+        "packet=pts_time",
+        "-of",
+        "csv=p=0",
+    ]
+    .into_iter()
+    .map(OsString::from)
+    .chain([input])
+    .collect()
+}
+
+/// Whether every packet is shown within half a frame of `start + i / fps` for a distinct
+/// i in 0..packets (PM P6 I-1): equal `r_frame_rate` and `avg_frame_rate` say nothing about
+/// one late frame, or one dropped and one doubled. Reads ffprobe's lines as they come (the
+/// list passes 1 MiB), so memory is one bit per frame.
+pub fn evenly_timed(ffprobe: &Path, file: &Path, p: &Probe) -> AppResult<bool> {
+    assert!(file.is_absolute(), "ffprobe gets absolute paths only");
+    let (n, fps, start) = (p.packets, p.fps, p.start_time.unwrap_or(f64::NAN));
+    let ran = spawn_read(ffprobe, pts_args(file), TIMEOUT, move |stdout| {
+        let lines = std::io::BufReader::new(stdout.take(MAX_LINES_OUT))
+            .split(b'\n')
+            .map_while(Result::ok);
+        even(lines, n, fps, start)
+    })?;
+    Ok(matches!(ran, Ran::Done(true)))
+}
+
+/// 1 000 000 packets at a few bytes each, with room.
+const MAX_LINES_OUT: u64 = MAX_FRAMES * 32;
+
+/// The check of [`evenly_timed`] on ffprobe's `pts_time` lines (decode order, so not sorted).
+pub fn even(lines: impl Iterator<Item = Vec<u8>>, n: u64, fps: (u32, u32), start: f64) -> bool {
+    let rate = f64::from(fps.0) / f64::from(fps.1);
+    let mut seen = vec![0u64; n.div_ceil(64) as usize];
+    let mut count = 0u64;
+    for line in lines {
+        let Some(t) = std::str::from_utf8(&line)
+            .ok()
+            .and_then(|l| l.trim().parse::<f64>().ok())
+        else {
+            return false; // `N/A` or anything else
+        };
+        let x = (t - start) * rate;
+        let i = x.round();
+        // A hair under half a frame: `pts_time` is printed to the microsecond.
+        if !(i >= 0.0 && i < n as f64 && (x - i).abs() < 0.499) {
+            return false;
+        }
+        let (w, b) = ((i as u64 / 64) as usize, i as u64 % 64);
+        if seen[w] & (1 << b) != 0 {
+            return false;
+        }
+        seen[w] |= 1 << b;
+        count += 1;
     }
+    count == n
 }
 
 #[cfg(test)]
@@ -479,6 +572,35 @@ mod tests {
         ] {
             assert!(!a.iter().any(|x| x == banned));
         }
+    }
+
+    #[test]
+    fn even_takes_only_one_packet_per_frame_slot() {
+        let lines = |ts: &[f64]| {
+            ts.iter()
+                .map(|t| format!("{t:.6}").into_bytes())
+                .collect::<Vec<_>>()
+                .into_iter()
+        };
+        let ntsc = (30000, 1001);
+        let at = |i: u64| i as f64 * 1001.0 / 30000.0;
+        let b: Vec<f64> = [0, 2, 1, 5, 3, 4].map(at).to_vec(); // decode order
+        assert!(even(lines(&b), 6, ntsc, 0.0));
+        assert!(!even(lines(&b), 7, ntsc, 0.0), "one missing");
+        assert!(!even(lines(&b), 5, ntsc, 0.0), "one past the end");
+        // b[4] is frame 3, decoded before frame 4 (b[5]).
+        for (late, ok) in [(0.4, true), (0.6, false), (0.5, false)] {
+            let mut b = b.clone();
+            b[4] = at(3) + late * 1001.0 / 30000.0; // PM: one frame 0.6 late
+            assert_eq!(even(lines(&b), 6, ntsc, 0.0), ok, "{late}");
+        }
+        let dropdup = [0, 1, 3, 3].map(at).to_vec(); // dropped and doubled
+        assert!(!even(lines(&dropdup), 4, ntsc, 0.0));
+        let late: Vec<f64> = (0..4).map(|i| at(i) + 0.5).collect();
+        assert!(even(lines(&late), 4, ntsc, 0.5));
+        assert!(!even(lines(&late), 4, ntsc, 0.0));
+        assert!(!even([b"N/A".to_vec()].into_iter(), 1, ntsc, 0.0));
+        assert!(!even(lines(&[0.0]), 1, ntsc, f64::NAN));
     }
 
     /// A stand-in ffprobe: a shell script (unix only; the limits are OS-independent code).

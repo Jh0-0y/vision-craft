@@ -368,6 +368,9 @@ fn real_frame_check_files() {
         ("gap.mp4", true),
         ("late.mp4", true),
         ("rot.mp4", true),
+        ("jitter.mp4", true),
+        ("step.mp4", true),
+        ("dropdup.mp4", true),
     ] {
         let p = prepared(&r, root, name, &go).unwrap_or_else(|p| panic!("{name}: {p:?}"));
         assert_eq!(p.converted, converts, "{name}");

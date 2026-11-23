@@ -255,7 +255,7 @@ pub fn prepare(
     };
     let rel = format!("{MEDIA_DIR}/{PROBE_DIR}/{id}.mp4");
     let file = Scratch::temp(root.join(&rel));
-    if first.plays_as_is() {
+    if first.plays_as_is() && probe::evenly_timed(ffprobe, copy.path(), &first)? {
         std::fs::rename(copy.path(), file.path())?;
         return Ok(Ok(Prepared {
             id: id.into(),
@@ -281,7 +281,13 @@ pub fn prepare(
     }
     drop(copy);
     let converted = match checked(file.path())? {
-        Ok(p) if p.codec == "h264" && p.plays_as_is() => p,
+        Ok(p)
+            if p.codec == "h264"
+                && p.plays_as_is()
+                && probe::evenly_timed(ffprobe, file.path(), &p)? =>
+        {
+            p
+        }
         Ok(p) => {
             log::warn!("converted video does not play as is: {p:?}");
             return Ok(Err(rejected("convert_failed")));
