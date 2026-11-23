@@ -16,7 +16,10 @@ MAX_NAMES = 20
 # Security S9: stage 4's stub unpickler builds one object per opcode, so a small data.pkl can
 # take a lot of memory before it is refused. Normal checkpoints: data.pkl 94-274 KiB, 39k-113k ops.
 PKL_MAX_BYTES = 8 * 1024 * 1024
-PKL_MAX_OPS = 2_000_000
+PKL_MAX_OPS = 500_000
+# Security S14: each global name costs stage 4 a stub class. Normal checkpoints name 23-31.
+PKL_MAX_GLOBALS = 1000
+_GLOBAL_OPS = frozenset({"GLOBAL", "INST", "STACK_GLOBAL"})
 
 
 @dataclass(frozen=True)
@@ -71,9 +74,14 @@ def stage1_ops(z: zipfile.ZipFile, pkl: str) -> Rejected | None:
     """Security S9: count opcodes without building anything, before stage 4 builds stubs."""
     try:
         with z.open(pkl) as f:
-            for n, _ in enumerate(pickletools.genops(f), 1):
+            globs = 0
+            for n, (op, _, _) in enumerate(pickletools.genops(f), 1):
                 if n > PKL_MAX_OPS:
                     return Rejected(1, "corrupt", ("data.pkl too many ops",))
+                if op.name in _GLOBAL_OPS:
+                    globs += 1
+                    if globs > PKL_MAX_GLOBALS:
+                        return Rejected(1, "corrupt", ("data.pkl too many globals",))
     except Exception:  # noqa: BLE001  a pickle genops can't walk is stage 4's to report, as before
         pass
     return None

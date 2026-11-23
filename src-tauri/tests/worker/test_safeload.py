@@ -21,6 +21,7 @@ sys.path.insert(0, str(HERE.parents[1] / "resources" / "worker"))
 
 from safeload.check import (  # noqa: E402
     PKL_MAX_BYTES,
+    PKL_MAX_GLOBALS,
     PKL_MAX_OPS,
     Rejected,
     check_checkpoint,
@@ -305,6 +306,27 @@ class Stages(unittest.TestCase):
             self.assertEqual((r.stage, r.reason, r.names), (1, "corrupt", ("data.pkl too many ops",)))
             ok = torch_zip(Path(d, "b.pt"), b"\x80\x04]" + b"\x8f" * 1000 + b"0" * 1000 + b".")
             self.assertIsNone(run_stages(ok, CAP, upto=P3))
+
+    def test_s14_many_globals_are_refused_before_stage_4(self):
+        """Security S14 repro shape: `GLOBAL 'a b'` (5 bytes) over and over in a list."""
+        many = b"\x80\x04]" + b"(" + b"ca\nb\n" * (PKL_MAX_GLOBALS + 1) + b"e."
+        few = b"\x80\x04]" + b"(" + b"ca\nb\n" * 31 + b"e."
+        with tempfile.TemporaryDirectory() as d:
+            boom = mock.Mock(side_effect=AssertionError("stage 4 ran"))
+            with mock.patch("safeload.check.reduce_targets", boom):
+                r = run_stages(torch_zip(Path(d, "a.pt"), many), CAP, upto=P3)
+            self.assertEqual((r.stage, r.reason, r.names), (1, "corrupt", ("data.pkl too many globals",)))
+            # Under the cap stage 1 lets it by (named, never called: stage 3 is the one to refuse it).
+            self.assertIsNone(run_stages(torch_zip(Path(d, "b.pt"), few), CAP, upto=P3))
+
+    def test_s14_stage_4_builds_one_stub_per_name(self):
+        import io
+
+        from safeload.reduce import scan
+
+        root, _ = scan(io.BytesIO(b"\x80\x04]" + b"(" + b"ca\nb\n" * 3 + b"e."))
+        self.assertEqual(len(root), 3)
+        self.assertEqual(len({id(x) for x in root}), 1)
 
     @unittest.skipUnless(os.environ.get("VC_GOOD_PT_DIR"), "VC_GOOD_PT_DIR not set")
     def test_s9_normal_checkpoints_pass(self):

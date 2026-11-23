@@ -44,8 +44,12 @@ def scan(pkl: IO[bytes], tensors: list | None = None) -> tuple[object, set[str]]
     Called stubs keep their arguments in `_args`; `tensors` (if given) gets the argument tuple
     of every `_rebuild_tensor_v2` call, with persistent ids as `Storage`."""
     called: set[str] = set()
+    stubs: dict[str, type] = {}  # security S14: one class per name, however often it is named
 
     def stub(full: str) -> type:
+        if full in stubs:
+            return stubs[full]
+
         class Meta(type):
             # Calling the class is REDUCE/INST/OBJ; NEWOBJ only calls __new__ and skips this.
             def __call__(cls, *args, **kwargs):
@@ -56,7 +60,8 @@ def scan(pkl: IO[bytes], tensors: list | None = None) -> tuple[object, set[str]]
                 obj._args = args
                 return obj
 
-        return Meta(full, (_Any,), {})
+        stubs[full] = Meta(full, (_Any,), {})
+        return stubs[full]
 
     class Scan(pickle.Unpickler):
         def find_class(self, module, name):
