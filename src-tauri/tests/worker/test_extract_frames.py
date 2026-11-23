@@ -1,0 +1,211 @@
+"""Frame extraction (`resources/worker/extract_frames.py`). Run from src-tauri with the local ffmpeg:
+    VC_FFMPEG=/opt/homebrew/bin/ffmpeg VC_FFPROBE=/opt/homebrew/bin/ffprobe \\
+        <engine python> -I -B -m unittest discover -s tests/worker -t tests/worker
+Skipped without VC_FFMPEG/VC_FFPROBE (the test videos are made by videos.py, nothing checked in).
+The probe values come from ffprobe exactly as the app reads them (videos.ffprobe).
+"""
+
+import importlib.util
+import math
+import os
+import shutil
+import sys
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from unittest import mock
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parents[1] / "resources" / "worker"))
+sys.path.insert(0, str(HERE))
+os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = "protocol_whitelist;file"  # as job::worker_env
+
+ready = bool(importlib.util.find_spec("cv2") and os.environ.get("VC_FFMPEG") and os.environ.get("VC_FFPROBE"))
+LIMITS = {"max_width": 8192, "max_height": 8192, "max_frames": 1_000_000, "max_out_bytes": 1 << 40, "min_free_bytes": 1}
+
+
+class StopAfter(threading.Event):
+    def __init__(self, n):
+        super().__init__()
+        self.n = n
+
+    def is_set(self):
+        self.n -= 1
+        return self.n < 0
+
+
+@unittest.skipUnless(ready, "needs cv2, VC_FFMPEG and VC_FFPROBE")
+class ExtractFrames(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import videos
+
+        cls.dir = tempfile.mkdtemp()
+        cls.v = videos.make(Path(cls.dir, "v"))
+        cls.probe = {n: videos.ffprobe(cls.v[n]) for n in videos.GOOD}
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.dir)
+
+    def run_job(self, name, every=1, probe=None, limits=None, stop=None, src=None):
+        import extract_frames
+        from job import JobFailed
+
+        out = Path(tempfile.mkdtemp(dir=self.dir))
+        start = {"kind": "extract-frames", "video": str(src or self.v[name]), "out": str(out), "every": every,
+                 "probe": probe or self.probe[name][0], "limits": {**LIMITS, **(limits or {})}}
+        msgs = []
+        try:
+            r = extract_frames.run(start, msgs.append, stop or threading.Event())
+        except JobFailed as e:
+            r = {"failed": e.code, **e.fields}
+        return r, msgs, out
+
+    def decoded(self, name):
+        import cv2
+
+        cap = cv2.VideoCapture(str(self.v[name]), cv2.CAP_FFMPEG)
+        frames = []
+        while (got := cap.read())[0]:
+            frames.append(got[1])
+        cap.release()
+        return frames
+
+    def check_frames(self, name, every):
+        import cv2
+        import numpy as np
+
+        r, msgs, out = self.run_job(name, every)
+        probe, times = self.probe[name]
+        want = list(range(0, len(times), every))
+        self.assertFalse(r["stopped"])
+        self.assertEqual((r["decoded"], r["saved"]), (len(times), len(want)))
+        self.assertEqual(r["saved"], math.ceil(len(times) / every))
+        got = [f for m in msgs for f in m["frames"]]
+        self.assertEqual([i for i, _ in got], want)  # each frame once, in order
+        for i, t in got:
+            self.assertAlmostEqual(t, times[i], places=2)  # ffprobe gives microseconds
+        self.assertEqual(sorted(p.name for p in out.iterdir()), [f"{i:08d}.png" for i in want])
+        frames = self.decoded(name)
+        for i in want:
+            png = cv2.imread(str(out / f"{i:08d}.png"), cv2.IMREAD_UNCHANGED)
+            self.assertEqual(png.dtype, np.uint8)
+            self.assertTrue(np.array_equal(png, frames[i]), f"{name} frame {i}")
+        self.assertEqual((r["height"], r["width"]), frames[0].shape[:2])
+        self.assertEqual(msgs[-1]["saved"], r["saved"])
+        return r
+
+    def test_every_n(self):
+        for n in (1, 7, 60, 61):
+            with self.subTest(every=n):
+                self.check_frames("cfr30.mp4", n)
+
+    def test_kinds_of_video(self):
+        for name in ("cfr2997.mp4", "vfr.mp4", "hevc10.mp4", "h264_10.mp4", "vp9.webm", "av1.mp4", "h264.mkv",
+                     "rot90.mp4"):
+            with self.subTest(name):
+                r = self.check_frames(name, 1 if name != "vfr.mp4" else 3)
+                if name == "rot90.mp4":
+                    self.assertEqual((r["width"], r["height"]), (240, 320))
+
+    def test_packet_counts_come_from_mkv_and_webm(self):
+        for name in ("h264.mkv", "vp9.webm"):
+            self.assertEqual(self.probe[name][0]["frames_from"], "packets")
+        self.assertEqual(self.probe["cfr30.mp4"][0]["frames_from"], "nb_frames")
+        # a packet count is not compared on open, only after decoding
+        p = {**self.probe["h264.mkv"][0], "frames": 50}
+        r, _, _ = self.run_job("h264.mkv", probe=p)
+        self.assertEqual((r["reason"], r["decoded"], r["expected"]), ("too_many_frames", 53, 50))
+
+    def test_probe_mismatch_stops_before_decoding(self):
+        p = self.probe["cfr30.mp4"][0]
+        cases = {"width": {"width": 321}, "fps": {"fps": [25, 1]}, "frames": {"frames": 57},
+                 "codec": {"codec": "hevc"}, "rotation": {"rotation": 90}}
+        for key, change in cases.items():
+            with self.subTest(key):
+                r, msgs, out = self.run_job("cfr30.mp4", probe={**p, **change})
+                self.assertEqual((r["failed"], r["reason"], r["cleaned"]), ("data_error", "probe_mismatch", True))
+                self.assertIn(key, r["mismatch"])
+                self.assertEqual((msgs, list(out.iterdir())), ([], []))
+        r, _, _ = self.run_job("rot90.mp4", probe={**self.probe["rot90.mp4"][0], "rotation": 0})
+        self.assertEqual(set(r["mismatch"]), {"width", "height", "rotation"})
+
+    def test_refused_files_do_not_open(self):
+        for name in ("hls_as.mp4", "concat_as.mp4", "truncated.mp4", "noise.mp4"):
+            with self.subTest(name):
+                r, _, out = self.run_job("cfr30.mp4", src=self.v[name])
+                self.assertEqual((r["failed"], r["reason"]), ("data_error", "cannot_open"))
+                self.assertEqual(list(out.iterdir()), [])
+
+    def test_limits_leave_nothing(self):
+        cases = {"too_large": {"max_width": 319}, "too_large ": {"max_height": 239},
+                 "too_many_frames": {"max_frames": 59}, "out_too_big": {"max_out_bytes": 500_000},
+                 "disk_full": {"min_free_bytes": 1 << 60}}
+        for reason, limits in cases.items():
+            with self.subTest(reason):
+                r, _, out = self.run_job("cfr30.mp4", limits=limits)
+                self.assertEqual((r["failed"], r["reason"], r["cleaned"]), ("data_error", reason.strip(), True))
+                self.assertEqual(list(out.iterdir()), [])
+        r, _, _ = self.run_job("cfr30.mp4", limits={"max_width": 320, "max_height": 240, "max_frames": 60})
+        self.assertEqual(r["decoded"], 60)
+
+    def test_frame_count_off_by_more_than_two_is_refused(self):
+        import extract_frames
+
+        cases = {63: ("frame_count", 60), 62: (None, 60), 57: ("too_many_frames", 60)}
+        for frames, (reason, decoded) in cases.items():
+            with self.subTest(frames=frames), \
+                    mock.patch.object(extract_frames, "opened", return_value=(320, 240, {})):
+                p = {**self.probe["cfr30.mp4"][0], "frames": frames}
+                r, _, out = self.run_job("cfr30.mp4", probe=p)
+                self.assertEqual((r.get("reason"), r["decoded"]), (reason, decoded))
+                if reason:
+                    self.assertEqual((r["expected"], list(out.iterdir())), (frames, []))
+
+    def test_a_frame_of_another_size_stops(self):
+        import cv2
+        import extract_frames
+
+        real = cv2.VideoCapture
+
+        class Grows:  # stands in for a stream that changes resolution at frame 30
+            def __init__(self, *a):
+                self.cap, self.n = real(*a), 0
+
+            def read(self):
+                ok, img = self.cap.read()
+                self.n += 1
+                return ok, (cv2.resize(img, (640, 480)) if ok and self.n > 30 else img)
+
+            def __getattr__(self, k):
+                return getattr(self.cap, k)
+
+        with mock.patch.object(cv2, "VideoCapture", Grows):
+            r, _, out = self.run_job("cfr30.mp4")
+        self.assertEqual((r["reason"], r["frame"]), ("frame_shape", 30))
+        self.assertEqual(list(out.iterdir()), [])
+
+    def test_stop_leaves_nothing(self):
+        r, msgs, out = self.run_job("cfr30.mp4", stop=StopAfter(20))
+        self.assertEqual(r, {"stopped": True, "cleaned": True})
+        self.assertEqual(list(out.iterdir()), [])
+
+    def test_bad_start(self):
+        r, _, _ = self.run_job("cfr30.mp4", every=0, limits={"max_frames": None})
+        self.assertEqual(r["failed"], "bad_start")
+        import extract_frames
+        from job import JobFailed
+
+        out = Path(tempfile.mkdtemp(dir=self.dir))
+        (out / "x").write_text("")
+        start = {"video": str(self.v["cfr30.mp4"]), "out": str(out), "every": 1,
+                 "probe": self.probe["cfr30.mp4"][0], "limits": LIMITS}
+        with self.assertRaises(JobFailed) as e:
+            extract_frames.run(start, [].append, threading.Event())
+        self.assertIn("empty", e.exception.message)
+
+
+if __name__ == "__main__":
+    unittest.main()
