@@ -371,6 +371,8 @@ fn real_frame_check_files() {
         ("jitter.mp4", true),
         ("step.mp4", true),
         ("dropdup.mp4", true),
+        ("r60.mp4", false),
+        ("r60ntsc.mp4", false),
     ] {
         let p = prepared(&r, root, name, &go).unwrap_or_else(|p| panic!("{name}: {p:?}"));
         assert_eq!(p.converted, converts, "{name}");

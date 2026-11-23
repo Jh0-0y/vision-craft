@@ -9,6 +9,7 @@
 #   jitter.mp4  30 fps, frame 400 shown 0.6 frame late (r and avg both 30/1): converted
 #   step.mp4    30 fps, every 7th frame 0.5 frame late: converted
 #   dropdup.mp4 30 fps, one frame dropped at 300 and one doubled at 600 (r and avg 30/1): converted
+#   r60.mp4, r60ntsc.mp4  60/1 and 60000/1001 with B-frames: played as is
 # Usage: sh make.sh <out dir>   (VC_FFMPEG, default ffmpeg; needs libx264 for the test files only)
 set -e
 FF=${VC_FFMPEG:-ffmpeg}
@@ -38,3 +39,7 @@ q -f lavfi -i "$SRC" -frames:v 600 -vf "geq=$CODE,setpts='(N+0.5*eq(mod(N,7),3))
 q -f lavfi -i "$SRC" -frames:v 900 \
   -vf "geq=$CODE,setpts='(N+gte(N,300)-gte(N,600)*0.5-gte(N,601)*0.5)/30/TB'" -fps_mode passthrough \
   $X264 -bf 0 dropdup.mp4
+for r in 60 60000/1001; do
+  q -f lavfi -i "color=black:s=480x96:r=$r,format=yuv420p" -frames:v 300 -vf "geq=$CODE" $X264 -bf 2 \
+    "r$(echo $r | sed 's|60000/1001|60ntsc|').mp4"
+done

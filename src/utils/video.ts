@@ -1,3 +1,4 @@
+import type { VideoBox } from "@/domain/inference/apis/inference.dto";
 import type { VideoInfo } from "@/domain/video/apis/video.dto";
 
 /** Kept free after the import (Rust `RESERVE`). */
@@ -45,4 +46,26 @@ export function clock(seconds: number) {
   const ss = String(s).padStart(2, "0");
 
   return h ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
+}
+
+/** Boxes the screen keeps for one run, about 100 B each in JS (≈ 200 MB). Past it the run is
+ * stopped; the frames so far stay. */
+export const MAX_BOXES = 2_000_000;
+
+/** Keeps one `predict-video` message's frames in `frames` while the run's boxes stay within
+ * `max` (PM H-3 6). Returns the new count; past `max` the frame that crossed it and the rest
+ * are dropped and the run must stop. */
+export function keepFrames(
+  frames: VideoBox[][],
+  count: number,
+  incoming: [number, number, VideoBox[]][],
+  max = MAX_BOXES,
+) {
+  for (const [i, , boxes] of incoming) {
+    count += boxes.length;
+    if (count > max) return count;
+    frames[i] = boxes;
+  }
+
+  return count;
 }

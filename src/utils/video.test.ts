@@ -2,13 +2,16 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { VideoInfo } from "@/domain/video/apis/video.dto";
+import type { VideoBox } from "@/domain/inference/apis/inference.dto";
 import {
+  MAX_BOXES,
   RESERVE,
   clock,
   estimate,
   frameAt,
   hms,
   interval,
+  keepFrames,
   timeOf,
 } from "./video.ts";
 
@@ -65,4 +68,27 @@ test("clock writes m:ss or h:mm:ss", () => {
   assert.equal(clock(0), "0:00");
   assert.equal(clock(77.9), "1:17");
   assert.equal(clock(3725), "1:02:05");
+});
+
+test("keepFrames keeps frames up to the box limit and stops at the one that passes it", () => {
+  const box = {} as VideoBox;
+  const frames: VideoBox[][] = [];
+  const msg = (from: number, sizes: number[]) =>
+    sizes.map((n, j): [number, number, VideoBox[]] => [
+      from + j,
+      0,
+      Array(n).fill(box),
+    ]);
+  assert.equal(keepFrames(frames, 0, msg(0, [2, 0, 3]), 5), 5);
+  assert.deepEqual(
+    frames.map((f) => f.length),
+    [2, 0, 3],
+  );
+  assert.equal(keepFrames(frames, 5, msg(3, [0, 1, 4]), 5), 6);
+  assert.deepEqual(
+    frames.map((f) => f.length),
+    [2, 0, 3, 0],
+    "frame 4 crossed it, 5 never read",
+  );
+  assert.equal(MAX_BOXES, 2_000_000);
 });

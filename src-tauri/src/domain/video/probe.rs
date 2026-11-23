@@ -8,6 +8,7 @@ use std::ffi::OsString;
 use std::io::{BufRead, Read};
 use std::path::Path;
 use std::process::{ChildStdout, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 pub const FORMATS: [&str; 2] = ["mov,mp4,m4a,3gp,3g2,mj2", "matroska,webm"];
@@ -240,18 +241,30 @@ pub fn args(file: &Path) -> Vec<OsString> {
 /// Runs `ffprobe` (no shell) on the copy and judges it: exit 0, at most 1 MiB of json within
 /// 30 s, then [`judge`]. A copy outside the workspace is never passed here.
 pub fn run(ffprobe: &Path, file: &Path) -> AppResult<Probe> {
-    run_within(ffprobe, file, TIMEOUT)
+    run_within(ffprobe, file, TIMEOUT, &AtomicBool::new(false))
 }
 
-fn run_within(ffprobe: &Path, file: &Path, timeout: Duration) -> AppResult<Probe> {
+/// [`run`] that also kills ffprobe when `stop` is set (app exit, PM P6 I-4): a stop is
+/// `probe_stopped`.
+pub fn run_until(ffprobe: &Path, file: &Path, stop: &AtomicBool) -> AppResult<Probe> {
+    run_within(ffprobe, file, TIMEOUT, stop)
+}
+
+fn run_within(
+    ffprobe: &Path,
+    file: &Path,
+    timeout: Duration,
+    stop: &AtomicBool,
+) -> AppResult<Probe> {
     assert!(file.is_absolute(), "ffprobe gets absolute paths only");
-    let out = spawn_read(ffprobe, args(file), timeout, |mut stdout| {
+    let out = spawn_read(ffprobe, args(file), timeout, stop, |mut stdout| {
         let mut out = Vec::new();
         let _ = (&mut stdout).take(MAX_OUT as u64 + 1).read_to_end(&mut out);
         out
     })?;
     match out {
         Ran::TimedOut => Err(reject("probe_timeout")),
+        Ran::Stopped => Err(reject("probe_stopped")),
         Ran::Failed => Err(reject("probe_failed")),
         Ran::Done(out) if out.len() > MAX_OUT => Err(reject("probe_failed")),
         Ran::Done(out) => judge(&out),
@@ -262,14 +275,16 @@ enum Ran<T> {
     Done(T),
     Failed,
     TimedOut,
+    Stopped,
 }
 
 /// Runs `ffprobe` (no shell, empty environment) with `read` consuming its stdout on a thread,
-/// killing it after `timeout`. A copy outside the workspace is never passed here.
+/// killing it after `timeout` or once `stop` is set. A copy outside the workspace is never passed here.
 fn spawn_read<T: Send + 'static>(
     ffprobe: &Path,
     args: Vec<OsString>,
     timeout: Duration,
+    stop: &AtomicBool,
     read: impl FnOnce(ChildStdout) -> T + Send + 'static,
 ) -> AppResult<Ran<T>> {
     let mut cmd = Command::new(ffprobe);
@@ -286,20 +301,22 @@ fn spawn_read<T: Send + 'static>(
     let start = Instant::now();
     let status = loop {
         if let Some(s) = child.try_wait()? {
-            break Some(s);
+            break Ok(s);
         }
-        if start.elapsed() > timeout {
+        let stopped = stop.load(Ordering::SeqCst);
+        if stopped || start.elapsed() > timeout {
             let _ = child.kill();
             let _ = child.wait();
-            break None;
+            break Err(stopped);
         }
         std::thread::sleep(Duration::from_millis(20));
     };
     // After a kill the pipe closes, so the reader ends too.
     let out = reader.join();
     Ok(match (status, out) {
-        (None, _) => Ran::TimedOut,
-        (Some(s), Ok(out)) if s.success() => Ran::Done(out),
+        (Err(true), _) => Ran::Stopped,
+        (Err(false), _) => Ran::TimedOut,
+        (Ok(s), Ok(out)) if s.success() => Ran::Done(out),
         _ => Ran::Failed,
     })
 }
@@ -332,10 +349,11 @@ pub fn pts_args(file: &Path) -> Vec<OsString> {
 /// i in 0..packets (PM P6 I-1): equal `r_frame_rate` and `avg_frame_rate` say nothing about
 /// one late frame, or one dropped and one doubled. Reads ffprobe's lines as they come (the
 /// list passes 1 MiB), so memory is one bit per frame.
-pub fn evenly_timed(ffprobe: &Path, file: &Path, p: &Probe) -> AppResult<bool> {
+/// `stop` kills ffprobe like [`run_until`] (then `false`).
+pub fn evenly_timed(ffprobe: &Path, file: &Path, p: &Probe, stop: &AtomicBool) -> AppResult<bool> {
     assert!(file.is_absolute(), "ffprobe gets absolute paths only");
     let (n, fps, start) = (p.packets, p.fps, p.start_time.unwrap_or(f64::NAN));
-    let ran = spawn_read(ffprobe, pts_args(file), TIMEOUT, move |stdout| {
+    let ran = spawn_read(ffprobe, pts_args(file), TIMEOUT, stop, move |stdout| {
         let lines = std::io::BufReader::new(stdout.take(MAX_LINES_OUT))
             .split(b'\n')
             .map_while(Result::ok);
@@ -624,12 +642,23 @@ mod tests {
         };
         let slow = fake(dir.path(), "exec /bin/sleep 30");
         let t = Instant::now();
-        let r = run_within(&slow, &file, Duration::from_millis(300));
+        let r = run_within(
+            &slow,
+            &file,
+            Duration::from_millis(300),
+            &AtomicBool::new(false),
+        );
         assert_eq!(reason(r), "probe_timeout");
         assert!(
             t.elapsed() < Duration::from_secs(5),
             "killed, not waited out"
         );
+        // App exit: a set stop kills it at once, for both calls.
+        let (stop, t) = (AtomicBool::new(true), Instant::now());
+        assert_eq!(reason(run_until(&slow, &file, &stop)), "probe_stopped");
+        let p = judged(&good()).unwrap();
+        assert!(!evenly_timed(&slow, &file, &p, &stop).unwrap());
+        assert!(t.elapsed() < Duration::from_secs(5), "killed on stop");
         // Valid json padded past 1 MiB is still refused.
         let json = serde_json::to_string(&good()).unwrap();
         let chatty = fake(

@@ -243,19 +243,23 @@ pub fn prepare(
         Err(Refused::TooLarge) => return Ok(Err(rejected("too_large"))),
         Err(Refused::Io(e)) => return Err(e.into()),
     }
-    let checked = |path: &Path| match probe::run(ffprobe, path) {
+    let checked = |path: &Path| match probe::run_until(ffprobe, path, stop) {
+        _ if stop.load(Ordering::SeqCst) => Ok(Err(Picked::Stopped)),
         Ok(p) => Ok(Ok(p)),
         Err(AppError::VideoRejected { reason }) => Ok(Err(rejected(&reason))),
         Err(e) => Err(e),
     };
     let first = match checked(copy.path())? {
-        Ok(_) if stop.load(Ordering::SeqCst) => return Ok(Err(Picked::Stopped)),
         Ok(p) => p,
         Err(r) => return Ok(Err(r)),
     };
     let rel = format!("{MEDIA_DIR}/{PROBE_DIR}/{id}.mp4");
     let file = Scratch::temp(root.join(&rel));
-    if first.plays_as_is() && probe::evenly_timed(ffprobe, copy.path(), &first)? {
+    let as_is = first.plays_as_is() && probe::evenly_timed(ffprobe, copy.path(), &first, stop)?;
+    if stop.load(Ordering::SeqCst) {
+        return Ok(Err(Picked::Stopped));
+    }
+    if as_is {
         std::fs::rename(copy.path(), file.path())?;
         return Ok(Ok(Prepared {
             id: id.into(),
@@ -284,10 +288,11 @@ pub fn prepare(
         Ok(p)
             if p.codec == "h264"
                 && p.plays_as_is()
-                && probe::evenly_timed(ffprobe, file.path(), &p)? =>
+                && probe::evenly_timed(ffprobe, file.path(), &p, stop)? =>
         {
             p
         }
+        Ok(_) if stop.load(Ordering::SeqCst) => return Ok(Err(Picked::Stopped)),
         Ok(p) => {
             log::warn!("converted video does not play as is: {p:?}");
             return Ok(Err(rejected("convert_failed")));

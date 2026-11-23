@@ -189,6 +189,26 @@ mod tests {
     }
 
     #[test]
+    fn a_stop_during_the_copy_ends_it_and_leaves_nothing() {
+        let d = tempfile::tempdir().unwrap();
+        let (src, dst) = (d.path().join("src"), d.path().join("dst"));
+        let size = 64 << 20; // sparse; written 8 KiB at a time, so far longer than one poll
+        std::fs::File::create(&src).unwrap().set_len(size).unwrap();
+        let stop = AtomicBool::new(false);
+        let out = std::thread::scope(|s| {
+            s.spawn(|| {
+                while std::fs::metadata(&dst).map_or(0, |m| m.len()) == 0 {
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                }
+                stop.store(true, Ordering::SeqCst);
+            });
+            copy_in_until(&src, &dst, size, &stop)
+        });
+        assert!(matches!(out, Err(Refused::Io(_))), "{out:?}");
+        assert!(!dst.exists());
+    }
+
+    #[test]
     fn scratch_paths_go_away_unless_kept_and_sweep_spares_them() {
         let d = tempfile::tempdir().unwrap();
         let (a, b, c) = (d.path().join("a"), d.path().join("b"), d.path().join("c"));

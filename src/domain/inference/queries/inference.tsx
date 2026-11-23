@@ -25,6 +25,7 @@ import type {
 import type { Match } from "@/domain/validation/apis/validation.dto";
 import { stopJob } from "@/domain/training/apis/training";
 import type { AppError } from "@/shared/api/common.dto";
+import { MAX_BOXES, keepFrames } from "@/utils/video";
 
 export function usePickProbe() {
   const { mutateAsync, isPending } = useMutation<Picked | null, AppError>({
@@ -92,10 +93,6 @@ export interface VideoRun {
   tooMany: boolean;
 }
 
-/** Boxes the screen keeps for one run, about 100 B each in JS (≈ 200 MB). Past it the run is
- * stopped; the frames so far stay. */
-export const MAX_BOXES = 2_000_000;
-
 /** A broken file: the frames that came before are dropped (vc-ai plan, `predict-video`). */
 const BROKEN = ["frame_count", "too_many_frames"];
 
@@ -117,14 +114,17 @@ function useVideoRun(session: string) {
     mutationFn: ({ request, key }) =>
       predictVideo(request, (m) => {
         if (boxCount.current > MAX_BOXES) return;
-        for (const [i, , boxes] of m.frames) {
-          boxCount.current += boxes.length;
-          if (boxCount.current > MAX_BOXES) {
-            void stopJob();
-            setRun((r) => (r?.key === key ? { ...r, tooMany: true } : r));
-            return;
-          }
-          frames.current[i] = boxes;
+        boxCount.current = keepFrames(
+          frames.current,
+          boxCount.current,
+          m.frames,
+        );
+        if (boxCount.current > MAX_BOXES) {
+          // `stop_job` itself cannot fail; if the call is lost the run goes on to its end
+          // and every later message is dropped above, so there is nothing more to do.
+          stopJob().catch(() => {});
+          setRun((r) => (r?.key === key ? { ...r, tooMany: true } : r));
+          return;
         }
         setRun((r) =>
           r?.key === key

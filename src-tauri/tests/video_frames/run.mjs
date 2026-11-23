@@ -1,7 +1,8 @@
 // S16 frame check (PM P6 F, H-3): plays each file `real_frame_check_files` prepared (the very
 // file the app plays) in headless Chrome and, on every requestVideoFrameCallback, compares the
 // frame number the screen computes, k = round(mediaTime × fps) with the app's `fps`
-// (avg_frame_rate, src/utils/video.ts frameAt), with the bar code the presented frame shows.
+// (avg_frame_rate), with the bar code the presented frame shows. `frameAt` and `timeOf` are the
+// app's own (src/utils/video.ts), so a change there is checked here.
 // Truth: ffmpeg decodes the same file in order (as the worker does); truth[k] = bar code of frame k.
 // Also seeks to (k + 0.5) / fps for 200 random k and checks the shown frame.
 // Usage: VC_PUPPETEER=<dir with node_modules/puppeteer-core> node run.mjs <dir>/app
@@ -10,6 +11,7 @@ import { createReadStream, readdirSync, readFileSync, statSync } from "node:fs";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { join } from "node:path";
+import { frameAt, timeOf } from "../../../src/utils/video.ts";
 
 const dir = process.argv[2];
 const puppeteer = createRequire(
@@ -97,9 +99,9 @@ for (const file of files) {
   const page = await browser.newPage();
   await page.goto(`http://localhost:${port}/`);
   const res = await page.evaluate(
-    async (src, [num, den], W, H) => {
-      const frameAt = (mt) => Math.round((mt * num) / den);
-      const timeOf = (k) => ((k + 0.5) * den) / num;
+    async (src, fps, W, H, fns) => {
+      const [frameAt, timeOf] = fns.map((f) => (0, eval)(`(${f})`));
+      const [num, den] = fps;
       const v = Object.assign(document.createElement("video"), {
         src,
         muted: true,
@@ -124,11 +126,21 @@ for (const file of files) {
       const played = [];
       await new Promise((ok) => {
         const cb = (_now, meta) => {
-          played.push([frameAt(meta.mediaTime), read(), meta.mediaTime]);
+          played.push([
+            frameAt(meta.mediaTime, fps),
+            read(),
+            meta.mediaTime,
+            meta.presentedFrames,
+          ]);
           if (!v.ended) v.requestVideoFrameCallback(cb);
         };
         v.requestVideoFrameCallback(cb);
         v.onended = () => setTimeout(ok, 200);
+        // At most 15 shown frames a second: faster, headless Chrome's drawImage now and then
+        // reads the next decoded frame while mediaTime is still this one's (PM P6 I-2: only
+        // k+1 seen, at 60 fps and at 2× on 30 fps, never at 0.25×–0.5×). mediaTime is
+        // the media timeline, so the frame numbers checked are the same at any rate.
+        v.playbackRate = Math.min(1, (15 * den) / num);
         v.play();
       });
       const seeks = [];
@@ -141,10 +153,10 @@ for (const file of files) {
         last = k;
         await new Promise((ok) => {
           v.requestVideoFrameCallback((_n, meta) => {
-            seeks.push([k, frameAt(meta.mediaTime), read()]);
+            seeks.push([k, frameAt(meta.mediaTime, fps), read()]);
             ok();
           });
-          v.currentTime = timeOf(k);
+          v.currentTime = timeOf(k, fps);
         });
       }
       return { size, played, seeks };
@@ -153,6 +165,7 @@ for (const file of files) {
     fps,
     W,
     H,
+    [frameAt.toString(), timeOf.toString()],
   );
   await page.close();
   const wrongSize = res.size[0] !== W || res.size[1] !== H;
@@ -165,7 +178,14 @@ for (const file of files) {
     `${file}: ${converted ? "converted" : "as is"}, fps ${fps.join("/")}, ${res.size.join("x")}, ${t.length} frames decoded by ffmpeg; played ${res.played.length} callbacks, mismatches ${wrongPlay.length}; seeks ${res.seeks.length}, mismatches ${wrongSeek.length}`,
   );
   for (const w of [...wrongPlay, ...wrongSeek].slice(0, 5))
-    console.log("  e.g.", JSON.stringify(w), "truth", t[w[0]]);
+    console.log(
+      "  e.g.",
+      JSON.stringify(w),
+      "truth",
+      t[w[0]],
+      "next",
+      t[w[0] + 1],
+    );
 }
 await browser.close();
 server.close();
