@@ -155,3 +155,25 @@ export function weightsOf(s: string): {
 
 /** Whole minutes, at least 1. */
 export const minutes = (secs: number) => Math.max(1, Math.round(secs / 60));
+
+/** The running epoch and the last finished one (resume starts after it), of the run `runId`. */
+export interface QuitAt {
+  runId: string | null;
+  epoch: number;
+  done: number | null;
+}
+
+export const QUIT_AT_START: QuitAt = { runId: null, epoch: 1, done: null };
+
+/** Follows `job://progress`; another run's progress starts over (H12q names this run's epochs). */
+export function quitAt(a: QuitAt, p: RunProgress): QuitAt {
+  const cur = p.runId === a.runId ? a : { ...QUIT_AT_START, runId: p.runId };
+  if (p.epoch_end !== undefined) return { ...cur, done: p.epoch_end };
+  if (p.epoch === undefined) return cur;
+  // A resumed run's first epoch follows a checkpoint this window never saw end.
+  return {
+    ...cur,
+    epoch: p.epoch,
+    done: cur.done ?? (p.epoch > 1 ? p.epoch - 1 : null),
+  };
+}

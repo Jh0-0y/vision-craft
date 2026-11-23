@@ -68,6 +68,8 @@ fn connect(root: PathBuf) -> AppResult<Workspace> {
     let conn = open_conn(&root)?;
     // A run still `running` here lost its app: it ended without a done message.
     crate::domain::run::recover(&conn)?;
+    // Same for a training set whose files were being built.
+    crate::domain::training::files::recover(&conn)?;
     Ok(Workspace {
         root,
         conn: Mutex::new(conn),

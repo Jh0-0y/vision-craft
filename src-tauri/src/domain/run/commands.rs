@@ -151,7 +151,10 @@ pub fn resume_training(app: AppHandle, id: String) -> AppResult<Run> {
     let tracker = Tracker::new(root, id.clone(), true, old.imgsz, old.checkpoint_epoch);
     let spec = engine::job_spec(&paths, installed.variant, id.clone(), start);
     if let Err(e) = spec.and_then(|spec| launch(&app, tracker, spec)) {
-        with_conn(&state.workspace, |_, c| super::repository::restore(c, &old))?;
+        // The start error is the one to show; a failed restore is only logged.
+        if let Err(r) = with_conn(&state.workspace, |_, c| super::repository::restore(c, &old)) {
+            log::error!("run {id}: restoring after a failed resume failed: {r}");
+        }
         return Err(e);
     }
     with_conn(&state.workspace, |_, c| super::repository::get(c, &id))?

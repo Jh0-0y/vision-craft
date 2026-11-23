@@ -8,6 +8,7 @@ import call from "@/shared/api";
 import Button from "@/shared/components/ui/Button";
 import Dialog from "@/shared/components/ui/Dialog";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
+import { QUIT_AT_START, type QuitAt, quitAt } from "@/utils/trainingRun";
 
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
@@ -17,29 +18,16 @@ export default function QuitConfirm() {
   const { t } = useI18n();
   const [asking, setAsking] = useState(false);
   const [stopping, setStopping] = useState(false);
-  // The epoch running now and the last one finished (resume starts after it).
-  const [at, setAt] = useState<{ epoch: number; done: number | null }>({
-    epoch: 1,
-    done: null,
-  });
+  const [at, setAt] = useState<QuitAt>(QUIT_AT_START);
 
   useEffect(() => {
     const unQuit = getCurrentWebviewWindow().listen(
       "app://quit-requested",
       () => setAsking(true),
     );
-    const unProgress = listen<RunProgress>(JOB_PROGRESS_EVENT, (e) => {
-      const p = e.payload;
-      if (p.epoch_end !== undefined) {
-        setAt((a) => ({ ...a, done: p.epoch_end! }));
-      } else if (p.epoch !== undefined) {
-        // A resumed run's first epoch follows a checkpoint this window never saw end.
-        setAt((a) => ({
-          epoch: p.epoch!,
-          done: a.done ?? (p.epoch! > 1 ? p.epoch! - 1 : null),
-        }));
-      }
-    });
+    const unProgress = listen<RunProgress>(JOB_PROGRESS_EVENT, (e) =>
+      setAt((a) => quitAt(a, e.payload)),
+    );
     return () => {
       void unQuit.then((fn) => fn());
       void unProgress.then((fn) => fn());

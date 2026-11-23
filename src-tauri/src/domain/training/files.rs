@@ -349,6 +349,21 @@ pub fn building(set_id: &str) -> bool {
     BUILDING.lock().unwrap().iter().any(|id| id == set_id)
 }
 
+/// On workspace open: sets left `building` by an app that died become `failed`, so they can be
+/// rebuilt or deleted again. Builds running in this app keep their state.
+pub fn recover(conn: &Connection) -> AppResult<usize> {
+    let mut n = 0;
+    let ids: Vec<String> = conn
+        .prepare("SELECT id FROM training_sets WHERE files = 'building'")?
+        .query_map([], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    for id in ids.iter().filter(|id| !building(id)) {
+        repository::set_files(conn, id, "failed", None)?;
+        n += 1;
+    }
+    Ok(n)
+}
+
 /// Builds (or rebuilds) the YOLO folder. The DB lock is held only to read and to record the state.
 /// `tiler` is called only when some tile isn't the whole original.
 pub fn build(
@@ -497,6 +512,22 @@ pub(crate) mod tests {
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .unwrap()
+    }
+
+    #[test]
+    fn a_build_left_by_a_dead_app_fails_on_open() {
+        let e = env();
+        add(&e, "a");
+        labeling::save(&mut e.db.lock().unwrap(), "a", None, &[], true).unwrap();
+        let (dead, live) = (set(&e, None), set(&e, None));
+        for id in [&dead, &live] {
+            repository::set_files(&e.db.lock().unwrap(), id, "building", None).unwrap();
+        }
+        BUILDING.lock().unwrap().push(live.clone());
+        assert_eq!(recover(&e.db.lock().unwrap()).unwrap(), 1);
+        BUILDING.lock().unwrap().retain(|id| id != &live);
+        assert_eq!(files_state(&e, &dead).0, "failed");
+        assert_eq!(files_state(&e, &live).0, "building");
     }
 
     #[test]

@@ -8,6 +8,8 @@ import {
   lendsWeights,
   linePoints,
   progressOf,
+  QUIT_AT_START,
+  quitAt,
   rangeOf,
   resumeFrom,
   runBanner,
@@ -134,4 +136,17 @@ test("start weights label", () => {
     kind: "checkpoint",
     name: "r1",
   });
+});
+
+test("quit confirm follows only the run that sends progress", () => {
+  let a = QUIT_AT_START;
+  a = quitAt(a, { runId: "old", epoch: 3 });
+  a = quitAt(a, { runId: "old", epoch_end: 3 });
+  assert.deepEqual(a, { runId: "old", epoch: 3, done: 3 });
+  // A new run before its first epoch ends has no checkpoint (PM review 2).
+  a = quitAt(a, { runId: "new", epoch: 1 });
+  assert.deepEqual(a, { runId: "new", epoch: 1, done: null });
+  // A resumed run starting at epoch 5 holds checkpoint 4.
+  a = quitAt(a, { runId: "resumed", epoch: 5 });
+  assert.deepEqual(a, { runId: "resumed", epoch: 5, done: 4 });
 });

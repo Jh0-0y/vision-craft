@@ -202,6 +202,17 @@ pub fn check_resume(
         |r| r.get(0),
     )?;
     if run.ultralytics.as_deref() != Some(ultralytics) || lock != lock_sha256 {
+        // Never resumable again with this engine: the record offers "new training from these
+        // weights" instead (designer resume decisions, like the worker's own refusal).
+        repository::restore(
+            conn,
+            &Run {
+                state: RunState::CannotResume,
+                fail_code: Some("cannot_resume".into()),
+                fail_reason: Some("version_mismatch".into()),
+                ..run
+            },
+        )?;
         return Err(AppError::ResumeVersionMismatch);
     }
     let set = training::repository::get(conn, &run.set_id)?;
@@ -1079,8 +1090,17 @@ mod tests {
             check(&t, &id, "8.4.216"),
             Err(AppError::ResumeVersionMismatch)
         ));
+        // The record now offers "new training from these weights" (PM review 1).
+        let after = repository::get(&t.e.db.lock().unwrap(), &id)
+            .unwrap()
+            .unwrap();
+        assert_eq!(after.state, RunState::CannotResume);
+        assert_eq!(after.fail_reason.as_deref(), Some("version_mismatch"));
+        assert_eq!(after.checkpoint_epoch, Some(2));
+        set_state(&t, &id, "stopped", Some(2));
         let other_lock = check_resume(&t.e.db.lock().unwrap(), &t.e.root(), &id, "8.4.215", "abd");
         assert!(matches!(other_lock, Err(AppError::ResumeVersionMismatch)));
+        set_state(&t, &id, "stopped", Some(2));
         std::fs::remove_file(&ck).unwrap();
         assert!(matches!(
             check(&t, &id, "8.4.215"),
