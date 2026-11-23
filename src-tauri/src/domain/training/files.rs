@@ -132,6 +132,8 @@ struct Item {
     label: String,
     /// `None`: link the original. `Some`: the worker's `tile` job cuts this rectangle as PNG.
     crop: Option<Tile>,
+    /// The same tile PNG in another ready set, linked instead of cut again.
+    reuse: Option<PathBuf>,
 }
 
 /// Everything read from the DB; building the folder then needs no connection.
@@ -204,6 +206,7 @@ pub fn prepare(conn: &Connection, root: &Path, set_id: &str) -> AppResult<Prepar
                 file: format!("{}.{ext}", r.image_id),
                 stem: r.image_id,
                 crop: None,
+                reuse: None,
             });
             bytes += r.bytes;
             continue;
@@ -217,7 +220,13 @@ pub fn prepare(conn: &Connection, root: &Path, set_id: &str) -> AppResult<Prepar
             } else {
                 (format!("{stem}.png"), Some(t.tile))
             };
+            let reuse = match crop {
+                Some(c) => repository::ready_tile(conn, set_id, &r.image_id, &c)?
+                    .and_then(|rel| resolve_inside(root, &rel).ok()),
+                None => None,
+            };
             items.push(Item {
+                reuse,
                 label: tiling::tile_label(&label, r.width, r.height, t.tile, keep),
                 src: src.clone(),
                 split: r.split.clone(),
@@ -289,9 +298,21 @@ fn write(root: &Path, p: &Prepared, mode: LinkMode, tiler: Tiler) -> AppResult<(
             let dst = part.join("images").join(&it.split).join(&it.file);
             match it.crop {
                 None => link(&it.src, &dst, mode)?,
-                Some(t) => list.push(serde_json::json!({
-                    "src": it.src, "dst": dst, "x": t.x, "y": t.y, "w": t.w, "h": t.h,
-                })),
+                Some(t) => {
+                    let reused = it.reuse.as_ref().is_some_and(|r| {
+                        let ok =
+                            link(r, &dst, mode).is_ok() && png_size(&dst).ok() == Some((t.w, t.h));
+                        if !ok {
+                            let _ = std::fs::remove_file(&dst);
+                        }
+                        ok
+                    });
+                    if !reused {
+                        list.push(serde_json::json!({
+                            "src": it.src, "dst": dst, "x": t.x, "y": t.y, "w": t.w, "h": t.h,
+                        }));
+                    }
+                }
             }
             std::fs::write(
                 part.join("labels")
@@ -739,6 +760,71 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn a_second_set_reuses_ready_tiles() {
+        let (e, first) = tiled_env();
+        build(&e.root(), &e.db, &first, false, &fake_tiler).unwrap();
+        // Same images, same T/S: every cut tile already exists, the job isn't started.
+        let second = set(
+            &e,
+            Some(TileSettings {
+                size: 320,
+                stride: 256,
+                keep_pct: 50,
+                empty: EmptyTiles::All,
+            }),
+        );
+        build(&e.root(), &e.db, &second, false, &no_tiles).unwrap();
+        let sb = split_of(&e, &second, "big");
+        let p = e
+            .root()
+            .join(DIR)
+            .join(&second)
+            .join(format!("images/{sb}/big_3.png"));
+        assert_eq!(png_size(&p).unwrap(), (320, 320));
+        // Labels follow the new keep ratio, not the reused file: 20% < 50%, so tile 3 is empty.
+        let l = e
+            .root()
+            .join(DIR)
+            .join(&second)
+            .join(format!("labels/{sb}/big_3.txt"));
+        assert_eq!(std::fs::read_to_string(l).unwrap(), "");
+        // A reused file of the wrong size is cut again.
+        let third = set(
+            &e,
+            Some(TileSettings {
+                size: 320,
+                stride: 256,
+                keep_pct: 10,
+                empty: EmptyTiles::All,
+            }),
+        );
+        let old = e
+            .root()
+            .join(DIR)
+            .join(&first)
+            .join(format!("images/{}/big_0.png", split_of(&e, &first, "big")));
+        std::fs::remove_file(&old).unwrap();
+        image::RgbImage::new(5, 5).save(&old).unwrap();
+        std::fs::remove_dir_all(e.root().join(DIR).join(&second)).unwrap();
+        e.db.lock()
+            .unwrap()
+            .execute(
+                "UPDATE training_sets SET files = 'deleted' WHERE id = ?1",
+                [&second],
+            )
+            .unwrap();
+        let cut = std::cell::RefCell::new(0);
+        let count = |list: &Path| {
+            let items: Vec<serde_json::Value> =
+                serde_json::from_slice(&std::fs::read(list).unwrap()).unwrap();
+            *cut.borrow_mut() = items.len();
+            fake_tiler(list)
+        };
+        build(&e.root(), &e.db, &third, false, &count).unwrap();
+        assert_eq!(*cut.borrow(), 1, "only the broken tile is cut again");
+    }
+
+    #[test]
     fn a_bad_tile_job_fails_the_build() {
         fn wrong_size(list: &Path) -> AppResult<()> {
             let items: Vec<serde_json::Value> =
@@ -859,6 +945,9 @@ pub(super) mod tests {
             loop {
                 match rx.recv().unwrap() {
                     Event::Progress(_) => progress += 1,
+                    Event::Done(r) => {
+                        assert_eq!(r, serde_json::json!({ "written": 6, "stopped": false }))
+                    }
                     Event::Status(s) if s.is_final() => {
                         assert!(progress > 0, "no progress message, status {s:?}");
                         return if s == Status::Done {

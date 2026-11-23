@@ -66,13 +66,18 @@ fn run_tile_job(app: &AppHandle, set_id: &str, list: &Path) -> AppResult<()> {
         }
         let _ = tx.lock().unwrap().send(e);
     })?;
+    // Result `{"written": N, "stopped": bool}`; a stopped job leaves the set unbuilt.
+    let mut stopped = false;
     loop {
         match rx.recv() {
+            Ok(job::Event::Done(r)) => {
+                stopped = r.get("stopped").and_then(|s| s.as_bool()) != Some(false)
+            }
             Ok(job::Event::Status(s)) if s.is_final() => {
-                return if s == job::Status::Done {
-                    Ok(())
-                } else {
-                    Err(AppError::JobFailed(format!("{s:?}")))
+                return match s {
+                    job::Status::Done if !stopped => Ok(()),
+                    job::Status::Done => Err(AppError::JobFailed("stopped".into())),
+                    s => Err(AppError::JobFailed(format!("{s:?}"))),
                 };
             }
             Ok(_) => {}

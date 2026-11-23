@@ -298,3 +298,32 @@ pub fn tile_rows(conn: &Connection, set_id: &str) -> AppResult<Vec<TileRow>> {
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
+
+/// A ready tile PNG of the same original and rectangle in another training set
+/// (ADR-004 decision 8: tile pixels depend only on the original and the rectangle).
+/// Returns `training-sets/<set>/images/<split>/<image>_<idx>.png`, workspace-relative.
+// shortcut: no index on (image_id, x, y, w, h), so this scans the tile table; add one when sets grow large.
+pub fn ready_tile(
+    conn: &Connection,
+    set_id: &str,
+    image_id: &str,
+    t: &Tile,
+) -> AppResult<Option<String>> {
+    Ok(conn
+        .query_row(
+            "SELECT t.set_id, s.split, t.idx FROM training_set_tiles t
+             JOIN training_sets ts ON ts.id = t.set_id
+             JOIN training_set_images s ON s.set_id = t.set_id AND s.image_id = t.image_id
+             WHERE t.image_id = ?1 AND t.x = ?2 AND t.y = ?3 AND t.w = ?4 AND t.h = ?5
+               AND t.whole = 0 AND t.used = 1 AND ts.files = 'ready' AND t.set_id <> ?6
+             LIMIT 1",
+            params![image_id, t.x, t.y, t.w, t.h, set_id],
+            |r| {
+                let (set, split, idx): (String, String, u32) = (r.get(0)?, r.get(1)?, r.get(2)?);
+                Ok(format!(
+                    "training-sets/{set}/images/{split}/{image_id}_{idx}.png"
+                ))
+            },
+        )
+        .optional()?)
+}
