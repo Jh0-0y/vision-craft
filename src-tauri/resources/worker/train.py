@@ -114,11 +114,19 @@ def run(start: dict, emit, stop) -> dict:
 
     if resume and (why := resume_problem(ckpt, ultralytics.__version__)):
         raise JobFailed("cannot_resume", why, reason=why)
+    done0 = ckpt["epoch"] + 1 if resume else 0  # epochs already in the checkpoint
     del ckpt
-    if stop.is_set():
-        return result(save_dir, 0, None, stopped=True)
 
-    s = {"epoch": 0, "epochs": 0, "done": 0, "batch": 0, "t": time.monotonic(),
+    def scrub_left(paths) -> None:
+        for p in paths:
+            if p.exists() and (r := finish.scrub(p, max_bytes)):
+                raise RuntimeError(f"scrub {p.name}: {r}")
+
+    if stop.is_set():  # stopped before any epoch: no epoch to name; scrub what an earlier run left
+        scrub_left((last, best, keep))
+        return result(save_dir, done0, None, stopped=True)
+
+    s = {"epoch": 0, "epochs": 0, "done": done0, "batch": 0, "t": time.monotonic(),
          "armed": False, "final": False, "saved": False}
 
     def batch_end(stage: str, batches: int) -> None:
@@ -187,9 +195,7 @@ def run(start: dict, emit, stop) -> dict:
         raise RuntimeError(f"Ultralytics wrote to {model.trainer.save_dir}, not {save_dir}")
 
     if stopped:
-        for p in (last, best, keep):
-            if p.exists() and (r := finish.scrub(p, max_bytes)):
-                raise RuntimeError(f"scrub {p.name}: {r}")
+        scrub_left((last, best, keep))
         return result(save_dir, s["done"], s["epoch"], stopped=True)
     for p in (last, best):
         if p.exists() and not finish.verify_final(p):

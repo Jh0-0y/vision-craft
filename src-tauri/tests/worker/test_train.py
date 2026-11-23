@@ -172,7 +172,7 @@ torch.save(ck, root / "hooked.pt")
 
 
 SNIP = r"""
-import importlib, sys, threading
+import importlib, json, sys, threading
 sys.path.insert(0, {worker!r})
 import torch
 from safeload.check import ENGINE_RESOURCES
@@ -188,8 +188,12 @@ import train
 from job import JobFailed
 start = dict(kind="train", max_bytes=805306368, data="d", project={tmp!r}, name="s12", weights={weights!r},
              epochs=1, imgsz=64, batch=4, seed=0, device="cpu")
+stop = threading.Event()
+if {resume!r}:
+    start.update(resume=True, cleaned=False)
+    stop.set()
 try:
-    train.run(start, print, threading.Event())
+    print(json.dumps(train.run(start, print, stop)))
 except JobFailed as e:
     print(e.code, e.fields["stage"])
 """
@@ -267,6 +271,14 @@ class EndToEnd(unittest.TestCase):
         for f in (keep, self.tmp / "runs/b/weights/last.pt"):  # what a stop leaves passes stages 0-5
             self.assertIsNone(check_checkpoint(f, max_bytes=CAP), f.name)
 
+        # stop before the first epoch: no epoch to name, epochs from the checkpoint, Ultralytics never runs
+        shutil.copytree(self.tmp / "runs/b", self.tmp / "runs/s12")
+        code = SNIP.format(worker=str(WORKER), weights=str(self.tmp / "runs/s12/weights/checkpoint.pt"),
+                           tmp=str(self.tmp / "runs"), resume=True)
+        out = subprocess.run([sys.executable, "-I", "-B", "-c", code], env=self.env, capture_output=True, text=True)
+        r = json.loads(out.stdout.splitlines()[-1]) if out.stdout else out.stderr[-2000:]
+        self.assertEqual((r["stopped"], r["stopped_at_epoch"], r["epochs_done"], r["cleaned"]), (True, None, 1, True))
+
         msgs = self.job("b", resume=True, weights=str(keep))
         self.assertEqual([m["epoch_end"] for m in msgs if "epoch_end" in m], [2, 3])
         self.assertEqual(msgs[-1]["result"]["epochs_done"], 3)
@@ -281,7 +293,7 @@ class EndToEnd(unittest.TestCase):
 
     def test_stage_6_runs_before_ultralytics_opens_the_file(self):
         """S12 (security recheck): any Ultralytics loader called first would fail this."""
-        code = SNIP.format(worker=str(WORKER), weights=str(self.ds / "hooked.pt"), tmp=str(self.tmp))
+        code = SNIP.format(worker=str(WORKER), weights=str(self.ds / "hooked.pt"), tmp=str(self.tmp), resume=False)
         out = subprocess.run([sys.executable, "-I", "-B", "-c", code], env=self.env, capture_output=True, text=True)
         self.assertEqual(out.stdout.split(), ["checkpoint_rejected", "6"], out.stderr[-2000:])
 
