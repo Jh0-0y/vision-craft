@@ -231,7 +231,8 @@ fn pinned_python(paths: &Paths, v: Variant) -> AppResult<String> {
 }
 
 /// The `.pt` size cap every job gets as `max_bytes` (resources/engine/safeload.json).
-fn max_bytes(paths: &Paths) -> AppResult<u64> {
+/// The `.pt` size cap from `safeload.json` (768 MiB), shared by the worker and model import.
+pub fn max_bytes(paths: &Paths) -> AppResult<u64> {
     let json: serde_json::Value = serde_json::from_slice(&fs::read(
         paths.resources.join("engine").join("safeload.json"),
     )?)

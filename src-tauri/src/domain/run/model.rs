@@ -96,14 +96,26 @@ pub struct Run {
 #[serde(rename_all = "camelCase")]
 pub struct Model {
     pub id: String,
-    pub run_id: String,
-    /// `best` or `last`.
+    /// `None` for an imported model.
+    pub run_id: Option<String>,
+    /// The training set of the run that made it; `None` for an imported model.
+    pub set_id: Option<String>,
+    /// `run` or `imported`.
+    pub source: String,
+    /// `best`, `last` or `imported`.
     pub kind: String,
     /// Workspace-relative.
     pub file: String,
+    /// Class names by class number.
+    pub classes: Vec<String>,
     pub imgsz: u32,
     pub task: String,
     pub tile_size: Option<u32>,
+    pub tile_stride: Option<u32>,
+    /// Imported only: the picked file's name (text, never HTML).
+    pub original_name: Option<String>,
+    /// Imported only: the version the checkpoint names.
+    pub ultralytics: Option<String>,
     pub created_at: i64,
 }
 

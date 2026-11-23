@@ -101,6 +101,33 @@ impl Status {
     pub fn is_final(&self) -> bool {
         !matches!(self, Status::Starting | Status::Running | Status::Stopping)
     }
+
+    /// How a job that ended without `done` failed, as the screen gets it; `None` for `done`.
+    pub fn failure(&self) -> Option<Failure> {
+        let (code, fields) = match self {
+            Status::Done | Status::Starting | Status::Running | Status::Stopping => return None,
+            Status::Failed { code, fields, .. } => (code.clone(), fields.clone()),
+            Status::Aborted => ("aborted".into(), Default::default()),
+            Status::Killed => ("killed".into(), Default::default()),
+            Status::ProtocolError { .. } => ("protocol_error".into(), Default::default()),
+            Status::UpdateNeeded { reason } => {
+                let mut f = serde_json::Map::new();
+                f.insert("reason".into(), serde_json::json!(reason));
+                ("update_needed".into(), f)
+            }
+        };
+        Some(Failure { code, fields })
+    }
+}
+
+/// A failed job: the worker's `code` (`data_error`, `wrong_task`, `class_mismatch`, …) with its
+/// own fields (`stage`, `reason`, `names`, `model_nc`, …), or `aborted`/`killed`/
+/// `protocol_error`/`update_needed` when the worker didn't say.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Failure {
+    pub code: String,
+    #[serde(flatten)]
+    pub fields: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Everything a running job reports, in order.

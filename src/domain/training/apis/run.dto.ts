@@ -52,12 +52,23 @@ export interface Run {
 
 export interface Model {
   id: string;
-  runId: string;
-  kind: "best" | "last";
+  /** null for an imported model. */
+  runId: string | null;
+  /** The training set of the run that made it; null for an imported model. */
+  setId: string | null;
+  source: "run" | "imported";
+  kind: "best" | "last" | "imported";
   file: string;
+  /** Class names by class number (outside text: render as text only). */
+  classes: string[];
   imgsz: number;
   task: string;
   tileSize: number | null;
+  tileStride: number | null;
+  /** Imported only: the picked file's name (outside text: render as text only). */
+  originalName: string | null;
+  /** Imported only: the Ultralytics version the checkpoint names. */
+  ultralytics: string | null;
   createdAt: number;
 }
 

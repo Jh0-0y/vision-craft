@@ -184,11 +184,17 @@ export default function StartSheet({
                 : tr.notDownloaded(c.name)}
             </option>
           ))}
-          {models.map((m) => (
-            <option key={m.id} value={`model:${m.id}`}>
-              {tr.myModel(when(m.createdAt), `${setName(m.runId)} · ${m.kind}`)}
-            </option>
-          ))}
+          {models.map(
+            (m) =>
+              m.runId !== null && (
+                <option key={m.id} value={`model:${m.id}`}>
+                  {tr.myModel(
+                    when(m.createdAt),
+                    `${setName(m.runId)} · ${m.kind}`,
+                  )}
+                </option>
+              ),
+          )}
         </Select>
       </Field>
       {note && (

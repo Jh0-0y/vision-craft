@@ -70,6 +70,9 @@ fn connect(root: PathBuf) -> AppResult<Workspace> {
     crate::domain::run::recover(&conn)?;
     // Same for a training set whose files were being built.
     crate::domain::training::files::recover(&conn)?;
+    // Copies and job folders an app that died left behind.
+    crate::domain::model_import::recover(&conn, &root)?;
+    crate::shared::copy_in::sweep(&root.join("jobs"), |name| name.starts_with("tiles-"));
     Ok(Workspace {
         root,
         conn: Mutex::new(conn),

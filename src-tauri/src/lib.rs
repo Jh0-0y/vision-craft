@@ -4,7 +4,8 @@ mod shared;
 
 use app::state::AppState;
 use domain::{
-    components, dataset, engine, job, labeling, media, run, settings, training, workspace,
+    components, dataset, engine, job, labeling, media, model_import, run, settings, training,
+    workspace,
 };
 use std::sync::{Mutex, RwLock};
 use tauri::Manager;
@@ -124,6 +125,7 @@ pub fn run() {
             run::commands::list_training_runs,
             run::commands::get_run_epochs,
             run::commands::list_models,
+            model_import::commands::import_model,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

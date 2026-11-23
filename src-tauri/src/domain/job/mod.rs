@@ -8,7 +8,7 @@ mod model;
 #[cfg(windows)]
 pub(crate) mod winjob;
 
-pub use model::{Event, Expect, Hello, Outdated, PROTOCOL, Status, WorkerMsg};
+pub use model::{Event, Expect, Failure, Hello, Outdated, PROTOCOL, Status, WorkerMsg};
 
 use crate::shared::error::{AppError, AppResult};
 use std::ffi::OsString;
@@ -265,6 +265,32 @@ impl Runner {
         drop(cv.wait_while(done.lock().unwrap(), |d| !*d).unwrap());
     }
 
+    /// Runs a job and blocks until it ended: its final status and `done.result`, if one came.
+    /// `on_event` still sees every event (to emit progress); call this off the main thread.
+    pub fn run_to_end(
+        &self,
+        spec: Spec,
+        on_event: impl Fn(&Event) + Send + Sync + 'static,
+    ) -> AppResult<(Status, Option<serde_json::Value>)> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let tx = Mutex::new(tx);
+        self.start(spec, move |e| {
+            on_event(&e);
+            if matches!(&e, Event::Done(_)) || matches!(&e, Event::Status(s) if s.is_final()) {
+                let _ = tx.lock().unwrap().send(e);
+            }
+        })?;
+        let mut done = None;
+        loop {
+            match rx.recv() {
+                Ok(Event::Done(r)) => done = Some(r),
+                Ok(Event::Status(s)) => return Ok((s, done)),
+                Ok(_) => {}
+                Err(_) => return Ok((Status::Aborted, done)),
+            }
+        }
+    }
+
     /// App exit (`RunEvent::Exit`): no grace, the worker must not outlive the app.
     pub fn kill_now(&self) {
         if let Some(live) = self.cur.lock().unwrap().as_ref() {
@@ -459,11 +485,20 @@ mod tests {
 
     /// Runs a fake worker (`/bin/sh` script; no PATH, so absolute paths only) and collects events.
     fn run_in(runner: &Runner, dir: &Path, script: &str) -> mpsc::Receiver<Event> {
-        let path = dir.join("worker.sh");
-        std::fs::write(&path, script).unwrap();
         let (tx, rx) = mpsc::channel();
         let tx = Mutex::new(tx);
-        let spec = Spec {
+        runner
+            .start(spec_in(dir, script), move |e| {
+                tx.lock().unwrap().send(e).unwrap()
+            })
+            .unwrap();
+        rx
+    }
+
+    fn spec_in(dir: &Path, script: &str) -> Spec {
+        let path = dir.join("worker.sh");
+        std::fs::write(&path, script).unwrap();
+        Spec {
             id: "j".into(),
             program: "/bin/sh".into(),
             args: vec![path.into()],
@@ -478,11 +513,39 @@ mod tests {
                 .as_object()
                 .unwrap()
                 .clone(),
-        };
-        runner
-            .start(spec, move |e| tx.lock().unwrap().send(e).unwrap())
+        }
+    }
+
+    #[test]
+    fn run_to_end_returns_the_result_and_still_reports_progress() {
+        let dir = tempfile::tempdir().unwrap();
+        let seen = Arc::new(AtomicU64::new(0));
+        let n = seen.clone();
+        let (s, done) = Runner::default()
+            .run_to_end(
+                spec_in(
+                    dir.path(),
+                    &script(
+                        r#"echo '{"type":"progress","job":"j","seq":1,"done":1}'
+echo '{"type":"done","job":"j","seq":2,"result":{"ok":true}}'"#,
+                    ),
+                ),
+                move |e| {
+                    if matches!(e, Event::Progress(_)) {
+                        n.fetch_add(1, Ordering::SeqCst);
+                    }
+                },
+            )
             .unwrap();
-        rx
+        assert_eq!(
+            (s, done),
+            (Status::Done, Some(serde_json::json!({"ok": true})))
+        );
+        assert_eq!(seen.load(Ordering::SeqCst), 1);
+        let (s, done) = Runner::default()
+            .run_to_end(spec_in(dir.path(), &script("exit 3")), |_| {})
+            .unwrap();
+        assert_eq!((s, done), (Status::Aborted, None));
     }
 
     fn final_status(rx: &mpsc::Receiver<Event>) -> Status {

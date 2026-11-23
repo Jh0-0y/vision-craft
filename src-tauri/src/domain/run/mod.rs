@@ -89,9 +89,12 @@ pub fn prepare(
             if !p.is_file() {
                 return Err(AppError::WeightsMissing);
             }
-            match repository::val_mixed(conn, &m.run_id, &set.id)? {
-                0 => {}
-                images => warnings.push(RunWarning::ValMixed { images }),
+            // An imported model has no training set to mix with.
+            if let Some(run_id) = &m.run_id {
+                match repository::val_mixed(conn, run_id, &set.id)? {
+                    0 => {}
+                    images => warnings.push(RunWarning::ValMixed { images }),
+                }
             }
             (p, cleaned, format!("model:{id}"))
         }
@@ -994,6 +997,75 @@ mod tests {
         let start = start_message(&t.e.root(), "r1", &n, &p, "mps");
         assert_eq!(start["cleaned"], json!(false));
         assert_eq!(start["resume"], json!(false));
+    }
+
+    #[test]
+    fn an_imported_model_starts_training_unscrubbed_until_a_job_cleans_it() {
+        let t = ready();
+        let c = t.e.db.lock().unwrap();
+        std::fs::create_dir_all(t.e.root().join("models")).unwrap();
+        std::fs::write(t.e.root().join("models/m1.pt"), "pt").unwrap();
+        let names = ["car".to_string()];
+        repository::insert_imported(
+            &c,
+            &repository::Imported {
+                id: "m1",
+                file: "models/m1.pt",
+                names: &names,
+                imgsz: 640,
+                original_name: "<b>best</b>.pt",
+                ultralytics: Some("8.4.215"),
+                created_at: 1,
+            },
+        )
+        .unwrap();
+        let m = &repository::detect_models(&c).unwrap()[0];
+        assert_eq!((m.run_id.as_deref(), m.set_id.as_deref()), (None, None));
+        assert_eq!(
+            (m.source.as_str(), m.classes.as_slice()),
+            ("imported", &names[..])
+        );
+        assert_eq!(m.original_name.as_deref(), Some("<b>best</b>.pt"));
+        drop(c);
+        let n = new(&t, StartWeights::Model { id: "m1".into() });
+        let p = prep(&t, &n).unwrap();
+        assert!(!p.cleaned && p.warnings.is_empty());
+        assert_eq!(p.start_weights, "model:m1");
+        repository::set_model_cleaned(&t.e.db.lock().unwrap(), "m1").unwrap();
+        assert!(prep(&t, &n).unwrap().cleaned);
+    }
+
+    #[test]
+    fn migration_keeps_models_made_before_it() {
+        // A DB at 0004 with one model, then opened by this app.
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("w.db");
+        {
+            let c = crate::shared::db::open(&p, &crate::shared::db::WORKSPACE[..4]).unwrap();
+            c.execute_batch(
+                "INSERT INTO datasets VALUES ('d', 'd', 0, 1);
+                 INSERT INTO training_sets (id, name, dataset_id, dataset_change_no, seed, val_pct,
+                   bg_warn_pct, classes, excluded_unlabeled, created_at)
+                 VALUES ('s', 's', 'd', 0, 0, 20, 50, '[{\"no\":0,\"class_id\":\"c\",\"name\":\"car\"}]', 0, 1);
+                 INSERT INTO training_runs (id, set_id, start_weights, epochs, imgsz, batch, seed,
+                   device, variant, lock_sha256, classes, state, cleaned, created_at)
+                 VALUES ('r', 's', 'pretrained:yolo26n.pt', 1, 640, 4, 0, 'mps', 'mac-arm64', 'x',
+                   '[{\"no\":0,\"class_id\":\"c\",\"name\":\"car\"}]', 'done', 1, 1);
+                 INSERT INTO models (id, run_id, kind, file, classes, imgsz, task, created_at)
+                 VALUES ('m', 'r', 'best', 'runs/r/weights/best.pt',
+                   '[{\"no\":0,\"class_id\":\"c\",\"name\":\"car\"}]', 640, 'detect', 1);",
+            )
+            .unwrap();
+        }
+        let c = crate::shared::db::open(&p, crate::shared::db::WORKSPACE).unwrap();
+        let (m, cleaned) = repository::detect_model(&c, "m").unwrap().unwrap();
+        assert_eq!(m.run_id.as_deref(), Some("r"));
+        assert_eq!(m.set_id.as_deref(), Some("s"));
+        assert_eq!(
+            (m.source.as_str(), m.classes.as_slice()),
+            ("run", &["car".to_string()][..])
+        );
+        assert!(cleaned);
     }
 
     #[test]

@@ -184,55 +184,119 @@ pub struct NewModel<'a> {
 /// Classes and tile settings come from the run (ADR-004 decision 8: copied to the model).
 pub fn insert_model(conn: &Connection, m: &NewModel) -> AppResult<()> {
     conn.execute(
-        "INSERT INTO models (id, run_id, kind, file, classes, imgsz, task, tile_size, tile_stride,
-           tile_rule, created_at)
-         SELECT ?1, r.id, ?3, ?4, r.classes, ?5, 'detect', s.tile_size, s.tile_stride, s.tile_rule, ?6
+        "INSERT INTO models (id, run_id, source, kind, file, classes, imgsz, task, tile_size,
+           tile_stride, tile_rule, created_at)
+         SELECT ?1, r.id, 'run', ?3, ?4, r.classes, ?5, 'detect', s.tile_size, s.tile_stride, s.tile_rule, ?6
          FROM training_runs r JOIN training_sets s ON s.id = r.set_id WHERE r.id = ?2",
         params![m.id, m.run_id, m.kind, m.file, m.imgsz, m.created_at],
     )?;
     Ok(())
 }
 
-const MODEL_COLS: &str = "id, run_id, kind, file, imgsz, task, tile_size, created_at";
+const MODEL_COLS: &str = "m.id, m.run_id, r.set_id, m.source, m.kind, m.file, m.classes, m.imgsz,
+    m.task, m.tile_size, m.tile_stride, m.original_name, m.ultralytics, m.created_at,
+    COALESCE(m.cleaned, r.cleaned, 0)";
+const MODEL_FROM: &str = "models m LEFT JOIN training_runs r ON r.id = m.run_id";
 
-fn model_row(r: &Row) -> rusqlite::Result<Model> {
-    Ok(Model {
-        id: r.get(0)?,
-        run_id: r.get(1)?,
-        kind: r.get(2)?,
-        file: r.get(3)?,
-        imgsz: r.get(4)?,
-        task: r.get(5)?,
-        tile_size: r.get(6)?,
-        created_at: r.get(7)?,
-    })
+/// Class names by number from a `classes` column (training set or imported shape).
+pub fn class_names(json: &str) -> Vec<String> {
+    #[derive(serde::Deserialize)]
+    struct C {
+        no: u32,
+        name: String,
+    }
+    let mut cs: Vec<C> = serde_json::from_str(json).unwrap_or_default();
+    cs.sort_by_key(|c| c.no);
+    cs.into_iter().map(|c| c.name).collect()
 }
 
-/// Models that can start training: detection only (D2).
+fn model_row(r: &Row) -> rusqlite::Result<(Model, bool)> {
+    Ok((
+        Model {
+            id: r.get(0)?,
+            run_id: r.get(1)?,
+            set_id: r.get(2)?,
+            source: r.get(3)?,
+            kind: r.get(4)?,
+            file: r.get(5)?,
+            classes: class_names(&r.get::<_, String>(6)?),
+            imgsz: r.get(7)?,
+            task: r.get(8)?,
+            tile_size: r.get(9)?,
+            tile_stride: r.get(10)?,
+            original_name: r.get(11)?,
+            ultralytics: r.get(12)?,
+            created_at: r.get(13)?,
+        },
+        r.get(14)?,
+    ))
+}
+
+/// Detection models: start weights (D2) and what validation and inference use.
 pub fn detect_models(conn: &Connection) -> AppResult<Vec<Model>> {
     let mut st = conn.prepare(&format!(
-        "SELECT {MODEL_COLS} FROM models WHERE task = 'detect' ORDER BY created_at DESC, rowid DESC"
+        "SELECT {MODEL_COLS} FROM {MODEL_FROM} WHERE m.task = 'detect'
+         ORDER BY m.created_at DESC, m.rowid DESC"
     ))?;
-    Ok(st.query_map([], model_row)?.collect::<Result<_, _>>()?)
+    Ok(st
+        .query_map([], model_row)?
+        .map(|r| r.map(|(m, _)| m))
+        .collect::<Result<_, _>>()?)
 }
 
-/// A detection model and whether the run that made it scrubbed its files.
+/// A detection model and whether its file was scrubbed (the run's flag, or the imported model's).
 pub fn detect_model(conn: &Connection, id: &str) -> AppResult<Option<(Model, bool)>> {
     Ok(conn
         .query_row(
-            &format!(
-                "SELECT {}, r.cleaned FROM models m JOIN training_runs r ON r.id = m.run_id
-                 WHERE m.id = ?1 AND m.task = 'detect'",
-                MODEL_COLS
-                    .split(", ")
-                    .map(|c| format!("m.{c}"))
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ),
+            &format!("SELECT {MODEL_COLS} FROM {MODEL_FROM} WHERE m.id = ?1 AND m.task = 'detect'"),
             [id],
-            |r| Ok((model_row(r)?, r.get(8)?)),
+            model_row,
         )
         .optional()?)
+}
+
+pub struct Imported<'a> {
+    pub id: &'a str,
+    pub file: &'a str,
+    pub names: &'a [String],
+    pub imgsz: u32,
+    pub original_name: &'a str,
+    pub ultralytics: Option<&'a str>,
+    pub created_at: i64,
+}
+
+/// An imported model passed `inspect-model`; it is unscrubbed until a job says otherwise.
+pub fn insert_imported(conn: &Connection, m: &Imported) -> AppResult<()> {
+    let classes: Vec<_> = m
+        .names
+        .iter()
+        .enumerate()
+        .map(|(no, name)| serde_json::json!({ "no": no, "name": name }))
+        .collect();
+    conn.execute(
+        "INSERT INTO models (id, run_id, source, kind, file, classes, imgsz, task, original_name,
+           cleaned, ultralytics, created_at)
+         VALUES (?1, NULL, 'imported', 'imported', ?2, ?3, ?4, 'detect', ?5, 0, ?6, ?7)",
+        params![
+            m.id,
+            m.file,
+            serde_json::to_string(&classes).expect("plain data"),
+            m.imgsz,
+            m.original_name,
+            m.ultralytics,
+            m.created_at
+        ],
+    )?;
+    Ok(())
+}
+
+/// A job scrubbed an imported model's file (`done.result.cleaned`); a run's model keeps its run's flag.
+pub fn set_model_cleaned(conn: &Connection, id: &str) -> AppResult<()> {
+    conn.execute(
+        "UPDATE models SET cleaned = 1 WHERE id = ?1 AND source = 'imported'",
+        [id],
+    )?;
+    Ok(())
 }
 
 /// How many train images of the run's training set are in `set_id`'s val (ADR-004 decision 14).
