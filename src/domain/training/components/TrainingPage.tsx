@@ -27,6 +27,7 @@ import {
 import type { AppError } from "@/shared/api/common.dto";
 import Button from "@/shared/components/ui/Button";
 import Dialog from "@/shared/components/ui/Dialog";
+import Icon from "@/shared/components/ui/Icon";
 import { EmptyState, Note, Toast } from "@/shared/components/ui/Feedback";
 import Segmented from "@/shared/components/ui/Segmented";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
@@ -91,6 +92,10 @@ export default function TrainingPage({
   const [toast, setToast] = useState<string | null>(null);
 
   const running = runs.find((r) => r.state === "running");
+  // Another dataset's training or a training set cutting tiles holds the one worker.
+  const jobBusy =
+    allRuns.some((r) => r.state === "running") ||
+    all.some((s) => s.set.files === "building");
   const failed = !running
     ? runs.find((r) => r.id === watched && r.state === "failed")
     : undefined;
@@ -104,14 +109,20 @@ export default function TrainingPage({
       hour: "2-digit",
       minute: "2-digit",
     });
+  const checkpointLabel = (runId: string) => {
+    const src = allRuns.find((x) => x.id === runId);
+    return tr.fromCheckpoint(
+      when(src?.createdAt ?? 0),
+      (src && setOf(src)?.name) ?? "",
+      src?.checkpointEpoch ?? 0,
+    );
+  };
   const weightsLabel = (r: Run) => {
     const w = weightsOf(r.startWeights);
     return w.kind === "pretrained"
       ? w.name
       : w.kind === "checkpoint"
-        ? tr.fromCheckpoint(
-            when(allRuns.find((x) => x.id === w.name)?.createdAt ?? 0),
-          )
+        ? checkpointLabel(w.name)
         : tr.myModel(
             when(models.find((m) => m.id === w.name)?.createdAt ?? 0),
             models.find((m) => m.id === w.name)?.kind ?? "",
@@ -155,7 +166,7 @@ export default function TrainingPage({
     );
   };
   const onResume = (r: Run) => {
-    resume(r.id).then(
+    resume.resume(r.id).then(
       () => {
         setWarnings([]);
         setWatched(r.id);
@@ -384,17 +395,23 @@ export default function TrainingPage({
               onChange={setTab}
             />
             {banner && (
-              <div className={sets.banner} role="status">
-                <b>{banner === "cut" ? tr.banner.cut : tr.banner.cannot}</b>
-                <span>
-                  {banner === "cut"
-                    ? tr.banner.cutText(from ?? 0)
-                    : tr.banner[banner]}
-                </span>
+              <div className={`${sets.banner} ${styles.banner2}`} role="status">
+                <Icon name="alert-triangle" size="sm" />
+                <div>
+                  <b>{banner === "cut" ? tr.banner.cut : tr.banner.cannot}</b>
+                  <span>
+                    {banner === "cut"
+                      ? tr.banner.cutText(from ?? 0)
+                      : tr.banner[banner]}
+                  </span>
+                </div>
               </div>
             )}
             {r.state === "no_model" && (
-              <span className={styles.foot}>{tr.noModel}</span>
+              <span className={styles.noModel}>
+                <Icon name="info" size="sm" />
+                {tr.noModel}
+              </span>
             )}
             {tab === "overview" && (
               <>
@@ -484,7 +501,11 @@ export default function TrainingPage({
             {tab === "graphs" && <RunCharts epochs={epochs} total={r.epochs} />}
             <div className={styles.acts}>
               {from !== null && (
-                <Button icon="play" onClick={() => onResume(r)}>
+                <Button
+                  icon="play"
+                  disabled={resume.isPending || jobBusy}
+                  onClick={() => onResume(r)}
+                >
                   {tr.resume(from)}
                 </Button>
               )}

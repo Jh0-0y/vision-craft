@@ -55,7 +55,22 @@ export default function NewSetSheet({
     bgWarnPct: defaults.bgWarnPct,
   });
   const [tried, setTried] = useState(false);
+  const [open, setOpen] = useState(false);
   const problems = formProblems(f);
+  const recommended = {
+    keepPct: defaults.keepPct,
+    emptySome: false,
+    emptyTargetPct: defaults.emptyTargetPct,
+    bgWarnPct: defaults.bgWarnPct,
+  };
+  const changed = (
+    Object.keys(recommended) as (keyof typeof recommended)[]
+  ).filter((k) => f[k] !== recommended[k]).length;
+  // Advanced values show their problem at once and block "Create" (S08-adv-err).
+  const ADVANCED: FormProblem[] = ["keepPct", "emptyTargetPct", "bgWarnPct"];
+  const live = (p: FormProblem) =>
+    problems.includes(p) ? ts.problems[p] : undefined;
+  const advancedBad = ADVANCED.some((p) => problems.includes(p));
   const shown = (p: FormProblem) =>
     tried && problems.includes(p) ? (
       <span className={styles.problem} role="alert">
@@ -68,6 +83,33 @@ export default function NewSetSheet({
         ...f,
         [key]: e.target.value === "" ? NaN : Number(e.target.value),
       });
+  const LABEL = {
+    keepPct: ts.keepPct,
+    emptyTargetPct: ts.emptyTarget,
+    bgWarnPct: ts.bgWarn,
+  };
+  const pct = (
+    key: "keepPct" | "emptyTargetPct" | "bgWarnPct",
+    min: number,
+    max: number,
+    disabled: boolean,
+  ) => (
+    <span className={styles.unit}>
+      <TextInput
+        type="number"
+        step={5}
+        min={min}
+        max={max}
+        disabled={disabled}
+        aria-label={LABEL[key]}
+        aria-invalid={problems.includes(key) || undefined}
+        aria-describedby={problems.includes(key) ? `${key}-err` : undefined}
+        value={Number.isNaN(f[key]) ? "" : f[key]}
+        onChange={num(key)}
+      />
+      <span>%</span>
+    </span>
+  );
   const included = dataset.labeledCount + dataset.negativeCount;
   const unlabeled = dataset.imageCount - included;
 
@@ -93,7 +135,11 @@ export default function NewSetSheet({
       footer={
         <>
           <Button onClick={onClose}>{ts.cancel}</Button>
-          <Button variant="primary" disabled={pending} onClick={submit}>
+          <Button
+            variant="primary"
+            disabled={pending || advancedBad}
+            onClick={submit}
+          >
             {ts.create}
           </Button>
         </>
@@ -172,26 +218,50 @@ export default function NewSetSheet({
       </div>
       {shown("tileSize")}
       {shown("tileStride")}
-      <details className={styles.advanced}>
-        <summary>{ts.advanced}</summary>
-        <p className={styles.hint}>{ts.recommended}</p>
-        <Field label={ts.keepPct}>
-          <span className={styles.unit}>
-            <TextInput
-              type="number"
-              step={5}
-              min={5}
-              max={100}
-              disabled={!f.tile}
-              value={Number.isNaN(f.keepPct) ? "" : f.keepPct}
-              onChange={num("keepPct")}
-            />
-            <span>{ts.keepPctUnit}</span>
+      <div className={styles.advh}>
+        <Button
+          variant="plain"
+          icon={open ? "chevron-down" : "chevron-right"}
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+        >
+          {ts.advanced}
+        </Button>
+        {open ? (
+          <>
+            <span className={styles.sp} />
+            <Button
+              variant="plain"
+              icon="undo"
+              disabled={changed === 0}
+              onClick={() => setF({ ...f, ...recommended })}
+            >
+              {ts.advancedReset}
+            </Button>
+          </>
+        ) : (
+          <span className={styles.sum}>
+            {changed === 0 ? ts.advancedSame : ts.advancedChanged(changed)}
           </span>
-          {shown("keepPct")}
-        </Field>
-        <div className={styles.f2col}>
-          <Field group label={ts.emptyTiles}>
+        )}
+      </div>
+      {open && (
+        <div className={styles.adv}>
+          <AdvField
+            label={ts.keepPct}
+            range={ts.range(5, 100, defaults.keepPct)}
+            desc={f.tile ? ts.keepPctDesc : ts.tileOnly}
+            problem={live("keepPct")}
+            errId="keepPct-err"
+          >
+            {pct("keepPct", 5, 100, !f.tile)}
+          </AdvField>
+          <AdvField
+            group
+            label={ts.emptyTiles}
+            range={ts.recommendedAll}
+            desc={f.tile ? ts.emptyTilesDesc : ts.tileOnly}
+          >
             <Segmented
               label={ts.emptyTiles}
               value={f.emptySome ? "some" : "all"}
@@ -201,38 +271,30 @@ export default function NewSetSheet({
               ]}
               onChange={(v) => setF({ ...f, emptySome: v === "some" })}
             />
-          </Field>
-          <Field label={ts.emptyTarget}>
-            <span className={styles.unit}>
-              <TextInput
-                type="number"
-                step={5}
-                min={5}
-                max={50}
-                disabled={!f.tile || !f.emptySome}
-                value={Number.isNaN(f.emptyTargetPct) ? "" : f.emptyTargetPct}
-                onChange={num("emptyTargetPct")}
-              />
-              <span>%</span>
-            </span>
-            {shown("emptyTargetPct")}
-          </Field>
+          </AdvField>
+          {f.emptySome && (
+            <AdvField
+              sub
+              label={ts.emptyTarget}
+              range={ts.range(5, 50, defaults.emptyTargetPct)}
+              desc={f.tile ? ts.emptyTargetDesc : ts.tileOnly}
+              problem={live("emptyTargetPct")}
+              errId="emptyTargetPct-err"
+            >
+              {pct("emptyTargetPct", 5, 50, !f.tile)}
+            </AdvField>
+          )}
+          <AdvField
+            label={ts.bgWarn}
+            range={ts.range(10, 90, defaults.bgWarnPct)}
+            desc={ts.bgWarnDesc}
+            problem={live("bgWarnPct")}
+            errId="bgWarnPct-err"
+          >
+            {pct("bgWarnPct", 10, 90, false)}
+          </AdvField>
         </div>
-        <Field label={ts.bgWarn}>
-          <span className={styles.unit}>
-            <TextInput
-              type="number"
-              step={5}
-              min={10}
-              max={90}
-              value={Number.isNaN(f.bgWarnPct) ? "" : f.bgWarnPct}
-              onChange={num("bgWarnPct")}
-            />
-            <span>%</span>
-          </span>
-          {shown("bgWarnPct")}
-        </Field>
-      </details>
+      )}
       <div className={styles.est}>
         <div>
           <b className={styles.num}>{ts.estImages(included)}</b>
@@ -252,5 +314,45 @@ export default function NewSetSheet({
       </p>
       {error && <Note tone="danger">{errorMessage(error, t.errors)}</Note>}
     </Dialog>
+  );
+}
+
+/** One advanced setting: label with its range and suggestion, the control, its meaning or problem. */
+function AdvField({
+  label,
+  range,
+  desc,
+  problem,
+  errId,
+  group,
+  sub,
+  children,
+}: Readonly<{
+  label: string;
+  range: string;
+  desc: string;
+  problem?: string;
+  errId?: string;
+  group?: boolean;
+  sub?: boolean;
+  children: React.ReactNode;
+}>) {
+  return (
+    <div className={`${styles.afield} ${sub ? styles.asub : ""}`}>
+      <div className={styles.alb}>
+        <span>{label}</span>
+        <span className={styles.rg}>{range}</span>
+      </div>
+      <div className={`${styles.ar} ${group ? styles.asg : ""}`}>
+        {children}
+        {problem ? (
+          <span id={errId} className={styles.problem} role="alert">
+            {problem}
+          </span>
+        ) : (
+          <span className={styles.ds}>{desc}</span>
+        )}
+      </div>
+    </div>
   );
 }

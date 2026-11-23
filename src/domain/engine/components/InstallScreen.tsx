@@ -208,11 +208,7 @@ function EngineCard({
       <Icon name="cpu" size="lg" />
       <div className={styles.body}>
         <b>{t.install.engine}</b>
-        <p className={styles.desc}>
-          {installed && engine.updateNeeded && !busy
-            ? t.install.updateNote
-            : t.install.engineDesc}
-        </p>
+        <p className={styles.desc}>{t.install.engineDesc}</p>
       </div>
       <div className={styles.side}>
         <div className={styles.acts}>{actions}</div>
@@ -252,6 +248,14 @@ function EngineCard({
               />
             )}
           </>
+        )}
+        {installed && engine.updateNeeded && (
+          <div className={styles.hint}>
+            <Icon name="alert-triangle" size="sm" />
+            <span>
+              {busy ? t.install.updateCancelNote : t.install.updateNote}
+            </span>
+          </div>
         )}
         {engineInstall.error && !busy && (
           <p className={styles.size}>{engineInstall.error.message}</p>

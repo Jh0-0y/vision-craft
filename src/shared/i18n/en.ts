@@ -270,7 +270,7 @@ export const en = {
     used: (size: string) => `${size} used`,
     downloadSize: (size: string) => `About ${size} to download`,
     updateSize: (download: string, used: string) =>
-      `About ${download} to download · ${used} used now`,
+      `${download} to download · ${used} used now`,
     progress: (done: string, total: string) => `${done} of ${total}`,
     resumeNote: (done: string, total: string) =>
       `Resumes from where it stopped (${done} of ${total}).`,
@@ -319,6 +319,8 @@ export const en = {
     updateTitle: "The training engine needs an update",
     updateNote:
       "The app was updated and its engine version changed. Training and inference are unavailable until you update.",
+    updateCancelNote:
+      "Canceling the update also removes the current engine. Training and inference are unavailable until you download it again.",
     doneEngine: "Training engine installed",
     doneComponent: (name: string) => `${name} downloaded`,
   },
@@ -384,14 +386,25 @@ export const en = {
     tileSize: "px size",
     tileStride: "px stride",
     advanced: "Advanced",
-    keepPct: "Keep a cut box when at least",
-    keepPctUnit: "% is inside",
-    emptyTiles: "Tiles without boxes",
+    advancedSame: "Suggested values",
+    advancedChanged: (n: number) => `${n} changed`,
+    advancedReset: "Restore Suggested Values",
+    keepPct: "Cut box keep ratio",
+    keepPctDesc:
+      "A box cut by a tile edge is kept when at least this share of its area is inside the tile. 100% keeps only whole boxes.",
+    emptyTiles: "Empty tiles",
+    emptyTilesDesc: "Tiles without boxes. val always uses all of them.",
     emptyAll: "Use all",
     emptySome: "Use some",
     emptyTarget: "train background target",
-    bgWarn: "Point out background above",
-    recommended: "Suggested values, not tuned for your data.",
+    emptyTargetDesc: "Picks empty tiles so train has about this share of them.",
+    bgWarn: "Background notice above",
+    bgWarnDesc:
+      "Tells you when images (tiles) without boxes go over this share. It doesn't block creating.",
+    tileOnly: "Used only when cutting tiles.",
+    range: (lo: number, hi: number, rec: number) =>
+      `${lo}–${hi}% · suggested ${rec}%`,
+    recommendedAll: "Suggested: use all",
     estImages: (n: number) => `${n.toLocaleString()} images`,
     estImagesSub: (labeled: number, negative: number) =>
       `to include (labeled ${labeled.toLocaleString()} · negative ${negative.toLocaleString()})`,
@@ -484,9 +497,16 @@ export const en = {
     pretrained: (name: string) => `${name} · pretrained`,
     notDownloaded: (name: string) => `${name} · download in Settings first`,
     myModel: (when: string, kind: string) => `My model · ${when} · ${kind}`,
-    fromCheckpoint: (when: string) => `Checkpoint of the ${when} run`,
-    newFromNote:
-      "A new training starts from these weights. Epochs count from 1 again; this isn't resuming. The weights stay as they are.",
+    fromCheckpoint: (when: string, set: string, epoch: number) =>
+      `Checkpoint · ${when} run · ${set} · epoch ${epoch}`,
+    newFromModel: [
+      "A new training starts from the chosen model's weights.",
+      'Epochs count from 1 again. To continue a stopped training, click "Resume" in Training History. The chosen model stays as it is.',
+    ],
+    newFromCheckpoint: [
+      "A new training starts from the checkpoint of a run that can't resume.",
+      "Epochs count from 1 again, with the training engine installed now. The original run stays as it is.",
+    ],
     epochs: "Epochs",
     imgsz: "Input size",
     batch: "Batch",

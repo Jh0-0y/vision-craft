@@ -114,12 +114,12 @@ export function useStartTraining(session: string) {
 
 export function useResumeTraining(session: string) {
   const queryClient = useQueryClient();
-  const { mutateAsync } = useMutation<Run, AppError, string>({
+  const { mutateAsync, isPending } = useMutation<Run, AppError, string>({
     mutationFn: resumeTraining,
     onSettled: () =>
       queryClient.invalidateQueries({ queryKey: runsKey(session) }),
   });
-  return mutateAsync;
+  return { resume: mutateAsync, isPending };
 }
 
 export const stopTraining = () => stopJob();

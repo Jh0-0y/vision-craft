@@ -14,6 +14,7 @@ import ErrorNote from "@/domain/training/components/ErrorNote";
 import type { AppError } from "@/shared/api/common.dto";
 import Button from "@/shared/components/ui/Button";
 import Dialog from "@/shared/components/ui/Dialog";
+import Icon from "@/shared/components/ui/Icon";
 import { Field, Select, TextInput } from "@/shared/components/ui/Field";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 
@@ -118,6 +119,12 @@ export default function StartSheet({
     (set: (n: number) => void) => (e: React.ChangeEvent<HTMLInputElement>) =>
       set(e.target.value === "" ? NaN : Number(e.target.value));
   const lent = from.weights?.kind === "checkpoint" ? from.weights : null;
+  const lentRun = lent && runs.find((r) => r.id === lent.runId);
+  const note = w.startsWith("checkpoint:")
+    ? tr.newFromCheckpoint
+    : w.startsWith("model:")
+      ? tr.newFromModel
+      : null;
 
   const submit = () => {
     setTried(true);
@@ -159,7 +166,9 @@ export default function StartSheet({
           {lent && (
             <option value={encode(lent)}>
               {tr.fromCheckpoint(
-                when(runs.find((r) => r.id === lent.runId)?.createdAt ?? 0),
+                when(lentRun?.createdAt ?? 0),
+                setName(lent.runId),
+                lentRun?.checkpointEpoch ?? 0,
               )}
             </option>
           )}
@@ -182,9 +191,12 @@ export default function StartSheet({
           ))}
         </Select>
       </Field>
-      {w.startsWith("checkpoint:") && (
+      {note && (
         <div className={styles.wnew} role="note">
-          {tr.newFromNote}
+          <Icon name="info" size="sm" />
+          <span>
+            <b>{note[0]}</b> {note[1]}
+          </span>
         </div>
       )}
       <div className={sets.f2col}>

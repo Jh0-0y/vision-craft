@@ -258,7 +258,7 @@ export const ko: Dict = {
     used: (size: string) => `${size} 사용`,
     downloadSize: (size: string) => `받기 약 ${size}`,
     updateSize: (download: string, used: string) =>
-      `받기 약 ${download} · 지금 ${used} 사용`,
+      `받기 ${download} · 지금 ${used} 사용`,
     progress: (done: string, total: string) => `${total} 중 ${done}`,
     resumeNote: (done: string, total: string) =>
       `받은 곳부터 이어서 받습니다(${total} 중 ${done}).`,
@@ -307,6 +307,8 @@ export const ko: Dict = {
     updateTitle: "학습 엔진 업데이트가 필요합니다",
     updateNote:
       "앱이 업데이트되어 엔진 버전이 바뀌었습니다. 업데이트 전에는 학습·추론을 할 수 없습니다.",
+    updateCancelNote:
+      "업데이트를 취소하면 지금 엔진도 지워집니다. 다시 받기 전에는 학습·추론을 할 수 없습니다.",
     doneEngine: "학습 엔진을 설치했습니다",
     doneComponent: (name: string) => `${name}을(를) 받았습니다`,
   },
@@ -372,14 +374,25 @@ export const ko: Dict = {
     tileSize: "px 크기",
     tileStride: "px stride",
     advanced: "고급 설정",
-    keepPct: "타일 경계에 잘린 상자는",
-    keepPctUnit: "% 이상 남으면 둠",
-    emptyTiles: "상자 없는 타일",
+    advancedSame: "추천값 그대로",
+    advancedChanged: (n: number) => `${n}개 바꿈`,
+    advancedReset: "추천값으로 되돌리기",
+    keepPct: "경계 상자 남김 비율",
+    keepPctDesc:
+      "타일 경계에서 잘린 상자는 원래 넓이의 이 비율 이상이 타일 안에 있어야 남깁니다. 100%면 다 들어온 상자만 남깁니다.",
+    emptyTiles: "빈 타일",
+    emptyTilesDesc: "상자가 없는 타일입니다. val에는 늘 모두 씁니다.",
     emptyAll: "모두 씀",
     emptySome: "일부만 씀",
     emptyTarget: "train 배경 목표",
+    emptyTargetDesc: "train에서 빈 타일이 이 비율이 되도록 골라 씁니다.",
     bgWarn: "배경 비율 안내 기준",
-    recommended: "추천값입니다. 이 데이터로 평가한 값은 아닙니다.",
+    bgWarnDesc:
+      "상자가 없는 이미지(타일)가 이 비율을 넘으면 알려 줍니다. 만들기를 막지는 않습니다.",
+    tileOnly: "타일로 자를 때만 씁니다.",
+    range: (lo: number, hi: number, rec: number) =>
+      `${lo}~${hi}% · 추천 ${rec}%`,
+    recommendedAll: "추천 모두 씀",
     estImages: (n: number) => `${n.toLocaleString()}장`,
     estImagesSub: (labeled: number, negative: number) =>
       `넣을 이미지 (라벨 있음 ${labeled.toLocaleString()} · 네거티브 ${negative.toLocaleString()})`,
@@ -393,9 +406,9 @@ export const ko: Dict = {
       seed: "0 이상의 정수로 넣어 주세요.",
       tileSize: "320~1280 사이의 32의 배수로 넣어 주세요.",
       tileStride: "1부터 타일 크기까지로 넣어 주세요.",
-      keepPct: "5~100 사이, 5 단위로 넣어 주세요.",
-      emptyTargetPct: "5~50 사이, 5 단위로 넣어 주세요.",
-      bgWarnPct: "10~90 사이, 5 단위로 넣어 주세요.",
+      keepPct: "5~100 사이의 5 단위 값을 넣으세요.",
+      emptyTargetPct: "5~50 사이의 5 단위 값을 넣으세요.",
+      bgWarnPct: "10~90 사이의 5 단위 값을 넣으세요.",
     },
     create: "만들기",
     making: (name: string) => `${name} 만드는 중`,
@@ -470,9 +483,16 @@ export const ko: Dict = {
     pretrained: (name: string) => `${name} · 사전학습 가중치`,
     notDownloaded: (name: string) => `${name} · 설정에서 먼저 받아 주세요`,
     myModel: (when: string, kind: string) => `내 모델 · ${when} · ${kind}`,
-    fromCheckpoint: (when: string) => `${when} 기록의 체크포인트`,
-    newFromNote:
-      "고른 가중치에서 새 학습을 시작합니다. 에포크 1부터 다시 세며, 멈춘 학습을 이어서 하는 것이 아닙니다. 고른 가중치는 그대로 남습니다.",
+    fromCheckpoint: (when: string, set: string, epoch: number) =>
+      `체크포인트 · ${when} 기록 · ${set} · 에포크 ${epoch}`,
+    newFromModel: [
+      "고른 모델의 가중치에서 새 학습을 시작합니다.",
+      '에포크 1부터 다시 셉니다. 멈춘 학습을 이어 하려면 학습 기록에서 "이어 하기"를 누르세요. 고른 모델은 그대로 남습니다.',
+    ],
+    newFromCheckpoint: [
+      "이어 할 수 없는 기록의 체크포인트에서 새 학습을 시작합니다.",
+      "에포크 1부터 다시 세고, 지금 설치된 학습 엔진으로 학습합니다. 원래 기록은 그대로 남습니다.",
+    ],
     epochs: "에포크",
     imgsz: "입력 크기",
     batch: "배치",

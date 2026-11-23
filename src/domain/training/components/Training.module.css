@@ -263,6 +263,9 @@
 }
 
 .wnew {
+  display: flex;
+  gap: var(--space-2);
+  align-items: flex-start;
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-md);
   background: var(--info-bg);
@@ -285,4 +288,24 @@
   .charts {
     grid-template-columns: 1fr;
   }
+}
+
+/* Beats the shared `.banner` column, which loads after this file. */
+.det > .banner2 {
+  flex-direction: row;
+  gap: var(--space-2);
+  align-items: flex-start;
+}
+
+.det > .banner2 > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.noModel {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  color: var(--text-muted);
 }
