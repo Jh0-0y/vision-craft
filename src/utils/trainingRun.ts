@@ -1,0 +1,157 @@
+import type {
+  Epoch,
+  Metrics,
+  Run,
+  RunProgress,
+  RunState,
+} from "@/domain/training/apis/run.dto";
+
+/** The epoch a resume starts at (1-based), or null when the run can't resume. */
+export const resumeFrom = (run: Run) =>
+  (run.state === "stopped" || run.state === "cut") &&
+  run.checkpointEpoch !== null
+    ? run.checkpointEpoch + 1
+    : null;
+
+export type ChipTone = "info" | "neutral" | "warn" | "danger";
+
+/** S13 row chip; `done` has none. */
+export const RUN_CHIP: Record<Exclude<RunState, "done">, ChipTone> = {
+  running: "info",
+  stopped: "neutral",
+  cut: "warn",
+  no_model: "neutral",
+  cannot_resume: "warn",
+  failed: "danger",
+};
+
+/** The banner on top of the S13 detail (designer resume decisions, section 3). */
+export type RunBanner = "cut" | "engineChanged" | "notResumable" | "rejected";
+
+export function runBanner(run: Run): RunBanner | null {
+  if (run.state === "cut") return resumeFrom(run) ? "cut" : null;
+  if (run.state !== "cannot_resume") return null;
+  if (run.failCode === "checkpoint_rejected" || run.failCode === "wrong_task") {
+    return "rejected";
+  }
+  return run.failReason === "version_mismatch"
+    ? "engineChanged"
+    : "notResumable";
+}
+
+/** Whether "New Training from These Weights" is offered (Rust allows only cannot_resume). */
+export const lendsWeights = (run: Run) => {
+  const b = runBanner(run);
+  return b === "engineChanged" || b === "notResumable";
+};
+
+/** Failure codes with their own message; others read as `internal`. */
+const FAIL_CODES = [
+  "out_of_memory",
+  "data_error",
+  "bad_start",
+  "checkpoint_rejected",
+  "update_needed",
+] as const;
+export type FailKey = (typeof FAIL_CODES)[number] | "internal";
+
+export const failKey = (code: string | null): FailKey =>
+  (FAIL_CODES as readonly string[]).includes(code ?? "")
+    ? (code as FailKey)
+    : "internal";
+
+/** Ultralytics picks best.pt by this fitness. */
+const fitness = (m: Metrics) =>
+  0.1 * (m["mAP50"] ?? 0) + 0.9 * (m["mAP50-95"] ?? 0);
+
+/** The epoch best.pt came from, or null before any val score. */
+export function bestEpoch(epochs: Epoch[]): Epoch | null {
+  let best: Epoch | null = null;
+  for (const e of epochs) {
+    if (e.metrics["mAP50"] === undefined) continue;
+    if (!best || fitness(e.metrics) >= fitness(best.metrics)) best = e;
+  }
+  return best;
+}
+
+/** Live batch progress: done share 0..1 and the remaining seconds (train batches only). */
+export function progressOf(p: RunProgress | null, epochs: number) {
+  if (!p || !p.epoch || !p.batches) return { share: 0, left: null };
+  const batch = p.stage === "val" ? p.batches : (p.batch ?? 0);
+  const share = Math.min(1, (p.epoch - 1 + batch / p.batches) / epochs);
+  const left =
+    p.stage === "train" && p.batch_secs
+      ? Math.round(
+          ((epochs - p.epoch) * p.batches + (p.batches - batch)) * p.batch_secs,
+        )
+      : null;
+  return { share, left };
+}
+
+/** SVG polyline points for one series over all epochs; missing values break nothing. */
+export function linePoints(
+  epochs: Epoch[],
+  key: string,
+  total: number,
+  range: [number, number],
+  w: number,
+  h: number,
+) {
+  const [lo, hi] = range;
+  const span = hi - lo || 1;
+  return epochs
+    .filter((e) => typeof e.metrics[key] === "number")
+    .map((e) => {
+      const x = total > 1 ? ((e.epoch - 1) / (total - 1)) * w : 0;
+      const y = h - ((e.metrics[key] - lo) / span) * h;
+      return `${round(x)},${round(y)}`;
+    })
+    .join(" ");
+}
+
+const round = (n: number) => Math.round(n * 10) / 10;
+
+/** Min and max over the keys present, for one chart. */
+export function rangeOf(epochs: Epoch[], keys: string[]): [number, number] {
+  const vs = epochs.flatMap((e) =>
+    keys.flatMap((k) =>
+      typeof e.metrics[k] === "number" ? [e.metrics[k]] : [],
+    ),
+  );
+  if (vs.length === 0) return [0, 1];
+  return [Math.min(0, ...vs), Math.max(...vs)];
+}
+
+/** Train loss is the sum of the losses the engine sent (YOLO26 has l1 instead of dfl). */
+export const LOSS_KEYS = ["box_loss", "cls_loss", "dfl_loss", "l1_loss"];
+
+export function withLoss(epochs: Epoch[]): Epoch[] {
+  return epochs.map((e) => {
+    const parts = LOSS_KEYS.filter((k) => typeof e.metrics[k] === "number");
+    return parts.length === 0
+      ? e
+      : {
+          ...e,
+          metrics: {
+            ...e.metrics,
+            loss: parts.reduce((s, k) => s + e.metrics[k], 0),
+          },
+        };
+  });
+}
+
+/** `pretrained:yolo26s.pt` → `yolo26s`; other kinds get their label from the screen. */
+export function weightsOf(s: string): {
+  kind: "pretrained" | "model" | "checkpoint";
+  name: string;
+} {
+  const [kind, ...rest] = s.split(":");
+  const name = rest.join(":");
+  if (kind === "pretrained") {
+    return { kind, name: name.replace(/\.pt$/, "") };
+  }
+  return { kind: kind === "checkpoint" ? "checkpoint" : "model", name };
+}
+
+/** Whole minutes, at least 1. */
+export const minutes = (secs: number) => Math.max(1, Math.round(secs / 60));

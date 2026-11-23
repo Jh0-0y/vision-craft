@@ -74,6 +74,7 @@ const ADDED = [
   "repeat",
   "scan-eye",
   "stop",
+  "weight",
 ];
 
 const PAINT =

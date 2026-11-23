@@ -3,7 +3,10 @@ import { useCallback, useEffect, useState } from "react";
 import DatasetList from "@/domain/dataset/components/DatasetList";
 import styles from "@/domain/dataset/components/Datasets.module.css";
 import ImageGrid from "@/domain/dataset/components/ImageGrid";
+import TrainingPage from "@/domain/training/components/TrainingPage";
 import TrainingSetsPage from "@/domain/training/components/TrainingSetsPage";
+import { useRunLive } from "@/domain/training/queries/run";
+import { progressOf } from "@/utils/trainingRun";
 import ImportBar from "@/domain/dataset/components/ImportBar";
 import { DROPPED_EVENT } from "@/domain/dataset/apis/dataset.dto";
 import {
@@ -49,7 +52,9 @@ export default function DatasetsScreen({
   const [page, setPage] = useState<"datasets" | "install">("datasets");
   const [missing, setMissing] = useState<"train" | "data" | null>(null);
   const [toast, setToast] = useState<string | null>(null);
-  const [tab, setTab] = useState<"images" | "sets">("images");
+  const [tab, setTab] = useState<"images" | "sets" | "train">("images");
+  const [startingRun, setStartingRun] = useState(false);
+  const runProgress = useRunLive(session);
   const [creatingSet, setCreatingSet] = useState(false);
 
   // queries
@@ -92,8 +97,13 @@ export default function DatasetsScreen({
       setTab("sets");
       setCreatingSet(true);
     } else if (c === "start_training") {
-      // shortcut: the training screen comes in P4 commit 10; until then only the no-engine path exists.
-      if (!engineReady) setMissing("train");
+      if (!engineReady) {
+        setMissing("train");
+      } else if (selected) {
+        setPage("datasets");
+        setTab("train");
+        setStartingRun(true);
+      }
     }
   });
   // ⌃⌘S shows or hides the sidebar (Finder, Mail).
@@ -213,6 +223,17 @@ export default function DatasetsScreen({
               options={[
                 { value: "images", label: t.trainingSets.tabs.images },
                 { value: "sets", label: t.trainingSets.tabs.sets },
+                {
+                  value: "train",
+                  label: runProgress?.epoch
+                    ? t.training.tabProgress(
+                        Math.round(
+                          progressOf(runProgress, runProgress.epochs ?? 1)
+                            .share * 100,
+                        ),
+                      )
+                    : t.training.tab,
+                },
               ]}
               onChange={setTab}
             />
@@ -235,7 +256,20 @@ export default function DatasetsScreen({
         ) : (
           <UpdateBanner engine={engine} onOpen={() => setPage("install")} />
         )}
-        {page === "install" ? null : selected && tab === "sets" ? (
+        {page === "install" ? null : selected && tab === "train" ? (
+          <TrainingPage
+            key={selected.id}
+            session={session}
+            dataset={selected}
+            progress={runProgress}
+            device={engine?.installed?.device ?? ""}
+            engineReady={engineReady}
+            starting={startingRun}
+            onStarting={setStartingRun}
+            onNeedEngine={() => setMissing("train")}
+            onOpenSets={() => setTab("sets")}
+          />
+        ) : selected && tab === "sets" ? (
           <TrainingSetsPage
             key={selected.id}
             session={session}

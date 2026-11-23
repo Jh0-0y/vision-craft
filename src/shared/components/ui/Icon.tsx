@@ -67,7 +67,8 @@ export type IconName =
   | "pointer"
   | "repeat"
   | "scan-eye"
-  | "stop";
+  | "stop"
+  | "weight";
 
 /** Decorative line icon; color follows the text. Sizes are the token steps (16, 20, 24, 32). */
 export default function Icon({

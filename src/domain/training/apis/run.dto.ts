@@ -1,0 +1,102 @@
+/** Mirrors `run::model` (src-tauri/src/domain/run/). */
+
+export type StartWeights =
+  | { kind: "pretrained"; file: string }
+  | { kind: "model"; id: string }
+  /** "New training from these weights" of a run that can't resume. */
+  | { kind: "checkpoint"; runId: string };
+
+export interface NewRun {
+  setId: string;
+  weights: StartWeights;
+  epochs: number;
+  imgsz: number;
+  /** A size, or -1 for Ultralytics' automatic batch. */
+  batch: number;
+  seed: number;
+}
+
+export type RunState =
+  | "running"
+  | "done"
+  | "stopped"
+  | "cut"
+  | "no_model"
+  | "cannot_resume"
+  | "failed";
+
+export interface Run {
+  id: string;
+  setId: string;
+  /** `pretrained:<file>`, `model:<id>` or `checkpoint:<run id>`. */
+  startWeights: string;
+  epochs: number;
+  imgsz: number;
+  batch: number;
+  seed: number;
+  device: string;
+  ultralytics: string | null;
+  state: RunState;
+  /** Stopped in this epoch (1-based). */
+  stoppedAtEpoch: number | null;
+  /** Finished epochs the checkpoint holds; resuming starts at the next one. */
+  checkpointEpoch: number | null;
+  epochsDone: number;
+  cleaned: boolean;
+  failCode: string | null;
+  /** `reason`, or `stage:reason` for a rejected checkpoint. */
+  failReason: string | null;
+  createdAt: number;
+  endedAt: number | null;
+}
+
+export interface Model {
+  id: string;
+  runId: string;
+  kind: "best" | "last";
+  file: string;
+  imgsz: number;
+  task: string;
+  tileSize: number | null;
+  createdAt: number;
+}
+
+export type RunWarning =
+  | { kind: "valMixed"; images: number }
+  | { kind: "imgszNotTile"; imgsz: number; tile: number };
+
+export interface Started {
+  run: Run;
+  warnings: RunWarning[];
+  command: string;
+}
+
+/** Keys the worker sends: losses, precision, recall, mAP50, mAP50-95. */
+export type Metrics = Record<string, number>;
+
+export interface Epoch {
+  epoch: number;
+  metrics: Metrics;
+}
+
+/** `job://progress` while training: batch progress, or an `epochEnd` with metrics. */
+export interface RunProgress {
+  runId: string;
+  stage?: "train" | "val";
+  epoch?: number;
+  epochs?: number;
+  batch?: number;
+  batches?: number;
+  batch_secs?: number;
+  epoch_end?: number;
+  metrics?: Metrics;
+}
+
+/** `job://status`: only the final ones matter to the screen. */
+export interface RunStatus {
+  runId: string;
+  status: { state: string };
+}
+
+export const JOB_PROGRESS_EVENT = "job://progress";
+export const JOB_STATUS_EVENT = "job://status";

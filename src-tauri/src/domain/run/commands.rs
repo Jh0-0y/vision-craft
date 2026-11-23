@@ -1,6 +1,6 @@
 //! Thin Tauri adapters over training runs.
 
-use super::{Model, NewRun, Run, Started, Tracker};
+use super::{Epoch, Model, NewRun, Run, Started, Tracker};
 use crate::app::state::AppState;
 use crate::domain::workspace::{self, with_conn};
 use crate::domain::{components, dataset, engine, job};
@@ -68,6 +68,12 @@ pub fn start_training(app: AppHandle, new: NewRun) -> AppResult<Started> {
 #[tauri::command]
 pub fn list_training_runs(state: State<AppState>) -> AppResult<Vec<Run>> {
     with_conn(&state.workspace, |_, c| super::repository::list(c))
+}
+
+/// A run's finished epochs with their metrics (S12 graphs, S13 scores).
+#[tauri::command]
+pub fn get_run_epochs(state: State<AppState>, id: String) -> AppResult<Vec<Epoch>> {
+    with_conn(&state.workspace, |_, c| super::repository::epochs(c, &id))
 }
 
 /// Models that can be start weights (detection only).

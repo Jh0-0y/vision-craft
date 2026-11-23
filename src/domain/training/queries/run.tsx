@@ -1,0 +1,125 @@
+import { useEffect, useState } from "react";
+
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+
+import {
+  getRunEpochs,
+  listModels,
+  listTrainingRuns,
+  resumeTraining,
+  startTraining,
+} from "@/domain/training/apis/run";
+import {
+  JOB_PROGRESS_EVENT,
+  JOB_STATUS_EVENT,
+  type Epoch,
+  type Model,
+  type NewRun,
+  type Run,
+  type RunProgress,
+  type RunStatus,
+  type Started,
+} from "@/domain/training/apis/run.dto";
+import { stopJob } from "@/domain/training/apis/training";
+import type { AppError } from "@/shared/api/common.dto";
+
+import { listen } from "@tauri-apps/api/event";
+
+const runsKey = (session: string) => ["run", session, "list"];
+const epochsKey = (session: string, id: string) => [
+  "run",
+  session,
+  "epochs",
+  id,
+];
+
+/** All runs, newest first. */
+export function useRuns(session: string) {
+  const { data, isLoading } = useQuery<Run[]>({
+    queryKey: runsKey(session),
+    queryFn: listTrainingRuns,
+  });
+  return { runs: data ?? [], isLoading };
+}
+
+export function useModels(session: string) {
+  const { data } = useQuery<Model[]>({
+    queryKey: ["run", session, "models"],
+    queryFn: listModels,
+  });
+  return data ?? [];
+}
+
+export function useRunEpochs(session: string, id: string | undefined) {
+  const { data } = useQuery<Epoch[]>({
+    queryKey: epochsKey(session, id ?? ""),
+    queryFn: () => getRunEpochs(id!),
+    enabled: !!id,
+  });
+  return data ?? [];
+}
+
+/**
+ * The training job's latest batch progress; keeps runs and epochs fresh as epochs end and
+ * the job finishes. Mounted once, above the tabs (the tab shows the share too).
+ */
+export function useRunLive(session: string) {
+  const queryClient = useQueryClient();
+  const [progress, setProgress] = useState<RunProgress | null>(null);
+
+  useEffect(() => {
+    const unProgress = listen<RunProgress>(JOB_PROGRESS_EVENT, (e) => {
+      const p = e.payload;
+      if (p.epoch_end !== undefined) {
+        void queryClient.invalidateQueries({
+          queryKey: epochsKey(session, p.runId),
+        });
+        // checkpointEpoch moved (the stop dialog says where a resume starts).
+        void queryClient.invalidateQueries({ queryKey: runsKey(session) });
+      } else {
+        setProgress(p);
+      }
+    });
+    const unStatus = listen<RunStatus>(JOB_STATUS_EVENT, (e) => {
+      const s = e.payload.status.state;
+      if (s !== "starting" && s !== "running" && s !== "stopping") {
+        setProgress(null);
+        void queryClient.invalidateQueries({ queryKey: ["run", session] });
+        // A finished run used a training set ("used in N trainings").
+        void queryClient.invalidateQueries({ queryKey: ["training", session] });
+      }
+    });
+    return () => {
+      void unProgress.then((fn) => fn());
+      void unStatus.then((fn) => fn());
+    };
+  }, [queryClient, session]);
+
+  return progress;
+}
+
+export function useStartTraining(session: string) {
+  const queryClient = useQueryClient();
+  const { mutateAsync, isPending, error, reset } = useMutation<
+    Started,
+    AppError,
+    NewRun
+  >({
+    mutationFn: startTraining,
+    onSettled: () =>
+      queryClient.invalidateQueries({ queryKey: runsKey(session) }),
+  });
+  return { start: mutateAsync, isPending, error, reset };
+}
+
+export function useResumeTraining(session: string) {
+  const queryClient = useQueryClient();
+  const { mutateAsync } = useMutation<Run, AppError, string>({
+    mutationFn: resumeTraining,
+    onSettled: () =>
+      queryClient.invalidateQueries({ queryKey: runsKey(session) }),
+  });
+  return mutateAsync;
+}
+
+export const stopTraining = () => stopJob();

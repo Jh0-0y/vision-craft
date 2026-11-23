@@ -5,7 +5,7 @@ pub mod commands;
 mod model;
 pub mod repository;
 
-pub use model::{Model, NewRun, Run, RunState, RunWarning, StartWeights, Started};
+pub use model::{Epoch, Model, NewRun, Run, RunState, RunWarning, StartWeights, Started};
 
 use crate::domain::job::{Event, Status};
 use crate::domain::training::{self, Warning};
@@ -89,11 +89,26 @@ pub fn prepare(
             if !p.is_file() {
                 return Err(AppError::WeightsMissing);
             }
-            match repository::val_mixed(conn, id, &set.id)? {
+            match repository::val_mixed(conn, &m.run_id, &set.id)? {
                 0 => {}
                 images => warnings.push(RunWarning::ValMixed { images }),
             }
             (p, cleaned, format!("model:{id}"))
+        }
+        StartWeights::Checkpoint { run_id } => {
+            // Only a run that can't resume: the worker scrubs this file in place before opening it.
+            let run = repository::get(conn, run_id)?
+                .filter(|r| r.state == RunState::CannotResume)
+                .ok_or(AppError::WeightsMissing)?;
+            let p = checkpoint(root, &run.id);
+            if !p.is_file() {
+                return Err(AppError::WeightsMissing);
+            }
+            match repository::val_mixed(conn, &run.id, &set.id)? {
+                0 => {}
+                images => warnings.push(RunWarning::ValMixed { images }),
+            }
+            (p, false, format!("checkpoint:{run_id}"))
         }
     };
     if let Some(t) = set.tile.as_ref().filter(|t| t.size != new.imgsz) {
@@ -345,6 +360,9 @@ impl Tracker {
             Event::Hello(h) => repository::set_ultralytics(conn, &self.id, &h.ultralytics)?,
             Event::Progress(m) => {
                 if let Some(epoch) = as_u32(m.get("epoch_end")) {
+                    if let Some(metrics) = m.get("metrics").filter(|v| v.is_object()) {
+                        repository::put_epoch(conn, &self.id, epoch, &metrics.to_string())?;
+                    }
                     let at = m.get("checkpoint").and_then(Value::as_str).map(Path::new);
                     if at == Some(checkpoint(&self.root, &self.id).as_path()) {
                         self.checkpoint_epoch = Some(epoch);
@@ -785,6 +803,53 @@ mod tests {
         );
         assert_eq!(get(&t, &b).state, RunState::NoModel);
         assert_eq!(get(&t, &c).state, RunState::Running);
+    }
+
+    #[test]
+    fn epochs_keep_their_metrics_and_a_resume_rewrites_the_cut_ones() {
+        let t = ready();
+        let (id, mut tr) = begin(&t, &new(&t, pre()));
+        feed(&t, &mut tr, &[epoch_end(&t, &id, 1), epoch_end(&t, &id, 2)]);
+        let Value::Object(again) = json!({"epoch_end": 2,
+            "checkpoint": checkpoint(&t.e.root(), &id), "metrics": {"mAP50": 0.5}})
+        else {
+            unreachable!()
+        };
+        feed(&t, &mut tr, &[Event::Progress(again)]);
+        let got = repository::epochs(&t.e.db.lock().unwrap(), &id).unwrap();
+        assert_eq!(
+            got.iter()
+                .map(|e| (e.epoch, Value::Object(e.metrics.clone())))
+                .collect::<Vec<_>>(),
+            [(1, json!({"box_loss": 1.0})), (2, json!({"mAP50": 0.5}))]
+        );
+    }
+
+    #[test]
+    fn only_a_run_that_cannot_resume_lends_its_checkpoint() {
+        let t = ready();
+        let (id, _) = begin(&t, &new(&t, pre()));
+        let from = || new(&t, StartWeights::Checkpoint { run_id: id.clone() });
+        let ck = checkpoint(&t.e.root(), &id);
+        std::fs::create_dir_all(ck.parent().unwrap()).unwrap();
+        std::fs::write(&ck, b"pt").unwrap();
+        // Still running (and later stopped or cut): it may resume, so its checkpoint stays put.
+        assert!(matches!(prep(&t, &from()), Err(AppError::WeightsMissing)));
+        t.e.db
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE training_runs SET state = 'cannot_resume', checkpoint_epoch = 2 WHERE id = ?1",
+                [&id],
+            )
+            .unwrap();
+        let p = prep(&t, &from()).unwrap();
+        assert_eq!(
+            (p.weights, p.cleaned, p.start_weights),
+            (ck.clone(), false, format!("checkpoint:{id}"))
+        );
+        std::fs::remove_file(&ck).unwrap();
+        assert!(matches!(prep(&t, &from()), Err(AppError::WeightsMissing)));
     }
 
     #[test]

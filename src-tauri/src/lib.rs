@@ -122,6 +122,7 @@ pub fn run() {
             run::commands::start_training,
             run::commands::resume_training,
             run::commands::list_training_runs,
+            run::commands::get_run_epochs,
             run::commands::list_models,
         ])
         .build(tauri::generate_context!())

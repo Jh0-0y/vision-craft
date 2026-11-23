@@ -322,7 +322,6 @@ export const en = {
     doneEngine: "Training engine installed",
     doneComponent: (name: string) => `${name} downloaded`,
   },
-  // Temporary copy until the designer's (P4 plan, method 3).
   trainingSets: {
     tabs: { images: "Images", sets: "Training Data" },
     tabsLabel: "Dataset views",
@@ -465,10 +464,147 @@ export const en = {
     recClasses: "Class numbers",
     recFiles: "Files",
   },
-  quit: {
-    title: "Training is running. Stop it and quit?",
-    confirm: "Stop Training and Quit",
+  training: {
+    tab: "Training",
+    tabProgress: (pct: number) => `Training ${pct}%`,
+    title: "Training History",
+    count: (n: number) => `${n}`,
+    start: "Start Training",
+    emptyTitle: "No training yet",
+    emptyText:
+      "Pick training data and start training. Training needs the training engine.",
+    noSets: "Make training data first, in the Training Data tab.",
+    // S11
+    sheetDesc:
+      "Settings and the device are all recorded, so the same run can be repeated.",
+    set: "Training data",
+    setOption: (name: string, train: number, val: number) =>
+      `${name} · train ${train} · val ${val}`,
+    weights: "Start weights",
+    pretrained: (name: string) => `${name} · pretrained`,
+    notDownloaded: (name: string) => `${name} · download in Settings first`,
+    myModel: (when: string, kind: string) => `My model · ${when} · ${kind}`,
+    fromCheckpoint: (when: string) => `Checkpoint of the ${when} run`,
+    newFromNote:
+      "A new training starts from these weights. Epochs count from 1 again; this isn't resuming. The weights stay as they are.",
+    epochs: "Epochs",
+    imgsz: "Input size",
+    batch: "Batch",
+    batchAuto: "Auto",
+    seed: "Seed",
+    device: "Device",
+    recommended: "Suggested values, not tuned for your data.",
+    problems: {
+      epochs: "Use 1 or more.",
+      imgsz: "Use a multiple of 32 from 320 to 1280.",
+      batch: "Use 1 or more, or Auto.",
+      seed: "Use a whole number of 0 or more.",
+    },
     cancel: "Cancel",
+    warnValMixed: (n: number) =>
+      `The start model saw ${n} of this val's images in training, so val scores may read higher than they are.`,
+    warnImgsz: (imgsz: number, tile: number) =>
+      `Input size ${imgsz} differs from the tile size ${tile}.`,
+    // S12
+    running: "Training",
+    stop: "Stop",
+    epochOf: (n: number, total: number) => `Epoch ${n} / ${total}`,
+    starting: "Starting…",
+    left: (min: number) => `About ${min} min left`,
+    loss: "loss",
+    lossHint: "Lower is better",
+    map: "mAP",
+    mapHint: "Higher is better · on val",
+    chartLabel: (name: string, n: number) => `${name} graph, to epoch ${n}`,
+    noEpochYet: "The graph appears after the first epoch.",
+    lastEpoch: (n: number) => `Epoch ${n}`,
+    keepsRunning:
+      "Training keeps going on other screens; the tab shows the progress.",
+    // H12
+    stopTitle: "Stop training?",
+    stopWithCheckpoint: (current: number, next: number) =>
+      `Training stops at epoch ${current}. Results and the record so far are kept, and you can resume from epoch ${next} in Training History.`,
+    stopNoCheckpoint:
+      "The first epoch hasn't finished, so no results are kept and training can't be resumed.",
+    keepTraining: "Keep Training",
+    stopConfirm: "Stop",
+    // S12b
+    failedAt: (n: number) => `Training stopped at epoch ${n}`,
+    failedBefore: "Training stopped before the first epoch",
+    fail: {
+      out_of_memory:
+        "Not enough GPU memory. Lower the batch or pick a smaller model.",
+      data_error: "The training data couldn't be read. Build its files again.",
+      bad_start: "Training couldn't start. Check the settings and try again.",
+      checkpoint_rejected:
+        "The start weights didn't pass the safety check, so they can't be used.",
+      update_needed: "The training engine needs an update. Open Settings.",
+      internal: "Training stopped with an error.",
+    },
+    failKept: (n: number) =>
+      `The record and results up to epoch ${n} are kept.`,
+    viewRecord: "View Record",
+    restartWith: "Change Settings and Start Again",
+    // S13
+    tabs: { overview: "Overview", scores: "Scores", graphs: "Graphs" },
+    chip: {
+      running: "Training",
+      stopped: "Stopped",
+      cut: "Interrupted",
+      no_model: "No Model",
+      cannot_resume: "Can't Resume",
+      failed: "Failed",
+    },
+    mapVal: "mAP50 (val)",
+    map95Val: "mAP50-95 (val)",
+    took: "Time taken",
+    tookValue: (min: number) =>
+      min >= 60 ? `${Math.floor(min / 60)} h ${min % 60} min` : `${min} min`,
+    bestAt: (n: number) => `Best at epoch ${n}`,
+    record: "Record to run it again the same way",
+    recSet: "Training data",
+    recModel: "Model",
+    recModelValue: (epochs: number, imgsz: number, batch: string) =>
+      `${epochs} epochs · input ${imgsz} · batch ${batch}`,
+    recWeights: "Start weights",
+    recSeed: "Seed",
+    recDevice: "Device",
+    recEngine: "Engine version",
+    recFiles: "Result files",
+    recFilesNone: "None",
+    resume: (n: number) => `Resume from Epoch ${n}`,
+    again: "Train Again the Same Way",
+    newFromWeights: "New Training from These Weights",
+    toInference: "To Inference Test",
+    banner: {
+      cut: "Training was interrupted",
+      cutText: (n: number) =>
+        `The app closed or the task stopped unexpectedly. You can resume from epoch ${n}.`,
+      cannot: "Can't resume",
+      engineChanged:
+        "The training engine changed. You can start a new training from these weights.",
+      notResumable:
+        "This checkpoint can't be used to continue training. You can start a new training from these weights.",
+      rejected:
+        "The checkpoint file didn't pass the safety check, so it can't be used.",
+    },
+    noModel: "No results were kept.",
+    classCol: "Class",
+    scoresAt: (n: number) => `Scores at epoch ${n}`,
+    scoresNone: "No val scores yet.",
+    metric: "Metric",
+    value: "Value",
+    deletedSet: "(deleted training data)",
+  },
+  quit: {
+    title: "Stop training and quit?",
+    withCheckpoint: (current: number, next: number) =>
+      `Training stops at epoch ${current}. When you open the app again, you can resume from epoch ${next} in Training History.`,
+    noCheckpoint:
+      "The first epoch hasn't finished, so no results are kept and training can't be resumed.",
+    confirm: "Stop and Quit",
+    stopping: "Stopping…",
+    cancel: "Keep Training",
   },
   errors: {
     INVALID_INPUT: "That value isn't allowed.",

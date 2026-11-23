@@ -52,6 +52,7 @@ export function useTrainingSets(session: string, datasetId: string) {
   });
   return {
     sets: (data ?? []).filter((i) => i.set.datasetId === datasetId),
+    all: data ?? [],
     isLoading,
   };
 }

@@ -11,6 +11,11 @@ pub enum StartWeights {
     Model {
         id: String,
     },
+    /// "New training from these weights": a run that can't resume (ADR-008).
+    #[serde(rename_all = "camelCase")]
+    Checkpoint {
+        run_id: String,
+    },
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -103,6 +108,13 @@ pub struct Model {
 }
 
 /// Shown before training starts; never blocks.
+/// One finished epoch's metrics (`epoch_end`).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Epoch {
+    pub epoch: u32,
+    pub metrics: serde_json::Map<String, serde_json::Value>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum RunWarning {

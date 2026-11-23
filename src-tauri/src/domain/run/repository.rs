@@ -1,6 +1,6 @@
 //! SQL for training runs and models.
 
-use super::model::{Model, Run, RunState};
+use super::model::{Epoch, Model, Run, RunState};
 use crate::shared::error::AppResult;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
@@ -235,15 +235,40 @@ pub fn detect_model(conn: &Connection, id: &str) -> AppResult<Option<(Model, boo
         .optional()?)
 }
 
-/// How many train images of the model's training set are in `set_id`'s val (ADR-004 decision 14).
-pub fn val_mixed(conn: &Connection, model_id: &str, set_id: &str) -> AppResult<u32> {
+/// How many train images of the run's training set are in `set_id`'s val (ADR-004 decision 14).
+pub fn val_mixed(conn: &Connection, run_id: &str, set_id: &str) -> AppResult<u32> {
     Ok(conn.query_row(
         "SELECT COUNT(*) FROM training_set_images v
          JOIN training_set_images t ON t.image_id = v.image_id AND t.split = 'train'
          JOIN training_runs r ON r.set_id = t.set_id
-         JOIN models m ON m.run_id = r.id
-         WHERE m.id = ?1 AND v.set_id = ?2 AND v.split = 'val'",
-        params![model_id, set_id],
+         WHERE r.id = ?1 AND v.set_id = ?2 AND v.split = 'val'",
+        params![run_id, set_id],
         |r| r.get(0),
     )?)
+}
+
+pub fn put_epoch(conn: &Connection, run_id: &str, epoch: u32, metrics: &str) -> AppResult<()> {
+    conn.execute(
+        "INSERT OR REPLACE INTO run_epochs (run_id, epoch, metrics) VALUES (?1, ?2, ?3)",
+        params![run_id, epoch, metrics],
+    )?;
+    Ok(())
+}
+
+/// A run's finished epochs, in order.
+pub fn epochs(conn: &Connection, run_id: &str) -> AppResult<Vec<Epoch>> {
+    let mut st =
+        conn.prepare("SELECT epoch, metrics FROM run_epochs WHERE run_id = ?1 ORDER BY epoch")?;
+    let rows = st.query_map([run_id], |r| {
+        Ok((r.get::<_, u32>(0)?, r.get::<_, String>(1)?))
+    })?;
+    let mut out = Vec::new();
+    for row in rows {
+        let (epoch, metrics) = row?;
+        out.push(Epoch {
+            epoch,
+            metrics: serde_json::from_str(&metrics).unwrap_or_default(),
+        });
+    }
+    Ok(out)
 }
