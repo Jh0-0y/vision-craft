@@ -76,7 +76,8 @@ class CheckLoaded(unittest.TestCase):
         loaded = load_like_worker(self.saved(m))["model"]
         self.assertIn("forward", vars(loaded[0]))
         r = self.check(loaded)
-        self.assertEqual((r.stage, r.reason, r.names), (6, "unsafe", ("forward:0",)))
+        self.assertEqual((r.stage, r.reason), (6, "unsafe"))
+        self.assertIn("forward:0", r.names)
 
     def test_function_hook_stops_at_the_load(self):
         """A plain function never reaches stage 6: weights_only refuses its global first."""
@@ -90,6 +91,35 @@ class CheckLoaded(unittest.TestCase):
         loaded.register_forward_hook(lambda *a: None)
         r = self.check(loaded)
         self.assertEqual(r.names, ("_forward_hooks:model",))
+
+    def test_callable_attribute_not_on_the_class(self):
+        """Ultralytics calls `criterion` though the class has none; any callable attribute is refused."""
+        m = self.tiny()
+        m.__dict__["criterion"] = nn.SiLU()
+        loaded = load_like_worker(self.saved(m))["model"]
+        self.assertIn("criterion", vars(loaded))
+        self.assertIn("criterion:model", self.check(loaded).names)
+
+    def test_module_outside_modules(self):
+        """A module kept in a plain list is not in `named_modules()`, so its hooks would go unseen."""
+        m = self.tiny()
+        hidden = nn.Conv2d(1, 1, 1)
+        hidden.register_forward_hook(nn.SiLU())
+        m.__dict__["extra"] = [hidden]
+        loaded = load_like_worker(self.saved(m))["model"]
+        names = self.check(loaded).names
+        self.assertIn("outside:model.extra[0]", names)
+        self.assertTrue(any(n.startswith("_forward_hooks:model.extra[0]") for n in names))
+
+    def test_whole_checkpoint_checks_ema_and_model(self):
+        clean, bad = self.tiny(), self.tiny()
+        bad[0].register_forward_hook(nn.SiLU())
+        p = self.dir / "both.pt"
+        torch.save({"model": clean, "ema": bad, "other": [nn.Identity()]}, p)
+        r = self.check(load_like_worker(p))
+        self.assertIn("_forward_hooks:ema.0", r.names)
+        self.assertIn("outside:ckpt['other'][0]", r.names)
+        self.assertIsNone(self.check({"model": None, "ema": self.tiny()}))
 
     def test_str_in_a_method_name_is_fine(self):
         """Ultralytics keeps a str in `type`, which shadows Module.type(); it can't run."""

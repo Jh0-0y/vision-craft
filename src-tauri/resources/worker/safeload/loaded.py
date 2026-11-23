@@ -1,23 +1,60 @@
-"""Stage 6 (ADR-002 decision 8-5): after Ultralytics loaded a .pt, nothing in the model
-runs code of the file's choosing. Call it right after the load, before any forward pass.
+"""Stage 6 (ADR-002 decision 8-5): after a .pt is loaded, nothing in it runs code of the
+file's choosing. Call it right after the load, before any forward pass.
 
 Stages 0-5 allow only listed classes, but a listed callable (an `nn.SiLU` instance, say) can
-still be stored as a hook or as an instance `forward`. Those are refused here.
+still be stored as a hook, as an instance attribute Ultralytics calls (`forward`,
+`criterion`, ...), or as a module hidden outside `_modules`. Those are refused here.
+The ten normal checkpoints (official yolo26 n-x, yolo11n, yolov8n, trained best/last, a
+stopped last) have none of them: no hooks, no callable instance attribute, every module
+inside `ema`/`model` (measured 2026-11-23).
 """
 
 from .check import MAX_NAMES, Rejected
 
 
-def check_loaded(model) -> Rejected | None:
-    """`model` is the loaded torch.nn.Module. Rejects hooks of any kind and instance
-    attributes that shadow a method of the class (`forward`, `_call_impl`, ...)."""
-    bad = []
-    for path, m in model.named_modules():
-        where = path or "model"
-        for key, value in vars(m).items():
-            if "hook" in key and value:
-                bad.append(f"{key}:{where}")
-            # Ultralytics stores a str in `type`, which shadows Module.type(); only a callable can run.
-            elif callable(value) and callable(getattr(type(m), key, None)):
-                bad.append(f"{key}:{where}")
+def _module_type():
+    from torch.nn import Module
+
+    return Module
+
+
+def check_loaded(obj) -> Rejected | None:
+    """`obj` is the loaded checkpoint dict (every module in it is checked, `ema` and `model`
+    both) or one `torch.nn.Module`. Rejects hooks of any kind, callable instance attributes,
+    and modules reachable only outside the `_modules` tree of `ema`/`model`."""
+    Module = _module_type()
+    if isinstance(obj, Module):
+        roots = {"model": obj}
+    elif isinstance(obj, dict):
+        roots = {k: obj[k] for k in ("ema", "model") if isinstance(obj.get(k), Module)}
+    else:
+        roots = {}
+    named = {}  # id -> path, for modules where Ultralytics expects them
+    for top, root in roots.items():
+        for path, m in root.named_modules():
+            named.setdefault(id(m), f"{top}.{path}" if path and len(roots) > 1 else (path or top))
+
+    bad, seen, todo = [], set(), [(obj, "ckpt" if isinstance(obj, dict) else "model")]
+    while todo:
+        o, where = todo.pop()
+        if id(o) in seen:
+            continue
+        seen.add(id(o))
+        if isinstance(o, Module):
+            if id(o) not in named:
+                bad.append(f"outside:{where}")
+            where = named.get(id(o), where)
+            for key, value in vars(o).items():
+                if "hook" in key and value:
+                    bad.append(f"{key}:{where}")
+                elif callable(value):
+                    bad.append(f"{key}:{where}")
+                todo.append((value, f"{where}.{key}"))
+        elif isinstance(o, dict):
+            todo += [(v, f"{where}[{k!r}]") for k, v in o.items()]
+        elif isinstance(o, (list, tuple, set, frozenset)):
+            todo += [(v, f"{where}[{i}]") for i, v in enumerate(o)]
+        elif hasattr(o, "__dict__") and not isinstance(o, type):
+            todo += [(v, f"{where}.{k}") for k, v in vars(o).items()]
+    bad.sort()
     return Rejected(6, "unsafe", tuple(bad[:MAX_NAMES])) if bad else None
