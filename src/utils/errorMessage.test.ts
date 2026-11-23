@@ -13,6 +13,8 @@ const errors = {
   NOT_A_WORKSPACE: "not a workspace",
   STALE_LABELS: "stale",
   JOB_BUSY: "busy",
+  FFMPEG_MISSING: "no ffmpeg",
+  VIDEO_REJECTED: "bad video",
   NETWORK: "network",
   CHECKSUM: "checksum",
   NO_SPACE: "no space",

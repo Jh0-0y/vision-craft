@@ -18,6 +18,8 @@ import { useTrainingSets } from "@/domain/training/queries/training";
 import { useValidation } from "@/domain/validation/queries/validation";
 import { busyJob, progressOf } from "@/utils/trainingRun";
 import ImportBar from "@/domain/dataset/components/ImportBar";
+import VideoImport from "@/domain/video/components/VideoImport";
+import { useVideoImport } from "@/domain/video/queries/video";
 import { DROPPED_EVENT } from "@/domain/dataset/apis/dataset.dto";
 import {
   useDatasets,
@@ -71,6 +73,7 @@ export default function DatasetsScreen({
   const validation = useValidation(session);
   // Same for a prediction: its progress, stop button and result (P5 review).
   const inference = useInference(session);
+  const video = useVideoImport(session);
   const [creatingSet, setCreatingSet] = useState(false);
 
   // queries
@@ -110,6 +113,7 @@ export default function DatasetsScreen({
     );
 
   useMenuEvent(MENU.toggleSidebar, () => setSidebar((v) => !v));
+  useMenuEvent(MENU.importVideo, () => selected && video.pick(selected.id));
   useMenuEvent(MENU.command, (c) => {
     if (c === "new_dataset") {
       setSidebar(true);
@@ -330,6 +334,7 @@ export default function DatasetsScreen({
             session={session}
             dataset={selected}
             overlay={dropOverlay}
+            onImportVideo={() => video.pick(selected.id)}
           />
         ) : (
           <div className={styles.fill}>
@@ -355,6 +360,11 @@ export default function DatasetsScreen({
         )}
         {page === "install" && dropOverlay}
         <ImportBar session={session} datasets={datasets} />
+        <VideoImport
+          video={video}
+          datasets={datasets}
+          onOpenInstall={() => setPage("install")}
+        />
         {toast && (
           <Toast
             title={toast}

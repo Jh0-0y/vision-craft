@@ -243,7 +243,58 @@ export const en = {
     imageCount: (n: number) => `${n}`,
   },
   /** Keyed by `AppError.code` (src-tauri/src/shared/error.rs). */
+  video: {
+    open: "Import Video…",
+    title: "Import Video",
+    into: (dataset: string) => `Adds frames to ${dataset} as images`,
+    file: "File",
+    info: "Info",
+    infoLine: (
+      w: number,
+      h: number,
+      fps: number,
+      hh: number,
+      mm: number,
+      ss: number,
+      frames: number,
+    ) =>
+      `${w} × ${h} · ${Math.round(fps * 100) / 100}fps · ${hh ? `${hh}h ` : ""}${mm}m ${ss}s · ${frames.toLocaleString()} frames`,
+    interval: "Frame interval",
+    all: (n: number) => `Every frame · ${n.toLocaleString()}`,
+    everyOption: "One in N frames",
+    everyLabel: "Keep one frame in",
+    count: (n: number) => `About ${n.toLocaleString()}`,
+    countLabel: "images to add",
+    sizeLabel: "saved as PNG (lossless)",
+    freeLabel: "free in the workspace",
+    noSpace:
+      "Not enough space in the workspace. Use a larger interval or free up space.",
+    allWarn:
+      "Neighbouring frames are nearly the same, so adding all of them greatly increases labeling work. Consider an interval.",
+    note: "The interval is recorded with the dataset. Each frame keeps its time in the original.",
+    cancel: "Cancel",
+    start: (n: number) => `Add ${n.toLocaleString()}`,
+    rejectedTitle: (name: string) => `Can't open ${name}.`,
+    rejectedText:
+      "The file may be damaged or in an unsupported format. Check that it opens in another app.",
+    importing: (dataset: string) => `Extracting frames into ${dataset}`,
+    starting: "Starting…",
+    progress: (done: number, total: number, saved: number) =>
+      `${done.toLocaleString()} / ${total.toLocaleString()} frames · ${saved.toLocaleString()} saved`,
+    stop: "Stop",
+    done: (n: number) => `Added ${n.toLocaleString()} frames.`,
+    stopped: "Stopped. No frames were added.",
+    failed: "Couldn't extract frames from the video. No frames were added.",
+    missingTitle: "2 components are needed",
+    missingText:
+      "To extract frames from a video, both of these must be installed. You can keep working while they download.",
+    engine: "Training engine",
+  },
   install: {
+    ffmpeg: "Video tool (ffmpeg)",
+    ffmpegDesc:
+      "Needed to import videos or test inference on a video (checking and converting videos for playback).",
+    comingSoon: "Coming soon",
     cancel: "Cancel",
     title: "Setup",
     nav: "Setup",
@@ -782,6 +833,9 @@ export const en = {
     cancel: "Keep Training",
   },
   errors: {
+    FFMPEG_MISSING:
+      "The video tool (ffmpeg) is not installed. Install it on the Install page.",
+    VIDEO_REJECTED: "This video can't be imported.",
     INVALID_INPUT: "That value isn't allowed.",
     DB: "Couldn't save to the database.",
     IO: "Couldn't read or write a file.",

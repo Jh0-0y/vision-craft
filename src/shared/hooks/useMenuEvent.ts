@@ -7,6 +7,7 @@ export const MENU = {
   markNegative: "menu://mark-negative",
   importImages: "menu://import-images",
   importYolo: "menu://import-yolo",
+  importVideo: "menu://import-video",
   toggleSidebar: "menu://toggle-sidebar",
   /** Payload `"in"`, `"out"` or `"fit"`. */
   zoom: "menu://zoom",

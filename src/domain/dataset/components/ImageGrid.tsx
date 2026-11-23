@@ -50,9 +50,12 @@ export default function ImageGrid({
   session,
   dataset,
   overlay,
+  onImportVideo,
 }: Readonly<{
   session: string;
   dataset: Dataset;
+  /** Starts S04 for this dataset; the flow lives above the grid. */
+  onImportVideo: () => void;
   /** Drop highlight (H03), laid over the list area below the list tools. */
   overlay?: ReactNode;
 }>) {
@@ -234,6 +237,7 @@ export default function ImageGrid({
           enabled: !isReading,
           action: pickYolo,
         },
+        { id: "video", text: t.video.open, action: onImportVideo },
       ],
     });
     await menu.popup();
@@ -353,6 +357,7 @@ export default function ImageGrid({
                   <Button disabled={isReading} onClick={pickYolo}>
                     {t.datasets.yolo.open}
                   </Button>
+                  <Button onClick={onImportVideo}>{t.video.open}</Button>
                 </>
               }
             />

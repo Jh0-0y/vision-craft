@@ -37,6 +37,7 @@ export default function InstallScreen({
   const { t } = useI18n();
   const { components } = useComponents();
   const weights = components.filter((c) => c.kind === "weight");
+  const ffmpeg = components.find((c) => c.kind === "ffmpeg");
 
   return (
     <div className={styles.page}>
@@ -70,6 +71,7 @@ export default function InstallScreen({
           </table>
         </div>
       </section>
+      {ffmpeg && <FfmpegCard ffmpeg={ffmpeg} downloads={downloads} />}
       <p className={styles.foot}>
         <Icon name="info" size="sm" />
         {t.install.foot}
@@ -275,6 +277,53 @@ function OldNote({ title, text }: Readonly<{ title: string; text: string }>) {
         {text}
       </span>
     </div>
+  );
+}
+
+/** S17: ffmpeg for video import. No download address yet → "coming soon". */
+function FfmpegCard({
+  ffmpeg,
+  downloads,
+}: Readonly<{ ffmpeg: ComponentState; downloads: Downloads }>) {
+  const { t } = useI18n();
+  const { remove } = useDeleteComponent();
+  const { name, installed } = ffmpeg;
+  const p = downloads.progress[name];
+
+  let side;
+  if (p) {
+    side = (
+      <ProgressBar value={p.done} max={p.total} label={t.install.ffmpeg} />
+    );
+  } else if (installed === "yes") {
+    side = (
+      <>
+        <span className={`${styles.chip} ${styles.ok}`}>
+          <Icon name="check" size="sm" />
+          {t.install.installed}
+        </span>
+        <Button onClick={() => remove(name)}>{t.install.remove}</Button>
+      </>
+    );
+  } else if (installed === "unavailable") {
+    side = <span className={styles.size}>{t.install.comingSoon}</span>;
+  } else {
+    side = (
+      <Button icon="download" onClick={() => downloads.download(name)}>
+        {installed === "partial" ? t.install.resume : t.install.download}
+      </Button>
+    );
+  }
+
+  return (
+    <section className={styles.card} aria-label={t.install.ffmpeg}>
+      <Icon name="film" size="lg" />
+      <div className={styles.body}>
+        <b>{t.install.ffmpeg}</b>
+        <p className={styles.desc}>{t.install.ffmpegDesc}</p>
+      </div>
+      <div className={styles.side}>{side}</div>
+    </section>
   );
 }
 

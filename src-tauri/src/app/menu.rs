@@ -13,6 +13,7 @@ use tauri::{AppHandle, Emitter, Wry};
 pub const MARK_NEGATIVE: &str = "menu://mark-negative";
 pub const IMPORT_IMAGES: &str = "menu://import-images";
 pub const IMPORT_YOLO: &str = "menu://import-yolo";
+pub const IMPORT_VIDEO: &str = "menu://import-video";
 pub const TOGGLE_SIDEBAR: &str = "menu://toggle-sidebar";
 /// Payload `"in"`, `"out"` or `"fit"`.
 pub const ZOOM: &str = "menu://zoom";
@@ -53,6 +54,11 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let settings = item("settings", l.settings_menu.into(), Some("CmdOrCtrl+,"))?;
     let import_images = item("import_images", l.import_images.into(), Some("CmdOrCtrl+I"))?;
     let import_yolo = item("import_yolo", l.import_yolo.into(), None)?;
+    let import_video = item(
+        "import_video",
+        l.import_video.into(),
+        Some("CmdOrCtrl+Shift+I"),
+    )?;
     // The page's sidebar key is ⌃⌘S, a Mac convention with no Windows counterpart.
     let sidebar = item(
         "toggle_sidebar",
@@ -155,6 +161,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
                 &sep()?,
                 &import_images,
                 &import_yolo,
+                &import_video,
                 &sep()?,
                 &change_ws,
                 &sep()?,
@@ -192,6 +199,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
                 &sep()?,
                 &import_images,
                 &import_yolo,
+                &import_video,
                 &sep()?,
                 &change_ws,
                 &settings,
@@ -229,6 +237,7 @@ pub fn on_event(app: &AppHandle, event: MenuEvent) {
         "mark_negative" => send(MARK_NEGATIVE, ""),
         "import_images" => send(IMPORT_IMAGES, ""),
         "import_yolo" => send(IMPORT_YOLO, ""),
+        "import_video" => send(IMPORT_VIDEO, ""),
         "toggle_sidebar" => send(TOGGLE_SIDEBAR, ""),
         "zoom_in" => send(ZOOM, "in"),
         "zoom_out" => send(ZOOM, "out"),

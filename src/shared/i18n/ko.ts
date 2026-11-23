@@ -231,7 +231,57 @@ export const ko: Dict = {
       `“${from}”을(를) “${into}”에 합칠까요? 이미지 ${n}장이 바뀝니다.`,
     imageCount: (n: number) => `${n}장`,
   },
+  video: {
+    open: "동영상 넣기…",
+    title: "동영상 넣기",
+    into: (dataset: string) => `${dataset}에 프레임을 이미지로 넣습니다`,
+    file: "파일",
+    info: "정보",
+    infoLine: (
+      w: number,
+      h: number,
+      fps: number,
+      hh: number,
+      mm: number,
+      ss: number,
+      frames: number,
+    ) =>
+      `${w} × ${h} · ${Math.round(fps * 100) / 100}fps · ${hh ? `${hh}시간 ` : ""}${mm}분 ${ss}초 · ${frames.toLocaleString()}프레임`,
+    interval: "프레임 간격",
+    all: (n: number) => `모든 프레임 · ${n.toLocaleString()}장`,
+    everyOption: "N프레임마다 1장",
+    everyLabel: "몇 프레임마다 1장",
+    count: (n: number) => `약 ${n.toLocaleString()}장`,
+    countLabel: "넣을 이미지",
+    sizeLabel: "PNG로 저장(무손실)",
+    freeLabel: "작업 폴더 남은 공간",
+    noSpace: "작업 폴더 공간이 모자랍니다. 간격을 늘리거나 공간을 비워 주세요.",
+    allWarn:
+      "이웃한 프레임은 거의 같아서, 모두 넣으면 라벨링할 양이 크게 늘어납니다. 간격을 두는 것도 생각해 보세요.",
+    note: "고른 간격은 데이터셋에 기록합니다. 프레임마다 원본에서의 시각을 함께 남깁니다.",
+    cancel: "취소",
+    start: (n: number) => `${n.toLocaleString()}장 넣기`,
+    rejectedTitle: (name: string) => `${name}를 열 수 없습니다.`,
+    rejectedText:
+      "파일이 손상되었거나 지원하지 않는 형식일 수 있습니다. 다른 프로그램에서 열리는지 확인해 주세요.",
+    importing: (dataset: string) => `${dataset}에 프레임을 넣는 중`,
+    starting: "시작하는 중…",
+    progress: (done: number, total: number, saved: number) =>
+      `${done.toLocaleString()} / ${total.toLocaleString()}프레임 · ${saved.toLocaleString()}장 저장`,
+    stop: "중지",
+    done: (n: number) => `프레임 ${n.toLocaleString()}장을 넣었습니다.`,
+    stopped: "중지했습니다. 넣은 프레임은 없습니다.",
+    failed: "동영상에서 프레임을 뽑지 못했습니다. 넣은 프레임은 없습니다.",
+    missingTitle: "구성 요소 2개가 필요합니다",
+    missingText:
+      "동영상에서 프레임을 뽑아 넣으려면 아래 둘이 있어야 합니다. 받는 동안 다른 일을 해도 됩니다.",
+    engine: "학습 엔진",
+  },
   install: {
+    ffmpeg: "동영상 처리 도구 (ffmpeg)",
+    ffmpegDesc:
+      "동영상을 넣거나 동영상 추론 테스트를 할 때 필요합니다(동영상 확인·재생용 변환).",
+    comingSoon: "준비 중",
     cancel: "취소",
     title: "설치",
     nav: "설치",
@@ -756,6 +806,9 @@ export const ko: Dict = {
     cancel: "계속 학습",
   },
   errors: {
+    FFMPEG_MISSING:
+      "동영상 처리 도구(ffmpeg)가 없습니다. 설치 페이지에서 설치해 주세요.",
+    VIDEO_REJECTED: "이 동영상은 넣을 수 없습니다.",
     INVALID_INPUT: "허용되지 않는 값입니다.",
     DB: "데이터베이스에 저장하지 못했습니다.",
     IO: "파일을 읽거나 쓰지 못했습니다.",

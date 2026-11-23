@@ -70,10 +70,7 @@
     "bytes": 0,
     "sha256": "",
     "version": "",
-    "executables": [
-      "ffmpeg",
-      "ffprobe"
-    ],
+    "executables": ["ffmpeg", "ffprobe"],
     "platforms": {
       "macos-aarch64": {
         "url": null,
