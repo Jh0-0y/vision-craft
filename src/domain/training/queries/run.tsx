@@ -70,6 +70,8 @@ export function useRunLive(session: string) {
   useEffect(() => {
     const unProgress = listen<RunProgress>(JOB_PROGRESS_EVENT, (e) => {
       const p = e.payload;
+      // Validation jobs share the events with `valId` instead of `runId`.
+      if (!p.runId) return;
       if (p.epoch_end !== undefined) {
         void queryClient.invalidateQueries({
           queryKey: epochsKey(session, p.runId),
@@ -81,6 +83,7 @@ export function useRunLive(session: string) {
       }
     });
     const unStatus = listen<RunStatus>(JOB_STATUS_EVENT, (e) => {
+      if (!e.payload.runId) return;
       const s = e.payload.status.state;
       if (s !== "starting" && s !== "running" && s !== "stopping") {
         setProgress(null);
