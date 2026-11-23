@@ -5,15 +5,14 @@ pub mod commands;
 pub mod files;
 mod model;
 mod repository;
-// shortcut: tile positions are unused until tile building lands with vc-ai's final tiling-v1.
-#[allow(dead_code)]
 pub mod tiling;
 
 pub use model::{NewTrainingSet, Summary, TrainingSet};
 
 use crate::domain::dataset::{new_id, now_ms};
+use crate::domain::labeling;
 use crate::shared::error::{AppError, AppResult};
-use model::{ClassCount, ClassNo, EmptyTiles, SideCounts, Split, Warning};
+use model::{ClassCount, ClassNo, EmptyTiles, SideCounts, Split, TileCounts, Warning};
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
@@ -97,8 +96,75 @@ pub fn create(conn: &mut Connection, new: &NewTrainingSet) -> AppResult<Training
         let rev = img.rev.expect("partitioned");
         repository::insert_image(&tx, &id, &img.id, rev, &img.label_state, split.as_str())?;
     }
+    if let Some(t) = new.tile {
+        record_tiles(&tx, &id, new, t, &classes, &taken)?;
+    }
     tx.commit()?;
     repository::get(conn, &id)?.ok_or_else(|| bad("training set vanished"))
+}
+
+/// Tile rows with their box counts (rule `tiling-v1` sections 3 and 5), then the train
+/// empty-tile pick (section 6). Negative originals give only empty tiles.
+fn record_tiles(
+    conn: &Connection,
+    set_id: &str,
+    new: &NewTrainingSet,
+    t: model::TileSettings,
+    classes: &[ClassNo],
+    images: &[repository::SnapshotRow],
+) -> AppResult<()> {
+    let numbers: HashMap<&str, u32> = classes
+        .iter()
+        .map(|c| (c.class_id.as_str(), c.no))
+        .collect();
+    let mut train_empty: Vec<(&str, u32)> = Vec::new();
+    let mut train_boxed = 0u64;
+    for img in images {
+        let shapes = labeling::shapes_at(conn, &img.id, img.rev.expect("snapshotted"))?;
+        let txt = files::label_text(&shapes, &numbers, img.width, img.height)?;
+        let is_train = split_of(new.seed, &img.id, new.val_pct) == Split::Train;
+        for (idx, tile) in tiling::tiles(img.width, img.height, t.size, t.stride)?
+            .into_iter()
+            .enumerate()
+        {
+            let idx = idx as u32;
+            let boxes = tiling::tile_label(&txt, img.width, img.height, tile, t.keep_pct)
+                .lines()
+                .count() as u32;
+            let whole = tile.w == img.width && tile.h == img.height;
+            repository::insert_tile(conn, set_id, &img.id, idx, &tile, whole, boxes)?;
+            if is_train {
+                if boxes > 0 {
+                    train_boxed += 1;
+                } else {
+                    train_empty.push((img.id.as_str(), idx));
+                }
+            }
+        }
+    }
+    if let EmptyTiles::Some { target_pct } = t.empty {
+        let keep = tiling::pick_empty(new.seed, &train_empty, train_boxed, target_pct);
+        for e in train_empty.iter().filter(|e| !keep.contains(e)) {
+            repository::set_unused(conn, set_id, e.0, e.1)?;
+        }
+    }
+    Ok(())
+}
+
+fn tile_counts(conn: &Connection, set_id: &str) -> AppResult<[TileCounts; 2]> {
+    let mut c = [TileCounts::default(), TileCounts::default()];
+    for r in repository::tile_rows(conn, set_id)? {
+        let side = &mut c[usize::from(r.split == "val")];
+        match (r.used, r.boxes) {
+            (false, _) => side.dropped += 1,
+            (true, 0) => {
+                side.used += 1;
+                side.empty += 1;
+            }
+            (true, _) => side.used += 1,
+        }
+    }
+    Ok(c)
 }
 
 /// Counts on originals and the warnings the split screen shows.
@@ -174,10 +240,25 @@ pub fn summary(conn: &Connection, set_id: &str) -> AppResult<Summary> {
             warnings.push(Warning::BackgroundHigh { split, pct });
         }
     }
+    let tiles = match set.tile {
+        Some(_) => Some(tile_counts(conn, &set.id)?),
+        None => None,
+    };
+    if let Some(t) = &tiles {
+        for (split, side) in [(Split::Train, &t[0]), (Split::Val, &t[1])] {
+            if side.used > 0 && side.empty * 100 > set.bg_warn_pct * side.used {
+                let pct = side.empty * 100 / side.used;
+                warnings.push(Warning::TileBackgroundHigh { split, pct });
+            }
+        }
+    }
+    let [train_tiles, val_tiles] = tiles.map_or([None, None], |[a, b]| [Some(a), Some(b)]);
     Ok(Summary {
         train,
         val,
         classes,
+        train_tiles,
+        val_tiles,
         excluded_unlabeled: set.excluded_unlabeled,
         warnings,
     })
@@ -532,5 +613,109 @@ mod tests {
             .query_row("SELECT count(*) FROM training_sets", [], |r| r.get(0))
             .unwrap();
         assert_eq!(count, 0);
+    }
+
+    fn tile_set(e: &mut Env, empty: EmptyTiles) -> TrainingSet {
+        let car = e.car.clone();
+        // 30 images of 1000x500 -> T=320, S=256: x [0, 256, 512, 680], y [0, 180] = 8 tiles each.
+        for i in 0..30 {
+            let id = format!("t{i:02}");
+            add_image(e, &id);
+            e.conn
+                .execute(
+                    "UPDATE images SET width = 1000, height = 500 WHERE id = ?1",
+                    [&id],
+                )
+                .unwrap();
+            if i % 3 == 0 {
+                negative(e, &id);
+            } else {
+                label(e, &id, &[&car]); // box 1..6 -> only tile 0
+            }
+        }
+        tile_only(e, empty)
+    }
+
+    fn tile_only(e: &mut Env, empty: EmptyTiles) -> TrainingSet {
+        let mut n = new(&e.ds, 3);
+        n.tile = Some(TileSettings {
+            size: 320,
+            stride: 256,
+            keep_pct: 10,
+            empty,
+        });
+        create(&mut e.conn, &n).unwrap()
+    }
+
+    #[test]
+    fn tiles_are_recorded_and_empty_ones_picked_in_train_only() {
+        let mut e = env();
+        let all = tile_set(&mut e, EmptyTiles::All);
+        let rows = repository::tile_rows(&e.conn, &all.id).unwrap();
+        assert_eq!(rows.len(), 240);
+        assert!(rows.iter().all(|r| r.used && !r.whole));
+        assert_eq!(
+            rows.iter().filter(|r| r.boxes > 0).count(),
+            20,
+            "tile 0 of the 20 labeled images"
+        );
+        let s = summary(&e.conn, &all.id).unwrap();
+        let (tt, vt) = (s.train_tiles.clone().unwrap(), s.val_tiles.clone().unwrap());
+        assert_eq!(tt.used + vt.used, 240);
+        assert_eq!((tt.dropped, vt.dropped), (0, 0));
+        assert!(s.warnings.iter().any(|w| matches!(
+            w,
+            Warning::TileBackgroundHigh {
+                split: Split::Train,
+                ..
+            }
+        )));
+
+        let some = tile_only(&mut e, EmptyTiles::Some { target_pct: 10 });
+        let rows = repository::tile_rows(&e.conn, &some.id).unwrap();
+        let train: Vec<_> = rows.iter().filter(|r| r.split == "train").collect();
+        let boxed = train.iter().filter(|r| r.boxes > 0).count() as u64;
+        let empty: Vec<(&str, u32)> = train
+            .iter()
+            .filter(|r| r.boxes == 0)
+            .map(|r| (r.image_id.as_str(), r.idx))
+            .collect();
+        let mut want = tiling::pick_empty(3, &empty, boxed, 10);
+        want.sort();
+        let mut got: Vec<(&str, u32)> = train
+            .iter()
+            .filter(|r| r.boxes == 0 && r.used)
+            .map(|r| (r.image_id.as_str(), r.idx))
+            .collect();
+        got.sort();
+        assert_eq!(got, want);
+        assert_eq!(got.len() as u64, 10 * boxed / 90);
+        assert!(
+            rows.iter().filter(|r| r.split == "val").all(|r| r.used),
+            "val keeps every tile"
+        );
+        let s = summary(&e.conn, &some.id).unwrap();
+        let tt = s.train_tiles.unwrap();
+        assert_eq!(
+            (tt.used, tt.empty, tt.dropped as usize),
+            (
+                boxed as u32 + got.len() as u32,
+                got.len() as u32,
+                empty.len() - got.len()
+            )
+        );
+        assert!(!s.warnings.iter().any(|w| matches!(
+            w,
+            Warning::TileBackgroundHigh {
+                split: Split::Train,
+                ..
+            }
+        )));
+        let plain = e_plain(&mut e);
+        assert_eq!(summary(&e.conn, &plain).unwrap().train_tiles, None);
+    }
+
+    fn e_plain(e: &mut Env) -> String {
+        create(&mut e.conn, &new(&e.ds, 0)).unwrap().id
     }
 }

@@ -4,8 +4,14 @@ use super::files::BuildResult;
 use super::{NewTrainingSet, Summary, TrainingSet};
 use crate::app::state::AppState;
 use crate::domain::workspace::{with_conn, with_conn_mut};
+use crate::domain::{dataset, engine, job};
 use crate::shared::error::{AppError, AppResult};
-use tauri::{AppHandle, Manager, State};
+use std::path::Path;
+use std::sync::{Mutex, mpsc};
+use tauri::{AppHandle, Emitter, Manager, State};
+
+/// `{ setId, done, total }` while the worker cuts tiles.
+pub const TILE_PROGRESS: &str = "training://tile-progress";
 
 #[tauri::command]
 pub fn create_training_set(state: State<AppState>, new: NewTrainingSet) -> AppResult<TrainingSet> {
@@ -28,8 +34,49 @@ pub async fn build_training_set_files(
         let state = app.state::<AppState>();
         let guard = state.workspace.read().unwrap();
         let ws = guard.as_ref().ok_or(AppError::NoWorkspace)?;
-        super::files::build(&ws.root, &ws.conn, &id, allow_copy)
+        let tiler = |list: &Path| run_tile_job(&app, &id, list);
+        super::files::build(&ws.root, &ws.conn, &id, allow_copy, &tiler)
     })
     .await
     .map_err(|e| AppError::Io(std::io::Error::other(e.to_string())))?
+}
+
+/// Runs the worker's `tile` job and waits for it to end. Stopping it fails the build.
+fn run_tile_job(app: &AppHandle, set_id: &str, list: &Path) -> AppResult<()> {
+    let state = app.state::<AppState>();
+    let installed = engine::installed(&state.db.lock().unwrap())?.ok_or(AppError::EngineMissing)?;
+    let mut start = serde_json::Map::new();
+    start.insert("kind".into(), "tile".into());
+    start.insert("list".into(), list.to_string_lossy().into_owned().into());
+    let spec = engine::job_spec(
+        &engine::commands::paths(app)?,
+        installed.variant,
+        dataset::new_id(),
+        start,
+    )?;
+    let (tx, rx) = mpsc::channel();
+    let tx = Mutex::new(tx);
+    let (emitter, set_id) = (app.clone(), set_id.to_owned());
+    app.state::<job::Runner>().start(spec, move |e| {
+        if let job::Event::Progress(m) = &e {
+            let _ = emitter.emit(
+                TILE_PROGRESS,
+                serde_json::json!({ "setId": set_id, "done": m.get("done"), "total": m.get("total") }),
+            );
+        }
+        let _ = tx.lock().unwrap().send(e);
+    })?;
+    loop {
+        match rx.recv() {
+            Ok(job::Event::Status(s)) if s.is_final() => {
+                return if s == job::Status::Done {
+                    Ok(())
+                } else {
+                    Err(AppError::JobFailed(format!("{s:?}")))
+                };
+            }
+            Ok(_) => {}
+            Err(_) => return Err(AppError::JobFailed("the job ended without a status".into())),
+        }
+    }
 }

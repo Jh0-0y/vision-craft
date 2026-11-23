@@ -336,6 +336,8 @@ export const ko: Dict = {
       "학습 엔진을 설치하지 못했습니다. 인터넷 연결을 확인하고 다시 시도해 주세요.",
     ENGINE_UNSUPPORTED:
       "이 Mac에서는 학습 엔진을 쓸 수 없습니다. macOS 15 이상이 필요합니다.",
+    ENGINE_MISSING: "학습 엔진이 없습니다. 설정에서 학습 엔진을 설치해 주세요.",
+    JOB_FAILED: "작업을 끝내지 못했습니다. 다시 시도해 주세요.",
     UNKNOWN: "문제가 발생했습니다.",
     dismiss: "닫기",
   },

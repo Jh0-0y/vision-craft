@@ -117,6 +117,23 @@ pub enum Warning {
         split: Split,
         pct: u32,
     },
+    /// Same threshold, counted on the tiles that go into the folder.
+    #[serde(rename_all = "camelCase")]
+    TileBackgroundHigh {
+        split: Split,
+        pct: u32,
+    },
+}
+
+/// Tiles of one side. Only `used` tiles go into the YOLO folder.
+#[derive(Debug, Clone, Default, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct TileCounts {
+    pub used: u32,
+    /// Used tiles without boxes (background).
+    pub empty: u32,
+    /// Empty tiles left out by "some" (train only).
+    pub dropped: u32,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -125,6 +142,9 @@ pub struct Summary {
     pub train: SideCounts,
     pub val: SideCounts,
     pub classes: Vec<ClassCount>,
+    /// `None` when the set isn't tiled.
+    pub train_tiles: Option<TileCounts>,
+    pub val_tiles: Option<TileCounts>,
     pub excluded_unlabeled: u32,
     pub warnings: Vec<Warning>,
 }

@@ -3,6 +3,7 @@
 use crate::domain::training::model::{
     ClassNo, EmptyTiles, NewTrainingSet, TILE_RULE, TileSettings, TrainingSet,
 };
+use crate::domain::training::tiling::Tile;
 use crate::shared::error::AppResult;
 use rusqlite::{Connection, OptionalExtension, params};
 
@@ -11,11 +12,13 @@ pub struct SnapshotRow {
     pub id: String,
     pub rev: Option<i64>,
     pub label_state: String,
+    pub width: u32,
+    pub height: u32,
 }
 
 pub fn visible_images(conn: &Connection, dataset_id: &str) -> AppResult<Vec<SnapshotRow>> {
     let mut stmt = conn.prepare(
-        "SELECT id, current_rev, label_state FROM images
+        "SELECT id, current_rev, label_state, width, height FROM images
          WHERE dataset_id = ?1 AND hidden_at IS NULL ORDER BY id",
     )?;
     let rows = stmt.query_map([dataset_id], |r| {
@@ -23,6 +26,8 @@ pub fn visible_images(conn: &Connection, dataset_id: &str) -> AppResult<Vec<Snap
             id: r.get(0)?,
             rev: r.get(1)?,
             label_state: r.get(2)?,
+            width: r.get(3)?,
+            height: r.get(4)?,
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
@@ -231,4 +236,65 @@ pub fn set_files(
         params![id, files, link_mode],
     )?;
     Ok(())
+}
+
+pub fn insert_tile(
+    conn: &Connection,
+    set_id: &str,
+    image_id: &str,
+    idx: u32,
+    t: &Tile,
+    whole: bool,
+    boxes: u32,
+) -> AppResult<()> {
+    conn.execute(
+        "INSERT INTO training_set_tiles (set_id, image_id, idx, x, y, w, h, whole, boxes, used)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 1)",
+        params![set_id, image_id, idx, t.x, t.y, t.w, t.h, whole, boxes],
+    )?;
+    Ok(())
+}
+
+pub fn set_unused(conn: &Connection, set_id: &str, image_id: &str, idx: u32) -> AppResult<()> {
+    conn.execute(
+        "UPDATE training_set_tiles SET used = 0 WHERE set_id = ?1 AND image_id = ?2 AND idx = ?3",
+        params![set_id, image_id, idx],
+    )?;
+    Ok(())
+}
+
+pub struct TileRow {
+    pub image_id: String,
+    pub idx: u32,
+    pub tile: Tile,
+    pub whole: bool,
+    pub boxes: u32,
+    pub used: bool,
+    pub split: String,
+}
+
+pub fn tile_rows(conn: &Connection, set_id: &str) -> AppResult<Vec<TileRow>> {
+    let mut stmt = conn.prepare(
+        "SELECT t.image_id, t.idx, t.x, t.y, t.w, t.h, t.whole, t.boxes, t.used, s.split
+         FROM training_set_tiles t
+         JOIN training_set_images s ON s.set_id = t.set_id AND s.image_id = t.image_id
+         WHERE t.set_id = ?1 ORDER BY t.image_id, t.idx",
+    )?;
+    let rows = stmt.query_map([set_id], |r| {
+        Ok(TileRow {
+            image_id: r.get(0)?,
+            idx: r.get(1)?,
+            tile: Tile {
+                x: r.get(2)?,
+                y: r.get(3)?,
+                w: r.get(4)?,
+                h: r.get(5)?,
+            },
+            whole: r.get(6)?,
+            boxes: r.get(7)?,
+            used: r.get(8)?,
+            split: r.get(9)?,
+        })
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
 }

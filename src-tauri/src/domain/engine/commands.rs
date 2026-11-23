@@ -22,7 +22,7 @@ struct Finished {
     error: Option<serde_json::Value>,
 }
 
-fn paths(app: &AppHandle) -> AppResult<Paths> {
+pub(crate) fn paths(app: &AppHandle) -> AppResult<Paths> {
     let io = |e: tauri::Error| AppError::Io(std::io::Error::other(e.to_string()));
     let exe = std::env::current_exe()?;
     // Tauri puts `externalBin` next to the app binary, without the target suffix.

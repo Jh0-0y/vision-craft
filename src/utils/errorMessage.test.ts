@@ -19,6 +19,8 @@ const errors = {
   DOWNLOADING: "downloading",
   ENGINE_INSTALL: "engine install",
   ENGINE_UNSUPPORTED: "engine unsupported",
+  ENGINE_MISSING: "engine missing",
+  JOB_FAILED: "job failed",
   UNKNOWN: "unknown",
   dismiss: "dismiss",
 };

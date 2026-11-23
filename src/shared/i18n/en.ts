@@ -350,6 +350,9 @@ export const en = {
     ENGINE_INSTALL:
       "The training engine couldn't be installed. Check your internet connection and try again.",
     ENGINE_UNSUPPORTED: "The training engine needs macOS 15 or later.",
+    ENGINE_MISSING:
+      "The training engine isn't installed. Install it in Settings.",
+    JOB_FAILED: "The task didn't finish. Try again.",
     UNKNOWN: "Something went wrong.",
     dismiss: "Dismiss",
   },

@@ -44,6 +44,12 @@ pub enum AppError {
     /// This Mac is older than macOS 15 (ADR-002 decision 20).
     #[error("this OS can't run the training engine")]
     EngineUnsupported,
+    /// The work needs the training engine and it isn't installed.
+    #[error("the training engine is not installed")]
+    EngineMissing,
+    /// A worker job ended without doing its work (failed, stopped or killed).
+    #[error("job failed: {0}")]
+    JobFailed(String),
 }
 
 impl AppError {
@@ -65,6 +71,8 @@ impl AppError {
             AppError::EngineInstall(_) => "ENGINE_INSTALL",
             AppError::EngineUnsupported => "ENGINE_UNSUPPORTED",
             AppError::Cancelled => "CANCELLED",
+            AppError::EngineMissing => "ENGINE_MISSING",
+            AppError::JobFailed(_) => "JOB_FAILED",
         }
     }
 }
