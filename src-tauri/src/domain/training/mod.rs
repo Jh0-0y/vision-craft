@@ -2,6 +2,7 @@
 //! written as a YOLO folder. ADR-004 decisions 6, 7, 10 and 14.
 
 pub mod commands;
+pub mod defaults;
 pub mod files;
 pub mod manage;
 pub(crate) mod model;

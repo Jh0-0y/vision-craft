@@ -8,15 +8,18 @@ import styles from "@/shared/components/ui/Field.module.css";
 import Icon from "@/shared/components/ui/Icon";
 
 /** Label above a control (`.field`). */
+/** `group`: for a control that names itself (Segmented), so the label isn't wrapped around its buttons. */
 export function Field({
   label,
+  group,
   children,
-}: Readonly<{ label: ReactNode; children: ReactNode }>) {
+}: Readonly<{ label: ReactNode; group?: boolean; children: ReactNode }>) {
+  const Tag = group ? "div" : "label";
   return (
-    <label className={styles.field}>
+    <Tag className={styles.field}>
       <span className={styles.label}>{label}</span>
       {children}
-    </label>
+    </Tag>
   );
 }
 

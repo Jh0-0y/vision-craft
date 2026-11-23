@@ -1,0 +1,32 @@
+import type {
+  BuildResult,
+  Defaults,
+  NewTrainingSet,
+  SetItem,
+  Summary,
+  TrainingSet,
+} from "@/domain/training/apis/training.dto";
+import call from "@/shared/api";
+
+export const getTrainingDefaults = () =>
+  call<Defaults>("get_training_defaults");
+
+export const listTrainingSets = () => call<SetItem[]>("list_training_sets");
+
+export const createTrainingSet = (newSet: NewTrainingSet) =>
+  call<TrainingSet>("create_training_set", { new: newSet });
+
+export const getTrainingSetSummary = (id: string) =>
+  call<Summary>("get_training_set_summary", { id });
+
+export const buildTrainingSetFiles = (id: string, allowCopy: boolean) =>
+  call<BuildResult>("build_training_set_files", { id, allowCopy });
+
+export const deleteTrainingSetFiles = (id: string) =>
+  call<void>("delete_training_set_files", { id });
+
+export const deleteTrainingSet = (id: string) =>
+  call<void>("delete_training_set", { id });
+
+/** Stops the worker job (tile cutting now, training later). */
+export const stopJob = () => call<void>("stop_job");

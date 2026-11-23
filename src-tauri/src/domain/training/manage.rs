@@ -17,6 +17,12 @@ pub struct SetItem {
     pub missing_originals: u32,
     /// Training runs that point at this set (the record can't be deleted).
     pub runs: u32,
+    pub train_images: u32,
+    pub val_images: u32,
+    /// Images of the set whose labels changed in the dataset since.
+    pub labels_changed: u32,
+    /// What deleting the files frees: the folder minus originals linked (not copied) into it.
+    pub bytes: u64,
 }
 
 pub fn list(conn: &Connection, root: &Path) -> AppResult<Vec<SetItem>> {
@@ -34,14 +40,55 @@ pub fn list(conn: &Connection, root: &Path) -> AppResult<Vec<SetItem>> {
             .iter()
             .filter(|r| !root.join(&r.file).is_file())
             .count() as u32;
+        let (train_images, val_images, labels_changed): (u32, u32, u32) = conn.query_row(
+            "SELECT COUNT(*) FILTER (WHERE s.split = 'train'), COUNT(*) FILTER (WHERE s.split = 'val'),
+               COUNT(*) FILTER (WHERE i.current_rev IS NOT s.rev)
+             FROM training_set_images s JOIN images i ON i.id = s.image_id WHERE s.set_id = ?1",
+            [&id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )?;
         out.push(SetItem {
             dataset_changed: changed,
             missing_originals: missing,
             runs: runs(conn, &id, false)?,
+            train_images,
+            val_images,
+            labels_changed,
+            bytes: freed_bytes(conn, root, &id)?,
             set,
         });
     }
     Ok(out)
+}
+
+fn freed_bytes(conn: &Connection, root: &Path, id: &str) -> AppResult<u64> {
+    let total = dir_bytes(&root.join(files::DIR).join(id));
+    // Originals in the folder: every image when not tiled, else the tiles that are the whole image.
+    let linked: i64 = conn.query_row(
+        "SELECT COALESCE(SUM(i.bytes), 0) FROM training_sets t
+         JOIN training_set_images s ON s.set_id = t.id
+         JOIN images i ON i.id = s.image_id
+         WHERE t.id = ?1 AND COALESCE(t.link_mode, 'copy') <> 'copy'
+           AND (t.tile_size IS NULL OR EXISTS (SELECT 1 FROM training_set_tiles x
+                WHERE x.set_id = t.id AND x.image_id = s.image_id AND x.whole = 1 AND x.used = 1))",
+        [id],
+        |r| r.get(0),
+    )?;
+    // shortcut: tiles linked from another set count as freed; upgrade if the gap shows up.
+    Ok(total.saturating_sub(linked as u64))
+}
+
+fn dir_bytes(dir: &Path) -> u64 {
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    rd.flatten()
+        .map(|e| match e.metadata() {
+            Ok(m) if m.is_dir() => dir_bytes(&e.path()),
+            Ok(m) => m.len(),
+            Err(_) => 0,
+        })
+        .sum()
 }
 
 fn runs(conn: &Connection, set_id: &str, running_only: bool) -> AppResult<u32> {
@@ -210,6 +257,10 @@ mod tests {
             (i.dataset_changed, i.missing_originals, i.runs),
             (false, 0, 0)
         );
+        assert_eq!((i.train_images + i.val_images, i.labels_changed), (1, 0));
+        // The original is cloned in (its DB size is 17), so only the rest is freed.
+        assert_eq!(i.bytes, dir_bytes(&root.join(files::DIR).join(&id)) - 17);
+        assert!(i.bytes > 0);
         let bump = "UPDATE datasets SET change_no = change_no + 1 WHERE id = ?1";
         e.db.lock().unwrap().execute(bump, [&e.ds]).unwrap();
         add_run(&e, &id, "done");
@@ -224,5 +275,8 @@ mod tests {
             (i.dataset_changed, i.missing_originals, i.runs),
             (true, 1, 1)
         );
+        let edit = "UPDATE images SET current_rev = current_rev + 1 WHERE id = 'a'";
+        e.db.lock().unwrap().execute(edit, []).unwrap();
+        assert_eq!(item(&e.db.lock().unwrap()).labels_changed, 1);
     }
 }

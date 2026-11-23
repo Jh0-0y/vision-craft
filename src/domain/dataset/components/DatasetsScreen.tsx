@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import DatasetList from "@/domain/dataset/components/DatasetList";
 import styles from "@/domain/dataset/components/Datasets.module.css";
 import ImageGrid from "@/domain/dataset/components/ImageGrid";
+import TrainingSetsPage from "@/domain/training/components/TrainingSetsPage";
 import ImportBar from "@/domain/dataset/components/ImportBar";
 import { DROPPED_EVENT } from "@/domain/dataset/apis/dataset.dto";
 import {
@@ -26,6 +27,7 @@ import { IconButton } from "@/shared/components/ui/Button";
 import { EmptyState, Toast } from "@/shared/components/ui/Feedback";
 import Button from "@/shared/components/ui/Button";
 import Icon from "@/shared/components/ui/Icon";
+import Segmented from "@/shared/components/ui/Segmented";
 import useMenuEvent, { MENU } from "@/shared/hooks/useMenuEvent";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 import type { AppError } from "@/shared/api/common.dto";
@@ -47,6 +49,8 @@ export default function DatasetsScreen({
   const [page, setPage] = useState<"datasets" | "install">("datasets");
   const [missing, setMissing] = useState<"train" | "data" | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [tab, setTab] = useState<"images" | "sets">("images");
+  const [creatingSet, setCreatingSet] = useState(false);
 
   // queries
   const { datasets } = useDatasets(session);
@@ -82,11 +86,14 @@ export default function DatasetsScreen({
       setAdding(true);
     } else if (c === "change_workspace") {
       pick();
-    } else if (c === "start_training" || c === "new_train_data") {
-      // shortcut: training screens come in P4; until then only the no-engine path exists.
-      if (!engineReady) {
-        setMissing(c === "start_training" ? "train" : "data");
-      }
+    } else if (c === "new_train_data") {
+      if (!selected) return;
+      setPage("datasets");
+      setTab("sets");
+      setCreatingSet(true);
+    } else if (c === "start_training") {
+      // shortcut: the training screen comes in P4 commit 10; until then only the no-engine path exists.
+      if (!engineReady) setMissing("train");
     }
   });
   // ⌃⌘S shows or hides the sidebar (Finder, Mail).
@@ -199,6 +206,17 @@ export default function DatasetsScreen({
               </span>
             </div>
           )}
+          {page === "datasets" && selected && (
+            <Segmented
+              label={t.trainingSets.tabsLabel}
+              value={tab}
+              options={[
+                { value: "images", label: t.trainingSets.tabs.images },
+                { value: "sets", label: t.trainingSets.tabs.sets },
+              ]}
+              onChange={setTab}
+            />
+          )}
         </header>
         <ErrorAlert />
         {page === "install" ? (
@@ -217,7 +235,18 @@ export default function DatasetsScreen({
         ) : (
           <UpdateBanner engine={engine} onOpen={() => setPage("install")} />
         )}
-        {page === "install" ? null : selected ? (
+        {page === "install" ? null : selected && tab === "sets" ? (
+          <TrainingSetsPage
+            key={selected.id}
+            session={session}
+            dataset={selected}
+            creating={creatingSet}
+            onCreating={setCreatingSet}
+            engineReady={engineReady}
+            onNeedEngine={() => setMissing("data")}
+            onOpenImages={() => setTab("images")}
+          />
+        ) : selected ? (
           <ImageGrid
             key={selected.id}
             session={session}

@@ -323,6 +323,148 @@ export const en = {
     doneComponent: (name: string) => `${name} downloaded`,
   },
   // Temporary copy until the designer's (P4 plan, method 3).
+  trainingSets: {
+    tabs: { images: "Images", sets: "Training Data" },
+    tabsLabel: "Dataset views",
+    title: "Training Data",
+    count: (n: number, size: string) => `${n} · files ${size}`,
+    newSet: "New Training Data",
+    emptyTitle: "No training data yet",
+    emptyText:
+      "Training data is made from the dataset's current labels. It can't be edited after; fix things in the dataset.",
+    cols: {
+      name: "Name",
+      images: "Images",
+      split: "train / val",
+      tiles: "Tiles",
+      files: "Files",
+      state: "Status",
+    },
+    tileValue: (size: number, stride: number) => `${size} · stride ${stride}`,
+    none: "None",
+    filesDeleted: "Files deleted",
+    filesFailed: "Not built",
+    rebuild: "Build Again",
+    menu: (name: string) => `${name} menu`,
+    chip: {
+      new: "Just made",
+      building: "Building…",
+      failed: "Couldn't build",
+      changed: (n: number) =>
+        n > 0 ? `Dataset changed · ${n} images relabeled` : "Dataset changed",
+      runs: (n: number) => `Used in ${n} ${n === 1 ? "training" : "trainings"}`,
+      missing: (n: number) => `${n} originals missing · can't rebuild`,
+    },
+    foot1:
+      '"Dataset changed" means labels or images changed after this was made. The training data stays as it was; make a new one to train on the new labels.',
+    foot2:
+      '"Delete Files Only" frees disk space. The record stays and the files can be built again. Files in use by a running training can\'t be deleted.',
+    open: "Open",
+    deleteFiles: "Delete Files Only…",
+    deleteSet: "Delete…",
+    deleteFilesTitle: (name: string) => `Delete only the files of ${name}?`,
+    deleteFilesText: (size: string) =>
+      `This deletes the tile PNGs and YOLO folder (${size}). The record (split, tile settings, class numbers) stays, and the same files can be built again.`,
+    deleteFilesConfirm: (size: string) => `Delete ${size}`,
+    deleteSetTitle: (name: string) => `Delete ${name}?`,
+    deleteSetText:
+      "This deletes the record and the files. The dataset isn't touched.",
+    deleteSetConfirm: "Delete",
+    cancel: "Cancel",
+    // S08
+    sheetTitle: "New Training Data",
+    sheetDesc: (dataset: string) =>
+      `Made from the current labels of ${dataset}. It doesn't change after.`,
+    name: "Name",
+    valPct: "val ratio",
+    seed: "Seed",
+    seedHint: "Same seed, same result",
+    tile: "Cut into tiles",
+    off: "Off",
+    on: "On",
+    tileSize: "px size",
+    tileStride: "px stride",
+    advanced: "Advanced",
+    keepPct: "Keep a cut box when at least",
+    keepPctUnit: "% is inside",
+    emptyTiles: "Tiles without boxes",
+    emptyAll: "Use all",
+    emptySome: "Use some",
+    emptyTarget: "train background target",
+    bgWarn: "Point out background above",
+    recommended: "Suggested values, not tuned for your data.",
+    estImages: (n: number) => `${n.toLocaleString()} images`,
+    estImagesSub: (labeled: number, negative: number) =>
+      `to include (labeled ${labeled.toLocaleString()} · negative ${negative.toLocaleString()})`,
+    unlabeledNote: (n: number) =>
+      `${n.toLocaleString()} unlabeled images are left out. If an image has nothing to find, mark it negative in the dataset.`,
+    completeNote:
+      'Draw every object of this dataset\'s classes in an image. A missed object is learned as "not there".',
+    problems: {
+      name: "Enter a name.",
+      valPct: "Use 1–50.",
+      seed: "Use a whole number of 0 or more.",
+      tileSize: "Use a multiple of 32 from 320 to 1280.",
+      tileStride: "Use 1 up to the tile size.",
+      keepPct: "Use 5–100 in steps of 5.",
+      emptyTargetPct: "Use 5–50 in steps of 5.",
+      bgWarnPct: "Use 10–90 in steps of 5.",
+    },
+    create: "Create",
+    // S08b
+    making: (name: string) => `Making ${name}`,
+    failedTitle: (name: string) => `Couldn't make ${name}`,
+    stepSnapshot: "Snapshot kept",
+    stepSplit: (train: number, val: number) =>
+      `train / val split · ${train.toLocaleString()} / ${val.toLocaleString()}`,
+    stepFiles: "Writing the YOLO folder",
+    stepTiles: "Cutting tiles",
+    stepStopped: "Stopped",
+    toList: "Training Data List",
+    retry: "Try Again",
+    copyTitle: "Copy the originals?",
+    copyText: (needed: string, free: string) =>
+      `Originals can't be linked on this disk, so they must be copied: about ${needed} needed, ${free} free.`,
+    copyConfirm: "Copy and Make",
+    // S09
+    back: "List",
+    readOnly: "View only",
+    fixInDataset: "Fix in Dataset",
+    classCol: "Class",
+    valShare: "val share",
+    negatives: "Negative (images)",
+    boxesVsBackground: "With boxes / background",
+    trainBg: "train background",
+    valBg: "val background",
+    originals: "Original images",
+    tilesRow: "Tiles",
+    warn: {
+      noTrainBoxes: "train has no boxes",
+      noTrainBoxesText: "Training can't start. Label more images.",
+      valEmpty: "val is empty",
+      valEmptyText:
+        "Scores can't be measured. Raise the val ratio or add images, then make a new one.",
+      classMissingInVal: (name: string) => `"${name}" has no val boxes`,
+      classMissingInValText:
+        "Its score can't be trusted. Change the seed or val ratio and make a new one, or add more of these images.",
+      noValNegatives:
+        "val has no negative images, so false positives can't be measured on val. Mark more negatives or change the seed.",
+      background: (split: string, pct: number, limit: number) =>
+        `${split} background is ${pct}% (above ${limit}%). The model may learn to find nothing; consider more labeled images.`,
+    },
+    record: "Record",
+    recSnapshot: "Snapshot",
+    recImages: "Images",
+    recImagesValue: (train: number, val: number, left: number) =>
+      `train ${train} · val ${val}${left > 0 ? ` · ${left} unlabeled left out` : ""}`,
+    recSplit: "Split",
+    recSplitValue: (pct: number, seed: number) => `val ${pct}% · seed ${seed}`,
+    recTiles: "Tiles",
+    recTilesValue: (size: number, stride: number, n: number) =>
+      `${size} · stride ${stride} · ${n.toLocaleString()}`,
+    recClasses: "Class numbers",
+    recFiles: "Files",
+  },
   quit: {
     title: "Training is running. Stop it and quit?",
     confirm: "Stop Training and Quit",

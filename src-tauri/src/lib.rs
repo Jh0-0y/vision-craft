@@ -114,6 +114,7 @@ pub fn run() {
             job::commands::stop_job,
             training::commands::create_training_set,
             training::commands::list_training_sets,
+            training::commands::get_training_defaults,
             training::commands::delete_training_set_files,
             training::commands::delete_training_set,
             training::commands::get_training_set_summary,

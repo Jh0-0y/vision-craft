@@ -311,6 +311,148 @@ export const ko: Dict = {
     doneComponent: (name: string) => `${name}을(를) 받았습니다`,
   },
   // Temporary copy until the designer's (P4 plan, method 3).
+  trainingSets: {
+    tabs: { images: "이미지", sets: "학습 데이터" },
+    tabsLabel: "데이터셋 화면",
+    title: "학습 데이터",
+    count: (n: number, size: string) => `${n}개 · 파일 ${size}`,
+    newSet: "새 학습 데이터",
+    emptyTitle: "학습 데이터가 없습니다",
+    emptyText:
+      "데이터셋의 지금 라벨로 학습에 쓸 데이터를 만듭니다. 만든 뒤에는 고칠 수 없고, 고칠 것은 데이터셋에서 고칩니다.",
+    cols: {
+      name: "이름",
+      images: "이미지",
+      split: "train / val",
+      tiles: "타일",
+      files: "파일",
+      state: "상태",
+    },
+    tileValue: (size: number, stride: number) => `${size} · stride ${stride}`,
+    none: "없음",
+    filesDeleted: "파일 지움",
+    filesFailed: "만들지 못함",
+    rebuild: "다시 만들기",
+    menu: (name: string) => `${name} 메뉴`,
+    chip: {
+      new: "방금 만듦",
+      building: "만드는 중",
+      failed: "만들지 못함",
+      changed: (n: number) =>
+        n > 0
+          ? `데이터셋이 바뀌었음 · 라벨 바뀐 이미지 ${n}`
+          : "데이터셋이 바뀌었음",
+      runs: (n: number) => `학습 ${n}회에 씀`,
+      missing: (n: number) => `원본 ${n}장 없음 · 다시 만들 수 없음`,
+    },
+    foot1:
+      '"데이터셋이 바뀌었음"은 만든 뒤 데이터셋의 라벨이나 이미지가 바뀌었다는 뜻입니다. 학습 데이터는 그대로이고, 새 라벨로 학습하려면 새로 만드세요.',
+    foot2:
+      '"파일만 지우기"는 디스크를 비웁니다. 기록은 남고 필요할 때 다시 만듭니다. 학습 중인 학습 데이터는 파일을 지울 수 없습니다.',
+    open: "열기",
+    deleteFiles: "파일만 지우기…",
+    deleteSet: "지우기…",
+    deleteFilesTitle: (name: string) => `${name}의 파일만 지울까요?`,
+    deleteFilesText: (size: string) =>
+      `타일 PNG와 YOLO 폴더 ${size}를 지웁니다. 기록(나누기, 타일 설정, 번호표)은 남고, 필요할 때 같은 파일을 다시 만듭니다.`,
+    deleteFilesConfirm: (size: string) => `${size} 지우기`,
+    deleteSetTitle: (name: string) => `${name}을(를) 지울까요?`,
+    deleteSetText: "기록과 파일을 지웁니다. 데이터셋은 그대로입니다.",
+    deleteSetConfirm: "지우기",
+    cancel: "취소",
+    sheetTitle: "새 학습 데이터",
+    sheetDesc: (dataset: string) =>
+      `${dataset}의 지금 라벨로 만듭니다. 만든 뒤에는 바뀌지 않습니다.`,
+    name: "이름",
+    valPct: "val 비율",
+    seed: "시드",
+    seedHint: "같은 시드면 같은 결과",
+    tile: "타일로 자르기",
+    off: "끔",
+    on: "켬",
+    tileSize: "px 크기",
+    tileStride: "px stride",
+    advanced: "고급 설정",
+    keepPct: "타일 경계에 잘린 상자는",
+    keepPctUnit: "% 이상 남으면 둠",
+    emptyTiles: "상자 없는 타일",
+    emptyAll: "모두 씀",
+    emptySome: "일부만 씀",
+    emptyTarget: "train 배경 목표",
+    bgWarn: "배경 비율 안내 기준",
+    recommended: "추천값입니다. 이 데이터로 평가한 값은 아닙니다.",
+    estImages: (n: number) => `${n.toLocaleString()}장`,
+    estImagesSub: (labeled: number, negative: number) =>
+      `넣을 이미지 (라벨 있음 ${labeled.toLocaleString()} · 네거티브 ${negative.toLocaleString()})`,
+    unlabeledNote: (n: number) =>
+      `라벨 없는 이미지 ${n.toLocaleString()}장은 넣지 않습니다. 찾을 객체가 없는 이미지라면 데이터셋에서 네거티브로 표시하세요.`,
+    completeNote:
+      '이 데이터셋의 클래스에 해당하는 객체는 한 이미지 안에서 빠짐없이 그려 주세요. 빠뜨린 객체는 "없는 것"으로 배웁니다.',
+    problems: {
+      name: "이름을 넣어 주세요.",
+      valPct: "1~50 사이로 넣어 주세요.",
+      seed: "0 이상의 정수로 넣어 주세요.",
+      tileSize: "320~1280 사이의 32의 배수로 넣어 주세요.",
+      tileStride: "1부터 타일 크기까지로 넣어 주세요.",
+      keepPct: "5~100 사이, 5 단위로 넣어 주세요.",
+      emptyTargetPct: "5~50 사이, 5 단위로 넣어 주세요.",
+      bgWarnPct: "10~90 사이, 5 단위로 넣어 주세요.",
+    },
+    create: "만들기",
+    making: (name: string) => `${name} 만드는 중`,
+    failedTitle: (name: string) => `${name}을(를) 만들지 못했습니다`,
+    stepSnapshot: "스냅샷 남김",
+    stepSplit: (train: number, val: number) =>
+      `train / val 나눔 · ${train.toLocaleString()} / ${val.toLocaleString()}`,
+    stepFiles: "YOLO 폴더 쓰는 중",
+    stepTiles: "타일 자르는 중",
+    stepStopped: "멈춤",
+    toList: "학습 데이터 목록",
+    retry: "다시 시도",
+    copyTitle: "원본을 복사할까요?",
+    copyText: (needed: string, free: string) =>
+      `이 디스크에서는 원본을 연결할 수 없어 복사해야 합니다. 필요한 공간 약 ${needed}, 남은 공간 ${free}.`,
+    copyConfirm: "복사해서 만들기",
+    back: "목록",
+    readOnly: "보기 전용",
+    fixInDataset: "데이터셋에서 고치기",
+    classCol: "클래스",
+    valShare: "val 비율",
+    negatives: "네거티브 (이미지)",
+    boxesVsBackground: "상자 있음 / 배경",
+    trainBg: "train 배경 비율",
+    valBg: "val 배경 비율",
+    originals: "원본 이미지",
+    tilesRow: "타일",
+    warn: {
+      noTrainBoxes: "train에 상자가 하나도 없습니다",
+      noTrainBoxesText:
+        "학습을 시작할 수 없습니다. 이미지에 라벨을 더 그려 주세요.",
+      valEmpty: "val이 비었습니다",
+      valEmptyText:
+        "점수를 잴 수 없습니다. val 비율을 올리거나 이미지를 더 넣어 새로 만드세요.",
+      classMissingInVal: (name: string) =>
+        `"${name}"은(는) val에 하나도 없습니다`,
+      classMissingInValText:
+        "이 클래스의 점수는 믿기 어렵습니다. 시드나 val 비율을 바꿔 새로 만들거나, 이 클래스의 이미지를 더 넣으세요.",
+      noValNegatives:
+        "val에 네거티브 이미지가 없어 오탐(없는 것을 찾는 실수)은 val에서 잴 수 없습니다. 네거티브를 더 표시하거나 시드를 바꿔 새로 만들 수 있습니다.",
+      background: (split: string, pct: number, limit: number) =>
+        `${split} 배경 비율이 ${pct}%로 기준 ${limit}%보다 높습니다. 아무것도 찾지 않도록 배울 수 있으니 라벨 있는 이미지를 더 넣는 것을 생각해 보세요.`,
+    },
+    record: "만든 기록",
+    recSnapshot: "스냅샷",
+    recImages: "이미지",
+    recImagesValue: (train: number, val: number, left: number) =>
+      `train ${train} · val ${val}${left > 0 ? ` · 라벨 없는 이미지 ${left}장 뺌` : ""}`,
+    recSplit: "나누기",
+    recSplitValue: (pct: number, seed: number) => `val ${pct}% · 시드 ${seed}`,
+    recTiles: "타일",
+    recTilesValue: (size: number, stride: number, n: number) =>
+      `${size} · stride ${stride} · ${n.toLocaleString()}개`,
+    recClasses: "클래스 번호표",
+    recFiles: "파일",
+  },
   quit: {
     title: "학습 중입니다. 중지하고 끝내시겠습니까?",
     confirm: "학습 중지하고 끝내기",

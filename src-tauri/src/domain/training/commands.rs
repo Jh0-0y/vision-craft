@@ -24,6 +24,11 @@ pub fn get_training_set_summary(state: State<AppState>, id: String) -> AppResult
 }
 
 #[tauri::command]
+pub fn get_training_defaults() -> super::defaults::Defaults {
+    super::defaults::defaults()
+}
+
+#[tauri::command]
 pub fn list_training_sets(state: State<AppState>) -> AppResult<Vec<super::manage::SetItem>> {
     with_conn(&state.workspace, |ws, c| super::manage::list(c, &ws.root))
 }
