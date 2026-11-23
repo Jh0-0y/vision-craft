@@ -314,6 +314,7 @@ export default function DatasetsScreen({
             inference={inference}
             busy={busy}
             onNeedEngine={() => setMissing("train")}
+            onOpenInstall={() => setPage("install")}
             onSeeTraining={() => setTab("train")}
             onSeeSets={() => setTab("sets")}
           />

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { VideoInfo } from "@/domain/video/apis/video.dto";
-import { RESERVE, estimate, hms } from "./video.ts";
+import { RESERVE, clock, estimate, frameAt, hms, timeOf } from "./video.ts";
 
 const info = (free: number): VideoInfo => ({
   videoId: "v",
@@ -30,4 +30,21 @@ test("estimate keeps frames 0, N, 2N… and checks the reserve", () => {
 test("hms splits seconds", () => {
   assert.deepEqual(hms(252), [0, 4, 12]);
   assert.deepEqual(hms(3725.6), [1, 2, 6]);
+});
+
+test("frameAt rounds mediaTime × the exact fps, timeOf seeks to a frame's middle", () => {
+  const ntsc: [number, number] = [30000, 1001];
+  for (let k = 0; k < 2000; k += 7) {
+    // A presented frame's mediaTime is its pts: k × 1001 / 30000.
+    assert.equal(frameAt((k * 1001) / 30000, ntsc), k);
+    // Seeking to the middle lands inside frame k's span.
+    assert.equal(Math.floor((timeOf(k, ntsc) * 30000) / 1001), k);
+  }
+  assert.equal(frameAt(1.5, [60, 1]), 90);
+});
+
+test("clock writes m:ss or h:mm:ss", () => {
+  assert.equal(clock(0), "0:00");
+  assert.equal(clock(77.9), "1:17");
+  assert.equal(clock(3725), "1:02:05");
 });

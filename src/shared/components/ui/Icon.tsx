@@ -34,6 +34,7 @@ export type IconName =
   | "menu"
   | "minus"
   | "more"
+  | "pause"
   | "play"
   | "plus"
   | "redo"

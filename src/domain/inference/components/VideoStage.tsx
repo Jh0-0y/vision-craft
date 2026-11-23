@@ -1,0 +1,254 @@
+import { useEffect, useRef, useState } from "react";
+
+import styles from "@/domain/inference/components/Inference.module.css";
+import type { Box, ProbeVideo } from "@/domain/inference/apis/inference.dto";
+import Button, { IconButton } from "@/shared/components/ui/Button";
+import Icon from "@/shared/components/ui/Icon";
+import { useI18n } from "@/shared/providers/i18n/I18nProvider";
+import { mediaUrl } from "@/utils/media";
+import { clock, frameAt, timeOf } from "@/utils/video";
+
+const windows = navigator.userAgent.includes("Windows");
+const color = (cls: number) => `var(--category-${(cls % 8) + 1})`;
+/** Pause this many frames before the last ready one: the frame callback comes a little late. */
+const MARGIN = 2;
+
+/** S16: the inference video with the current frame's boxes, played only as far as results are
+ * ready (ADR-005 decision 4). The frame number is `round(mediaTime × fps)` from
+ * `requestVideoFrameCallback`, never `currentTime` (X6). */
+export default function VideoStage({
+  session,
+  video,
+  ready,
+  running,
+  fps,
+  slice,
+  frame,
+  boxes,
+  name,
+  onFrame,
+  onStop,
+}: Readonly<{
+  session: string;
+  video: ProbeVideo;
+  /** Frames with results, from 0. */
+  ready: number;
+  /** The job still runs: more frames will come. */
+  running: boolean;
+  /** Real inference fps, null before the first report. */
+  fps: number | null;
+  slice: boolean;
+  frame: number;
+  /** The current frame's boxes, already filtered. */
+  boxes: Box[];
+  name: (cls: number) => string;
+  onFrame: (k: number) => void;
+  onStop: () => void;
+}>) {
+  const { t } = useI18n();
+  const ti = t.inference;
+  const ref = useRef<HTMLVideoElement>(null);
+  const svgRef = useRef<SVGSVGElement>(null);
+  const [playing, setPlaying] = useState(false);
+  // Paused at the ready edge; plays on by itself when more frames are ready.
+  const [waiting, setWaiting] = useState(false);
+  const [unit, setUnit] = useState(1);
+  const live = useRef({ ready, running, onFrame });
+  useEffect(() => {
+    live.current = { ready, running, onFrame };
+  });
+
+  const total = video.frames;
+  const last = Math.max(0, ready - 1);
+
+  useEffect(() => {
+    const v = ref.current;
+    if (!v) return;
+    let id = 0;
+    const cb: VideoFrameRequestCallback = (_now, meta) => {
+      const k = frameAt(meta.mediaTime, video.fps);
+      const l = live.current;
+      l.onFrame(k);
+      if (!v.paused && l.running && k >= l.ready - 1 - MARGIN) {
+        v.pause();
+        setWaiting(true);
+      }
+      id = v.requestVideoFrameCallback(cb);
+    };
+    id = v.requestVideoFrameCallback(cb);
+    return () => v.cancelVideoFrameCallback(id);
+  }, [video.id, video.fps]);
+
+  // `waiting` clears when the video plays (onPlay) or the job ends (`holding`).
+  const holding = waiting && running;
+  useEffect(() => {
+    if (holding && ready - 1 - MARGIN > frame) void ref.current?.play();
+  }, [holding, ready, frame]);
+
+  useEffect(() => {
+    const el = svgRef.current;
+    if (!el) return;
+    const measure = () => {
+      const r = el.getBoundingClientRect();
+      if (r.width && r.height)
+        setUnit(Math.max(video.width / r.width, video.height / r.height));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [video]);
+
+  const seek = (k: number) => {
+    const v = ref.current;
+    if (!v || ready === 0) return;
+    const to = Math.min(Math.max(0, k), last);
+    setWaiting(false);
+    v.currentTime = timeOf(to, video.fps);
+    onFrame(to);
+  };
+  const toggle = () => {
+    const v = ref.current;
+    if (!v) return;
+    if (playing || holding) {
+      setWaiting(false);
+      v.pause();
+    } else if (running && frame >= last - MARGIN) {
+      setWaiting(true);
+    } else {
+      if (frame >= last) v.currentTime = 0;
+      void v.play();
+    }
+  };
+
+  const secs = (k: number) => (k * video.fps[1]) / video.fps[0];
+  const font = 12 * unit;
+  const pct = (n: number) =>
+    `${(Math.min(n, total) / Math.max(1, total)) * 100}%`;
+  const fpsText = fps === null ? "—" : fps.toFixed(fps < 10 ? 1 : 0);
+  const preparingFirst = running && ready === 0;
+
+  return (
+    <>
+      <div className={styles.canvas}>
+        <div className={styles.player}>
+          <video
+            ref={ref}
+            className={styles.video}
+            src={mediaUrl(session, video.id, { windows })}
+            preload="auto"
+            playsInline
+            muted
+            onPlay={() => {
+              setPlaying(true);
+              setWaiting(false);
+            }}
+            onPause={() => setPlaying(false)}
+            onEnded={() => setPlaying(false)}
+          />
+          <svg
+            ref={svgRef}
+            className={styles.overlay}
+            viewBox={`0 0 ${video.width} ${video.height}`}
+            preserveAspectRatio="xMidYMid meet"
+            role="img"
+            aria-label={video.originalName}
+          >
+            {boxes.map((b, i) => {
+              const [x1, y1, x2, y2] = b.xyxy;
+              return (
+                <g key={i} style={{ color: color(b.cls) }}>
+                  <rect
+                    x={x1}
+                    y={y1}
+                    width={x2 - x1}
+                    height={y2 - y1}
+                    className={styles.box}
+                  />
+                  <text
+                    x={x1}
+                    y={Math.max(font, y1 - font * 0.3)}
+                    fontSize={font}
+                    className={styles.tag}
+                  >
+                    {`${name(b.cls)} ${b.conf.toFixed(2)}`}
+                  </text>
+                </g>
+              );
+            })}
+          </svg>
+        </div>
+        {preparingFirst && (
+          <div className={styles.busy} role="status">
+            <Icon name="loader" size="sm" />
+            {ti.firstPart}
+          </div>
+        )}
+      </div>
+      <div className={styles.timebar}>
+        <div className={styles.vtl}>
+          <i className={styles.ready} style={{ width: pct(ready) }} />
+          <i className={styles.played} style={{ width: pct(frame + 1) }} />
+          <input
+            type="range"
+            className={styles.seek}
+            min={0}
+            max={Math.max(0, total - 1)}
+            value={frame}
+            disabled={ready === 0}
+            aria-label={ti.position}
+            aria-valuetext={`${clock(secs(frame))} · ${ti.frameNo(String(frame))}`}
+            onChange={(e) => seek(Number(e.target.value))}
+          />
+        </div>
+        <div className={styles.trow}>
+          <IconButton
+            icon={playing || holding ? "pause" : "play"}
+            label={
+              ready === 0 ? ti.waiting : playing || holding ? ti.pause : ti.play
+            }
+            disabled={ready === 0}
+            onClick={toggle}
+          />
+          <span className={styles.num}>
+            <b>{clock(secs(frame))}</b> / {clock(video.duration)} ·{" "}
+            {ti.frameNo(frame.toLocaleString())}
+          </span>
+          <span className={styles.sp} />
+          <div className={styles.legend}>
+            <span>
+              <i className={styles.lPlayed} />
+              {ti.played}
+            </span>
+            <span>
+              <i className={styles.lReady} />
+              {ti.readyLegend}
+            </span>
+            <span>
+              <i className={styles.lNot} />
+              {ti.notYet}
+            </span>
+          </div>
+          <span className={`${styles.chip} ${styles.num}`}>
+            {ti.readyUntil(clock(secs(ready)))}
+          </span>
+          <span className={`${styles.chip} ${styles.info} ${styles.num}`}>
+            {ti.realFps(fpsText)}
+          </span>
+          {running && (
+            <Button icon="stop" onClick={onStop}>
+              {t.scores.stop}
+            </Button>
+          )}
+        </div>
+        <div className={styles.foot}>
+          <Icon name="info" size="sm" />
+          <span>
+            {ti.videoNote}
+            {slice && ` ${ti.sliceSlow}`}
+          </span>
+        </div>
+      </div>
+    </>
+  );
+}

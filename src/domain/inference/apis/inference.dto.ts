@@ -54,3 +54,56 @@ export type PredictOutcome =
   | { kind: "done"; prediction: Prediction }
   | { kind: "stopped" }
   | { kind: "failed"; failure: Failure };
+
+/** Mirrors `inference::video` (src-tauri/src/domain/inference/video.rs). */
+export interface ProbeVideo {
+  id: string;
+  /** As played; the boxes use these pixels. */
+  width: number;
+  height: number;
+  /** `[numerator, denominator]`. */
+  fps: [number, number];
+  frames: number;
+  /** Seconds. */
+  duration: number;
+  converted: boolean;
+  /** Outside text: render as text only. */
+  originalName: string;
+}
+
+export type PickedVideo =
+  | { kind: "video"; video: ProbeVideo }
+  | { kind: "rejected"; reason: string }
+  | { kind: "stopped" };
+
+export interface NewPredictVideo {
+  modelId: string;
+  videoId: string;
+  slice: SliceOpts | null;
+}
+
+/** `[cls, conf, x1, y1, x2, y2]` in the played video's pixels. */
+export type VideoBox = [number, number, number, number, number, number];
+
+/** One channel message: a `predict-video` progress line. Frames come once each, in order. */
+export interface VideoFrames {
+  done: number;
+  total: number;
+  /** Real inference frames per second so far. */
+  fps: number | null;
+  /** First message only. */
+  names: string[] | null;
+  /** `[frame number, ms, boxes]`. */
+  frames: [number, number, VideoBox[]][];
+}
+
+export type VideoOutcome =
+  | {
+      kind: "done";
+      decoded: number;
+      names: string[];
+      settings: Record<string, unknown>;
+      timing: Record<string, number>;
+    }
+  | { kind: "stopped" }
+  | { kind: "failed"; failure: Failure };

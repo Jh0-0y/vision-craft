@@ -77,6 +77,10 @@ const ADDED = [
   "weight",
 ];
 
+// Taken straight from the tootti canvas (source/svg) where the design has no copy yet:
+// pause for the S16 play button while playing.
+const SOURCE = ["pause"];
+
 const PAINT =
   'fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"';
 
@@ -95,6 +99,7 @@ const symbol = (name, file) => {
 const symbols = [
   ...BASE.map((n) => symbol(n, join(DESIGN, "base/svg", `${n}.svg`))),
   ...ADDED.map((n) => symbol(n, join(DESIGN, "added/svg", `${n}.svg`))),
+  ...SOURCE.map((n) => symbol(n, join(DESIGN, "source/svg", `${n}.svg`))),
 ];
 writeFileSync(
   "public/icons.svg",

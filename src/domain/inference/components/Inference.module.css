@@ -247,3 +247,186 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* S16 video (publish/styles.css .timebar, .vtl, .trow, .legend2, .chip, .foot2). The box layer
+   sits on the video with the same letterboxing (object-fit contain = xMidYMid meet). */
+.player {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+.video,
+.overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.video {
+  object-fit: contain;
+}
+
+.overlay {
+  pointer-events: none;
+}
+
+.timebar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-top: var(--border-width) solid var(--border);
+  background: var(--surface);
+}
+
+.vtl {
+  position: relative;
+  height: 8px;
+  border-radius: var(--radius-full);
+  background: var(--surface-active);
+}
+
+.ready,
+.played {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  border-radius: var(--radius-full);
+}
+
+.ready {
+  background: var(--accent-soft);
+  outline: var(--border-width) solid var(--accent);
+}
+
+.played {
+  background: var(--accent);
+}
+
+/* A native range on top of the bar: keyboard and screen readers for free, the bar shows through. */
+.seek {
+  position: absolute;
+  inset: -6px 0;
+  width: 100%;
+  height: 20px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+  appearance: none;
+}
+
+.seek:disabled {
+  cursor: default;
+}
+
+.seek::-webkit-slider-runnable-track {
+  height: 20px;
+  background: transparent;
+}
+
+.seek::-webkit-slider-thumb {
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  border-radius: var(--radius-full);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  outline: 2px solid var(--accent);
+  appearance: none;
+}
+
+.seek:disabled::-webkit-slider-thumb {
+  visibility: hidden;
+}
+
+.seek:focus-visible {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+.trow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+  color: var(--text-muted);
+  font-size: var(--type-caption-size);
+}
+
+.trow b {
+  color: var(--text);
+  font-weight: var(--type-body-strong-weight);
+}
+
+.sp {
+  flex: 1;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.legend {
+  display: flex;
+  gap: var(--space-3);
+}
+
+.legend span {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.legend i {
+  width: 14px;
+  height: 8px;
+  border-radius: var(--radius-full);
+}
+
+.lPlayed {
+  background: var(--accent);
+}
+
+.lReady {
+  background: var(--accent-soft);
+  outline: var(--border-width) solid var(--accent);
+}
+
+.lNot {
+  background: var(--surface-active);
+}
+
+.chip {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  background: var(--neutral-bg);
+  color: var(--neutral);
+  font-size: var(--type-caption-size);
+  font-weight: var(--type-label-weight);
+}
+
+.chip.info {
+  background: var(--info-bg);
+  color: var(--info);
+}
+
+.foot {
+  display: flex;
+  gap: var(--space-2);
+  align-items: flex-start;
+  color: var(--text-muted);
+  font-size: var(--type-caption-size);
+}
+
+.foot > :first-child {
+  flex: none;
+  margin-top: 1px;
+}
