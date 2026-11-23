@@ -69,15 +69,18 @@ export default function VideoStage({
       const k = frameAt(meta.mediaTime, video.fps);
       const l = live.current;
       l.onFrame(k);
-      if (!v.paused && l.running && k >= l.ready - 1 - MARGIN) {
+      // A run stopped early holds at its last ready frame too; a full run plays to the end.
+      const edge = l.running ? l.ready - 1 - MARGIN : l.ready - 1;
+      if (!v.paused && l.ready < total && k >= edge) {
         v.pause();
-        setWaiting(true);
+        if (l.running) setWaiting(true);
+        else v.currentTime = timeOf(Math.max(0, l.ready - 1), video.fps);
       }
       id = v.requestVideoFrameCallback(cb);
     };
     id = v.requestVideoFrameCallback(cb);
     return () => v.cancelVideoFrameCallback(id);
-  }, [video.id, video.fps]);
+  }, [video.id, video.fps, total]);
 
   // `waiting` clears when the video plays (onPlay) or the job ends (`holding`).
   const holding = waiting && running;
