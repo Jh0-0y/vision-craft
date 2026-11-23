@@ -13,6 +13,10 @@ from .reduce import Storage, read_allowlist, reduce_targets, scan
 
 ENGINE_RESOURCES = Path(__file__).resolve().parents[2] / "engine"
 MAX_NAMES = 20
+# Security S9: stage 4's stub unpickler builds one object per opcode, so a small data.pkl can
+# take a lot of memory before it is refused. Normal checkpoints: data.pkl 94-274 KiB, 39k-113k ops.
+PKL_MAX_BYTES = 8 * 1024 * 1024
+PKL_MAX_OPS = 2_000_000
 
 
 @dataclass(frozen=True)
@@ -42,7 +46,7 @@ def stage1_open(path: Path, max_bytes: int) -> tuple[zipfile.ZipFile, str] | Rej
         if len(pkls) != 1:
             z.close()
             return Rejected(1, "corrupt", (f"data.pkl x{len(pkls)}",))
-        if pkls[0].file_size > max_bytes:
+        if pkls[0].file_size > min(max_bytes, PKL_MAX_BYTES):
             z.close()
             return Rejected(1, "corrupt", ("data.pkl too large",))
         return z, pkls[0].filename
@@ -60,6 +64,18 @@ def stage1_entries(z: zipfile.ZipFile, max_bytes: int) -> Rejected | None:
         return Rejected(1, "corrupt", ("compressed", *packed[: MAX_NAMES - 1]))
     if sum(i.file_size for i in infos) > max_bytes:
         return Rejected(1, "corrupt", ("entries too large",))
+    return None
+
+
+def stage1_ops(z: zipfile.ZipFile, pkl: str) -> Rejected | None:
+    """Security S9: count opcodes without building anything, before stage 4 builds stubs."""
+    try:
+        with z.open(pkl) as f:
+            for n, _ in enumerate(pickletools.genops(f), 1):
+                if n > PKL_MAX_OPS:
+                    return Rejected(1, "corrupt", ("data.pkl too many ops",))
+    except Exception:  # noqa: BLE001  a pickle genops can't walk is stage 4's to report, as before
+        pass
     return None
 
 
@@ -197,7 +213,7 @@ def run_stages(
     with z:
         if r := stage2_torchscript(z):
             return r
-        if r := stage1_entries(z, max_bytes):
+        if r := stage1_entries(z, max_bytes) or stage1_ops(z, pkl):
             return r
         # Stage 4 runs before 3: it is the one that stops code paths in torch's own loader.
         if r := stage4_reduce(z, pkl, reduce_allowlist() if allow is None else allow):

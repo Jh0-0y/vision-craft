@@ -20,6 +20,8 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1] / "resources" / "worker"))
 
 from safeload.check import (  # noqa: E402
+    PKL_MAX_BYTES,
+    PKL_MAX_OPS,
     Rejected,
     check_checkpoint,
     reduce_allowlist,
@@ -288,6 +290,31 @@ class Stage5Tensors(unittest.TestCase):
 
 
 class Stages(unittest.TestCase):
+    def test_s9_big_data_pkl_is_refused_at_stage_1(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = torch_zip(Path(d, "a.pt"), b"\x80\x04" + b"N" * PKL_MAX_BYTES + b".")
+            self.assertEqual(run_stages(p, CAP, upto=P3).names, ("data.pkl too large",))
+
+    def test_s9_many_ops_are_refused_before_stage_4(self):
+        """Security S9 repro shape: millions of EMPTY_SET in a small file; stage 4 never runs."""
+        with tempfile.TemporaryDirectory() as d:
+            p = torch_zip(Path(d, "a.pt"), b"\x80\x04]" + b"\x8f" * PKL_MAX_OPS + b".")
+            boom = mock.Mock(side_effect=AssertionError("stage 4 ran"))
+            with mock.patch("safeload.check.reduce_targets", boom):
+                r = run_stages(p, CAP, upto=P3)
+            self.assertEqual((r.stage, r.reason, r.names), (1, "corrupt", ("data.pkl too many ops",)))
+            ok = torch_zip(Path(d, "b.pt"), b"\x80\x04]" + b"\x8f" * 1000 + b"0" * 1000 + b".")
+            self.assertIsNone(run_stages(ok, CAP, upto=P3))
+
+    @unittest.skipUnless(os.environ.get("VC_GOOD_PT_DIR"), "VC_GOOD_PT_DIR not set")
+    def test_s9_normal_checkpoints_pass(self):
+        """VC_GOOD_PT_DIR: a folder of normal .pt files (yolo26 n-x, trained best/last, yolo11n, yolov8n)."""
+        good = sorted(Path(os.environ["VC_GOOD_PT_DIR"]).glob("*.pt"))
+        self.assertTrue(good)
+        for p in good:
+            with self.subTest(p.name):
+                self.assertIsNone(run_stages(p, CAP, upto=P3))
+
     def test_too_large_is_never_read(self):
         with tempfile.TemporaryDirectory() as d:
             big = Path(d, "big.pt")
