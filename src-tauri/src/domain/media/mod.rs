@@ -133,6 +133,8 @@ fn content_type(format: &str) -> Option<&'static str> {
         "png" => "image/png",
         "bmp" => "image/bmp",
         "webp" => "image/webp",
+        // Inference videos only: ffprobe-checked mp4 (`probe_videos`).
+        "mp4" => "video/mp4",
         _ => return None,
     })
 }

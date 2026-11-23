@@ -1,13 +1,33 @@
-//! Thin Tauri adapters over image inference.
+//! Thin Tauri adapters over image and video inference.
 
+use super::video::{self, NewPredictVideo, VideoOutcome};
 use super::{NewPredict, Picked, PredictOutcome};
 use crate::app::state::AppState;
-use crate::domain::job::commands as jobs;
-use crate::domain::workspace::with_conn;
+use crate::domain::job::{Event, Runner, commands as jobs};
+use crate::domain::workspace::{commands::Busy, with_conn};
 use crate::shared::copy_in::Scratch;
 use crate::shared::error::{AppError, AppResult};
-use tauri::{AppHandle, Manager};
+use serde_json::Value;
+use std::sync::atomic::{AtomicBool, Ordering};
+use tauri::ipc::Channel;
+use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
+
+/// One inference video being prepared (copy, ffprobe, conversion) and its stop flag.
+#[derive(Default)]
+pub struct PreparingVideo {
+    active: AtomicBool,
+    stop: AtomicBool,
+}
+
+struct Preparing(AppHandle);
+
+impl Drop for Preparing {
+    fn drop(&mut self) {
+        let p = self.0.state::<PreparingVideo>();
+        p.active.store(false, Ordering::SeqCst);
+    }
+}
 
 /// File picker (Rust side, so the page never sends a path) → checked copy into `media/probe/`.
 /// `None` when the user cancels.
@@ -56,6 +76,99 @@ pub async fn predict_image(app: AppHandle, new: NewPredict) -> AppResult<Predict
         let _out = Scratch::temp(crate::domain::validation::out_dir(&root, &id));
         let (status, done) = jobs::run_worker(&app, &engine, id, start, |_| {})?;
         Ok(super::finish(&root, &new.model_id, &status, done.as_ref()))
+    })
+    .await
+    .map_err(|e| AppError::InvalidInput(e.to_string()))?
+}
+
+/// File picker → copy into `media/probe/` → ffprobe → conversion when needed (progress 0..1 on
+/// `progress`; `stop_probe_video` stops it). Needs our ffmpeg (`FFMPEG_MISSING`); `JOB_BUSY`
+/// while a job runs or another video is being prepared. `None` when the user cancels.
+#[tauri::command]
+pub async fn pick_probe_video(
+    app: AppHandle,
+    progress: Channel<f64>,
+) -> AppResult<Option<video::Picked>> {
+    let (ffmpeg, ffprobe) =
+        crate::domain::components::ffmpeg(&crate::domain::video::commands::data_dir(&app)?)?;
+    let root = with_conn(&app.state::<AppState>().workspace, |ws, _| {
+        Ok(ws.root.clone())
+    })?;
+    let state = app.state::<PreparingVideo>();
+    if app.state::<Runner>().busy() || state.active.swap(true, Ordering::SeqCst) {
+        return Err(AppError::JobBusy);
+    }
+    let preparing = Preparing(app.clone());
+    state.stop.store(false, Ordering::SeqCst);
+    let Some(picked) = app
+        .dialog()
+        .file()
+        .add_filter("Video", &["mp4", "mov", "m4v", "mkv", "webm"])
+        .blocking_pick_file()
+    else {
+        return Ok(None);
+    };
+    let src = picked
+        .into_path()
+        .map_err(|e| AppError::InvalidInput(e.to_string()))?;
+    let busy = Busy::new();
+    tauri::async_runtime::spawn_blocking(move || {
+        let (_busy, _preparing) = (busy, preparing);
+        let id = crate::domain::dataset::new_id();
+        let free = crate::domain::components::free_space(&root)?;
+        let stop = &app.state::<PreparingVideo>().stop;
+        let send = |f: f64| {
+            let _ = progress.send(f);
+        };
+        let prepared = video::prepare(&root, &src, &id, &ffmpeg, &ffprobe, free, stop, &send)?;
+        let p = match prepared {
+            Ok(p) => p,
+            Err(picked) => return Ok(Some(picked)),
+        };
+        with_conn(&app.state::<AppState>().workspace, |ws, c| {
+            if ws.root != root {
+                return Err(AppError::NoWorkspace);
+            }
+            Ok(Some(video::Picked::Video {
+                video: video::record(c, &ws.root, p)?,
+            }))
+        })
+    })
+    .await
+    .map_err(|e| AppError::InvalidInput(e.to_string()))?
+}
+
+/// Stops a conversion in progress; its output is deleted.
+#[tauri::command]
+pub fn stop_probe_video(state: State<PreparingVideo>) {
+    state.stop.store(true, Ordering::SeqCst);
+}
+
+/// Runs `predict-video`. Frames go to `frames` as they come (ADR-005, dev plan line 56); job
+/// status goes out as `job://status` like every job. `stop_job` stops it.
+#[tauri::command]
+pub async fn predict_video(
+    app: AppHandle,
+    new: NewPredictVideo,
+    frames: Channel<Value>,
+) -> AppResult<VideoOutcome> {
+    let engine = jobs::installed(&app)?;
+    let id = crate::domain::dataset::new_id();
+    let (root, start, file) = with_conn(&app.state::<AppState>().workspace, |ws, c| {
+        let (start, file) = video::start_message(c, &ws.root, &id, &new, &engine.device)?;
+        Ok((ws.root.clone(), start, file))
+    })?;
+    tauri::async_runtime::spawn_blocking(move || {
+        // Workspace open must not sweep the video or the out folder while the job reads them.
+        let _video = Scratch::hold(file);
+        let _out = Scratch::temp(crate::domain::validation::out_dir(&root, &id));
+        let (status, done) = jobs::run_worker(&app, &engine, id, start, move |e| {
+            if let Event::Progress(p) = e {
+                let _ = frames.send(video::frames_message(p));
+            }
+        })?;
+        super::note_cleaned(&root, &new.model_id, &status, done.as_ref());
+        Ok(video::outcome(&status, done.as_ref()))
     })
     .await
     .map_err(|e| AppError::InvalidInput(e.to_string()))?

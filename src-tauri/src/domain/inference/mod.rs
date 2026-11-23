@@ -3,6 +3,7 @@
 //! Results stay on the screen only (PM decision 2).
 
 pub mod commands;
+pub mod video;
 
 use crate::domain::dataset::inspect;
 use crate::domain::validation::{self, SliceOpts};
@@ -120,6 +121,7 @@ fn prune(conn: &Connection, root: &Path, keep: usize) -> AppResult<()> {
 /// On workspace open: probe images go (results were never kept); files in use stay.
 pub fn recover(conn: &Connection, root: &Path) -> AppResult<()> {
     conn.execute("DELETE FROM probe_images", [])?;
+    conn.execute("DELETE FROM probe_videos", [])?;
     copy_in::sweep(&root.join(MEDIA_DIR).join(PROBE_DIR), |_| false);
     Ok(())
 }
@@ -213,6 +215,17 @@ pub fn finish(
     status: &crate::domain::job::Status,
     done: Option<&Value>,
 ) -> PredictOutcome {
+    note_cleaned(root, model_id, status, done);
+    outcome(status, done)
+}
+
+/// Remembers a scrub the job did (`cleaned`); failing only costs a repeat scrub next time.
+pub fn note_cleaned(
+    root: &Path,
+    model_id: &str,
+    status: &crate::domain::job::Status,
+    done: Option<&Value>,
+) {
     if let (crate::domain::job::Status::Done, Some(r)) = (status, done) {
         let noted = crate::domain::workspace::open_conn(root)
             .and_then(|c| validation::note_cleaned(&c, model_id, r));
@@ -220,7 +233,6 @@ pub fn finish(
             log::warn!("predict {model_id}: recording cleaned failed: {e}");
         }
     }
-    outcome(status, done)
 }
 
 /// The job's end as the screen gets it; a result that doesn't parse is a protocol error.

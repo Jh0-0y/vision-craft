@@ -56,7 +56,7 @@ struct Progress {
     saved: u64,
 }
 
-fn data_dir(app: &AppHandle) -> AppResult<std::path::PathBuf> {
+pub(crate) fn data_dir(app: &AppHandle) -> AppResult<std::path::PathBuf> {
     app.path()
         .app_data_dir()
         .map_err(|e| AppError::Io(std::io::Error::other(e.to_string())))

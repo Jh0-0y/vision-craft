@@ -43,6 +43,7 @@ pub fn run() {
         .manage(dataset::commands::Imports::default())
         .manage(job::Runner::default())
         .manage(video::commands::StagedVideos::default())
+        .manage(inference::commands::PreparingVideo::default())
         .manage(components::commands::Downloads::default())
         .manage(engine::commands::Installing::default())
         .setup(|app| {
@@ -131,6 +132,9 @@ pub fn run() {
             validation::commands::list_val_scores,
             inference::commands::pick_probe_image,
             inference::commands::predict_image,
+            inference::commands::pick_probe_video,
+            inference::commands::stop_probe_video,
+            inference::commands::predict_video,
             video::commands::pick_video,
             video::commands::import_video,
             video::commands::discard_video,

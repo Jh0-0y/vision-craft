@@ -30,6 +30,7 @@ fn probe(rotation: i32) -> Probe {
         packets: 60,
         nb_frames: None,
         duration: 2.0,
+        start_time: Some(0.0),
     }
 }
 

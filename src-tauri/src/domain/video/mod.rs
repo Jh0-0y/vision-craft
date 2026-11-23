@@ -217,7 +217,6 @@ pub fn start_message(
         )));
     }
     let (w, h) = staged.frame_size();
-    let (frames, from) = p.frames();
     crate::domain::components::check_space(
         free,
         frame_bytes(w, h) * kept(p.packets, every) + RESERVE,
@@ -227,17 +226,7 @@ pub fn start_message(
         "video": staged.path(),
         "out": out,
         "every": every,
-        "probe": {
-            "width": p.width,
-            "height": p.height,
-            "rotation": p.rotation,
-            "fps": [p.fps.0, p.fps.1],
-            "frames": frames,
-            // `nb_frames` when the container has it (mp4, mov): the worker then checks it on open
-            // too. Otherwise `nb_read_packets`, checked only after decoding to the end.
-            "frames_from": from,
-            "codec": p.codec,
-        },
+        "probe": p.worker(),
         "limits": {
             "max_width": probe::MAX_SIDE,
             "max_height": probe::MAX_SIDE,

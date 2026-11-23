@@ -54,9 +54,49 @@ pub struct Probe {
     /// `nb_frames` where the container stores it (mp4, mov).
     pub nb_frames: Option<u64>,
     pub duration: f64,
+    /// `format.start_time`; the screen's frame numbers assume 0.
+    pub start_time: Option<f64>,
 }
 
 impl Probe {
+    /// Constant frame rate: `r_frame_rate` within 0.1% of `avg_frame_rate` (security section 2).
+    pub fn cfr(&self) -> bool {
+        let avg = f64::from(self.fps.0) / f64::from(self.fps.1);
+        frac(&Value::from(self.r_frame_rate.as_str()))
+            .filter(|(_, d)| *d != 0)
+            .is_some_and(|(n, d)| (f64::from(n) / f64::from(d) - avg).abs() <= avg * 1e-3)
+    }
+
+    /// Whether the webview can play this file as is with frame numbers that match the worker's
+    /// (ADR-005 decision 2): an mp4 of H.264 or HEVC, constant frame rate, starting at 0, no
+    /// rotation to apply, 4:2:0. Anything else is converted.
+    pub fn plays_as_is(&self) -> bool {
+        let pix = matches!(self.pix_fmt.as_str(), "yuv420p" | "yuvj420p")
+            || (self.codec == "hevc" && self.pix_fmt == "yuv420p10le");
+        self.format_name == FORMATS[0]
+            && matches!(self.codec.as_str(), "h264" | "hevc")
+            && pix
+            && self.cfr()
+            && self.rotation == 0
+            && self.start_time == Some(0.0)
+    }
+
+    /// The worker's `probe` (vc-ai plan "주고받는 모양"), for `extract-frames` and `predict-video`.
+    pub fn worker(&self) -> Value {
+        let (frames, from) = self.frames();
+        serde_json::json!({
+            "width": self.width,
+            "height": self.height,
+            "rotation": self.rotation,
+            "fps": [self.fps.0, self.fps.1],
+            "frames": frames,
+            // `nb_frames` when the container has it (mp4, mov): the worker then checks it on
+            // open too. Otherwise `nb_read_packets`, checked only after decoding to the end.
+            "frames_from": from,
+            "codec": self.codec,
+        })
+    }
+
     /// The worker's `probe.frames` and `frames_from` (vc-ai plan, PM review 5).
     pub fn frames(&self) -> (u64, &'static str) {
         match self.nb_frames {
@@ -164,6 +204,7 @@ pub fn judge(json: &[u8]) -> AppResult<Probe> {
         packets,
         nb_frames,
         duration,
+        start_time: num_str::<f64>(&format["start_time"]),
     })
 }
 
@@ -179,7 +220,7 @@ pub fn args(file: &Path) -> Vec<OsString> {
         "file",
         "-count_packets",
         "-show_entries",
-        "format=format_name,duration,size,nb_streams:stream=index,codec_type,codec_name,pix_fmt,\
+        "format=format_name,duration,start_time,size,nb_streams:stream=index,codec_type,codec_name,pix_fmt,\
          width,height,r_frame_rate,avg_frame_rate,nb_frames,nb_read_packets:stream_disposition=attached_pic:\
          stream_side_data=rotation",
         "-of",
@@ -285,6 +326,7 @@ mod tests {
                 packets: 60,
                 nb_frames: Some(60),
                 duration: 2.0,
+                start_time: None,
             }
         );
         assert_eq!(p.ext(), "mp4");
