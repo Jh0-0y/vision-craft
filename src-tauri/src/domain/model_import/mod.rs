@@ -168,15 +168,14 @@ pub fn register(conn: &Connection, m: &Imported) -> AppResult<Model> {
 }
 
 /// On workspace open: copies an app that died left in `models/` (partial copies, files never
-/// registered) go away. Files of imports running now are spared.
+/// registered) go away.
 pub fn recover(conn: &Connection, root: &Path) -> AppResult<()> {
     let files: Vec<String> = conn
         .prepare("SELECT file FROM models WHERE source = 'imported'")?
         .query_map([], |r| r.get(0))?
         .collect::<Result<_, _>>()?;
     // Only our own names, scrub leftovers too (a worker writes `<ID>.pt.scrub.tmp` next to it).
-    // shortcut: a job still scrubbing in this workspace loses its temp file and fails (the
-    // original stays), only if the same folder is reopened mid-job; hold the path if that matters.
+    // No job runs here: switching workspaces is refused while one does (`refuse_busy`).
     copy_in::sweep(&root.join(DIR), |name| {
         let ours = name.ends_with(".pt")
             || name.ends_with(".pt.scrub.tmp")

@@ -136,6 +136,12 @@ pub fn import_dropped(
     start(&app, dataset_id, paths).map(Some)
 }
 
+impl Imports {
+    pub fn busy(&self) -> bool {
+        self.running.lock().unwrap().is_some()
+    }
+}
+
 #[tauri::command]
 pub fn cancel_import(imports: State<Imports>) {
     if let Some(flag) = imports.running.lock().unwrap().as_ref() {

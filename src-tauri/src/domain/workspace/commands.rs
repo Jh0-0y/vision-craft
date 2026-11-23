@@ -28,6 +28,7 @@ pub fn create_default_workspace(app: AppHandle) -> AppResult<WorkspaceStatus> {
 /// `None` when the user cancels. Async so the blocking dialog stays off the main thread.
 #[tauri::command]
 pub async fn pick_workspace(app: AppHandle) -> AppResult<Option<WorkspaceStatus>> {
+    refuse_busy(&app)?;
     let Some(picked) = app.dialog().file().blocking_pick_folder() else {
         return Ok(None);
     };
@@ -37,7 +38,24 @@ pub async fn pick_workspace(app: AppHandle) -> AppResult<Option<WorkspaceStatus>
     switch_to(&app, &dir).map(Some)
 }
 
+/// Opening a workspace sweeps its leftovers (model `.scrub.tmp`, copies, job folders) and a
+/// running job records into the open one, so neither may happen under a job or an import (P5 review).
+fn refuse_busy(app: &AppHandle) -> AppResult<()> {
+    let importing =
+        crate::domain::model_import::commands::IMPORTING.load(std::sync::atomic::Ordering::SeqCst);
+    if app.state::<crate::domain::job::Runner>().busy()
+        || app
+            .state::<crate::domain::dataset::commands::Imports>()
+            .busy()
+        || importing > 0
+    {
+        return Err(AppError::JobBusy);
+    }
+    Ok(())
+}
+
 fn switch_to(app: &AppHandle, dir: &std::path::Path) -> AppResult<WorkspaceStatus> {
+    refuse_busy(app)?;
     let ws = super::open_or_create(dir)?;
     let state = app.state::<AppState>();
     let status = super::activate(&state.db.lock().unwrap(), &state.workspace, ws)?;
