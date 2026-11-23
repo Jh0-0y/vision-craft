@@ -59,6 +59,12 @@ pub enum AppError {
     /// The start weights file is missing (not downloaded, or the model file was removed).
     #[error("start weights not found")]
     WeightsMissing,
+    /// Only stopped or cut runs with a checkpoint can resume (ADR-008 decision 1).
+    #[error("this run can't be resumed")]
+    RunNotResumable,
+    /// The engine's Ultralytics differs from the run's; start a new training from its weights.
+    #[error("the engine changed since this run; start a new training instead")]
+    ResumeVersionMismatch,
 }
 
 impl AppError {
@@ -85,6 +91,8 @@ impl AppError {
             AppError::SetFilesMissing => "SET_FILES_MISSING",
             AppError::NoTrainBoxes => "NO_TRAIN_BOXES",
             AppError::WeightsMissing => "WEIGHTS_MISSING",
+            AppError::RunNotResumable => "RUN_NOT_RESUMABLE",
+            AppError::ResumeVersionMismatch => "RESUME_VERSION_MISMATCH",
         }
     }
 }

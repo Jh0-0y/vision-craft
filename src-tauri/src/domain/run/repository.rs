@@ -139,6 +139,28 @@ pub fn finish(conn: &Connection, id: &str, e: &End) -> AppResult<()> {
     Ok(())
 }
 
+/// A resumed run is running again in the same record.
+pub fn reopen(conn: &Connection, id: &str) -> AppResult<()> {
+    conn.execute(
+        "UPDATE training_runs SET state = 'running', stopped_at_epoch = NULL, fail_code = NULL,
+           fail_reason = NULL, ended_at = NULL
+         WHERE id = ?1",
+        [id],
+    )?;
+    Ok(())
+}
+
+/// Puts back what [`reopen`] changed when the job didn't start.
+pub fn restore(conn: &Connection, r: &Run) -> AppResult<()> {
+    conn.execute(
+        "UPDATE training_runs SET state = ?2, stopped_at_epoch = ?3, fail_code = ?4, fail_reason = ?5,
+           ended_at = ?6
+         WHERE id = ?1",
+        params![r.id, r.state.as_str(), r.stopped_at_epoch, r.fail_code, r.fail_reason, r.ended_at],
+    )?;
+    Ok(())
+}
+
 /// Runs left `running` by an app that died: "ended without a done message" (plan method 6).
 pub fn recover(conn: &Connection, keep: Option<&str>, now: i64) -> AppResult<usize> {
     Ok(conn.execute(

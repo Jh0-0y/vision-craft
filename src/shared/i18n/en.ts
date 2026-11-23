@@ -357,6 +357,9 @@ export const en = {
       "The training set files are missing. Build the training set again.",
     NO_TRAIN_BOXES: "There are no boxes in train, so training can't start.",
     WEIGHTS_MISSING: "The start weights file is missing.",
+    RUN_NOT_RESUMABLE: "This training can't be resumed.",
+    RESUME_VERSION_MISMATCH:
+      "The training engine changed, so this training can't be resumed. Start a new training from these weights.",
     UNKNOWN: "Something went wrong.",
     dismiss: "Dismiss",
   },

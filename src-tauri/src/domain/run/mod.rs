@@ -165,6 +165,61 @@ pub fn yolo_command(start: &Map<String, Value>) -> String {
     )
 }
 
+/// Whether `id` can resume now (plan method 7). Returns the run as it is, to restore it if
+/// the job doesn't start. `ultralytics` and `lock_sha256` are the installed engine's.
+pub fn check_resume(
+    conn: &Connection,
+    root: &Path,
+    id: &str,
+    ultralytics: &str,
+    lock_sha256: &str,
+) -> AppResult<Run> {
+    let run =
+        repository::get(conn, id)?.ok_or_else(|| AppError::InvalidInput("unknown run".into()))?;
+    let resumable =
+        matches!(run.state, RunState::Stopped | RunState::Cut) && run.checkpoint_epoch.is_some();
+    if !resumable {
+        return Err(AppError::RunNotResumable);
+    }
+    let lock: String = conn.query_row(
+        "SELECT lock_sha256 FROM training_runs WHERE id = ?1",
+        [id],
+        |r| r.get(0),
+    )?;
+    if run.ultralytics.as_deref() != Some(ultralytics) || lock != lock_sha256 {
+        return Err(AppError::ResumeVersionMismatch);
+    }
+    let set = training::repository::get(conn, &run.set_id)?;
+    let data = root
+        .join(training::files::DIR)
+        .join(&run.set_id)
+        .join("data.yaml");
+    if set.is_none_or(|s| s.files != "ready") || !data.is_file() {
+        return Err(AppError::SetFilesMissing);
+    }
+    if !checkpoint(root, id).is_file() {
+        return Err(AppError::RunNotResumable);
+    }
+    Ok(run)
+}
+
+/// The resume start message (plan "이어 하기"): no epochs/imgsz/batch/seed, the worker takes
+/// them from the checkpoint; `cleaned` is the record's.
+pub fn resume_message(root: &Path, run: &Run, device: &str) -> Map<String, Value> {
+    let data = root
+        .join(training::files::DIR)
+        .join(&run.set_id)
+        .join("data.yaml");
+    let v = serde_json::json!({
+        "kind": "train",
+        "data": data, "project": root.join(RUNS_DIR), "name": run.id,
+        "weights": checkpoint(root, &run.id), "resume": true, "cleaned": run.cleaned,
+        "device": device,
+    });
+    let Value::Object(m) = v else { unreachable!() };
+    m
+}
+
 /// The record after a run ended, from its final status (plan method 6 table).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Outcome {
@@ -884,6 +939,120 @@ mod tests {
         assert!(yolo_command(&odd).contains(r"project='/my runs/it'\''s'"));
     }
 
+    fn set_state(t: &T, id: &str, state: &str, ckpt: Option<u32>) {
+        t.e.db.lock().unwrap().execute(
+            "UPDATE training_runs SET state = ?2, checkpoint_epoch = ?3, ultralytics = '8.4.215',
+               stopped_at_epoch = 3, ended_at = 5 WHERE id = ?1",
+            rusqlite::params![id, state, ckpt],
+        )
+        .unwrap();
+    }
+
+    fn check(t: &T, id: &str, ul: &str) -> AppResult<Run> {
+        check_resume(&t.e.db.lock().unwrap(), &t.e.root(), id, ul, "abc")
+    }
+
+    #[test]
+    fn only_stopped_or_cut_runs_with_a_checkpoint_resume() {
+        let t = ready();
+        let (id, _) = begin(&t, &new(&t, pre()));
+        let ck = checkpoint(&t.e.root(), &id);
+        std::fs::create_dir_all(ck.parent().unwrap()).unwrap();
+        std::fs::write(&ck, "pt").unwrap();
+        for state in ["stopped", "cut"] {
+            set_state(&t, &id, state, Some(2));
+            assert!(check(&t, &id, "8.4.215").is_ok(), "{state}");
+            set_state(&t, &id, state, None);
+            assert!(
+                matches!(check(&t, &id, "8.4.215"), Err(AppError::RunNotResumable)),
+                "{state}"
+            );
+        }
+        for state in ["running", "done", "no_model", "cannot_resume", "failed"] {
+            set_state(&t, &id, state, Some(2));
+            assert!(
+                matches!(check(&t, &id, "8.4.215"), Err(AppError::RunNotResumable)),
+                "{state}"
+            );
+        }
+        set_state(&t, &id, "stopped", Some(2));
+        assert!(matches!(
+            check(&t, &id, "8.4.216"),
+            Err(AppError::ResumeVersionMismatch)
+        ));
+        let other_lock = check_resume(&t.e.db.lock().unwrap(), &t.e.root(), &id, "8.4.215", "abd");
+        assert!(matches!(other_lock, Err(AppError::ResumeVersionMismatch)));
+        std::fs::remove_file(&ck).unwrap();
+        assert!(matches!(
+            check(&t, &id, "8.4.215"),
+            Err(AppError::RunNotResumable)
+        ));
+        std::fs::write(&ck, "pt").unwrap();
+        std::fs::remove_file(t.e.root().join(files::DIR).join(&t.set).join("data.yaml")).unwrap();
+        assert!(matches!(
+            check(&t, &id, "8.4.215"),
+            Err(AppError::SetFilesMissing)
+        ));
+    }
+
+    #[test]
+    fn resume_message_and_record() {
+        let t = ready();
+        let (id, _) = begin(&t, &new(&t, pre()));
+        set_state(&t, &id, "cut", Some(2));
+        let old = get(&t, &id);
+        let root = t.e.root();
+        let m = resume_message(&root, &old, "mps");
+        let w = root.join(format!("runs/{id}/weights/checkpoint.pt"));
+        assert_eq!(
+            Value::Object(m),
+            json!({"kind": "train", "data": root.join(format!("training-sets/{}/data.yaml", t.set)),
+                   "project": root.join("runs"), "name": id, "weights": w, "resume": true,
+                   "cleaned": false, "device": "mps"})
+        );
+        let c = t.e.db.lock().unwrap();
+        repository::reopen(&c, &id).unwrap();
+        let r = repository::get(&c, &id).unwrap().unwrap();
+        assert_eq!(
+            (r.state, r.stopped_at_epoch, r.ended_at, r.checkpoint_epoch),
+            (RunState::Running, None, None, Some(2))
+        );
+        repository::restore(&c, &old).unwrap();
+        assert_eq!(repository::get(&c, &id).unwrap().unwrap(), old);
+    }
+
+    #[test]
+    fn a_resumed_run_ends_by_the_same_table() {
+        let t = ready();
+        // Refused on resume: cannot_resume, the checkpoint stays.
+        for code in ["checkpoint_rejected", "cannot_resume", "wrong_task"] {
+            let (id, _) = begin(&t, &new(&t, pre()));
+            set_state(&t, &id, "running", Some(2));
+            let mut tr = Tracker::new(t.e.root(), id.clone(), true, 320, Some(2));
+            let fields = json!({"stage": 5, "reason": "bad_tensor"});
+            let rejected = Status::Failed {
+                code: code.into(),
+                message: String::new(),
+                fields: fields.as_object().unwrap().clone(),
+            };
+            let end = feed(&t, &mut tr, &[Event::Status(rejected)]);
+            assert_eq!(end, Some(RunState::CannotResume), "{code}");
+            assert_eq!(get(&t, &id).checkpoint_epoch, Some(2));
+        }
+        // Stopped again before its first epoch: still resumable from epoch 2.
+        let (id, _) = begin(&t, &new(&t, pre()));
+        set_state(&t, &id, "running", Some(2));
+        let mut tr = Tracker::new(t.e.root(), id.clone(), true, 320, Some(2));
+        let r = json!({"epochs_done": 2, "stopped_at_epoch": null, "stopped": true, "cleaned": true,
+                       "last": null, "best": null, "args_yaml": null});
+        feed(&t, &mut tr, &[Event::Done(r), Event::Status(Status::Done)]);
+        let r = get(&t, &id);
+        assert_eq!(
+            (r.state, r.stopped_at_epoch, r.epochs_done),
+            (RunState::Stopped, None, 2)
+        );
+    }
+
     /// Real worker and engine, small data, 2 epochs:
     /// `VC_ENGINE_PYTHON=<engine venv python> VC_START_PT=<yolo26n.pt> cargo test -- --ignored train_real --nocapture`.
     #[test]
@@ -1026,5 +1195,136 @@ mod tests {
                 .collect()
         };
         assert_eq!(strip(&args), strip(&cli_args));
+    }
+
+    /// Runs one real train job to its end, feeding the tracker; `hook` sees every event first
+    /// and may stop or kill the job. Returns the end state and the first train epoch seen.
+    fn drive_real(
+        t: &T,
+        real: &ft::Real,
+        tr: &mut Tracker,
+        start: Map<String, Value>,
+        hook: &dyn Fn(&crate::domain::job::Runner, &Event),
+    ) -> (RunState, Option<u64>) {
+        let runner = crate::domain::job::Runner::default();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let tx = Mutex::new(tx);
+        runner
+            .start(real.spec(&tr.id, start), move |ev| {
+                tx.lock().unwrap().send(ev).unwrap()
+            })
+            .unwrap();
+        let mut first = None;
+        loop {
+            let ev = rx.recv().unwrap();
+            if let Event::Progress(m) = &ev
+                && m.get("stage").and_then(Value::as_str) == Some("train")
+            {
+                first = first.or(m.get("epoch").and_then(Value::as_u64));
+            }
+            hook(&runner, &ev);
+            if let Some(end) = feed(t, tr, &[ev]) {
+                return (end, first);
+            }
+        }
+    }
+
+    /// Stop in epoch 2 then resume; kill after epoch 2 then resume:
+    /// `VC_ENGINE_PYTHON=… VC_START_PT=… cargo test -- --ignored resume_real --nocapture`.
+    #[test]
+    #[ignore]
+    fn resume_real() {
+        let real = ft::Real::new();
+        let (e, set) = ft::tiled_env();
+        ft::real_sources(&e);
+        files::build(&e.root(), &e.db, &set, false, &ft::fake_tiler).unwrap();
+        let weights = PathBuf::from(std::env::var_os("VC_START_PT").expect("set VC_START_PT"));
+        let t = T { e, set, weights };
+        let root = t.e.root();
+        let resume = |id: &str| {
+            let ul = get(&t, id).ultralytics.unwrap();
+            let old = check(&t, id, &ul).unwrap();
+            repository::reopen(&t.e.db.lock().unwrap(), id).unwrap();
+            let mut tr = Tracker::new(
+                root.clone(),
+                id.into(),
+                true,
+                old.imgsz,
+                old.checkpoint_epoch,
+            );
+            let start = resume_message(&root, &old, "cpu");
+            drive_real(&t, &real, &mut tr, start, &|_, _| {})
+        };
+
+        // Stop in the middle of epoch 2 of 3.
+        let mut n = new(&t, pre());
+        n.batch = 2;
+        n.epochs = 3;
+        let p = prep(&t, &n).unwrap();
+        let (id, mut tr) = begin(&t, &n);
+        let stopped = std::sync::atomic::AtomicBool::new(false);
+        let stop_in_2 = |r: &crate::domain::job::Runner, ev: &Event| {
+            if let Event::Progress(m) = ev
+                && m.get("epoch").and_then(Value::as_u64) == Some(2)
+                && !stopped.swap(true, std::sync::atomic::Ordering::SeqCst)
+            {
+                r.stop();
+            }
+        };
+        let (end, _) = drive_real(
+            &t,
+            &real,
+            &mut tr,
+            start_message(&root, &id, &n, &p, "cpu"),
+            &stop_in_2,
+        );
+        let r = get(&t, &id);
+        assert_eq!(
+            (end, r.stopped_at_epoch, r.checkpoint_epoch),
+            (RunState::Stopped, Some(2), Some(1))
+        );
+        let (end, first) = resume(&id);
+        let r = get(&t, &id);
+        assert_eq!(
+            (end, first, r.epochs_done),
+            (RunState::Done, Some(2), 3),
+            "{r:?}"
+        );
+
+        // Killed right after epoch 2 of 4 (as when the app dies).
+        n.epochs = 4;
+        let (id, mut tr) = begin(&t, &n);
+        let kill_after_2 = |r: &crate::domain::job::Runner, ev: &Event| {
+            if let Event::Progress(m) = ev
+                && m.get("epoch_end").and_then(Value::as_u64) == Some(2)
+            {
+                r.kill_now();
+            }
+        };
+        let (end, _) = drive_real(
+            &t,
+            &real,
+            &mut tr,
+            start_message(&root, &id, &n, &p, "cpu"),
+            &kill_after_2,
+        );
+        let r = get(&t, &id);
+        assert_eq!(
+            (end, r.checkpoint_epoch, r.cleaned),
+            (RunState::Cut, Some(2), false)
+        );
+        let (end, first) = resume(&id);
+        let r = get(&t, &id);
+        assert_eq!(
+            (end, first, r.epochs_done, r.cleaned),
+            (RunState::Done, Some(3), 4, true),
+            "{r:?}"
+        );
+        assert_eq!(
+            repository::detect_models(&t.e.db.lock().unwrap())
+                .unwrap()
+                .len(),
+            4
+        );
     }
 }

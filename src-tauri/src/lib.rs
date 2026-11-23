@@ -116,6 +116,7 @@ pub fn run() {
             training::commands::get_training_set_summary,
             training::commands::build_training_set_files,
             run::commands::start_training,
+            run::commands::resume_training,
             run::commands::list_training_runs,
             run::commands::list_models,
         ])

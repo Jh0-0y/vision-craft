@@ -51,49 +51,8 @@ pub fn start_training(app: AppHandle, new: NewRun) -> AppResult<Started> {
     let command = super::yolo_command(&start);
     let spec = engine::job_spec(&paths, installed.variant, id.clone(), start);
 
-    super::set_active(Some(id.clone()));
-    let tracker = Mutex::new(Tracker::new(
-        root.clone(),
-        id.clone(),
-        false,
-        new.imgsz,
-        None,
-    ));
-    let conn = Mutex::new(None);
-    let (emitter, run_id) = (app.clone(), id.clone());
-    let started = spec.and_then(|spec| {
-        app.state::<job::Runner>().start(spec, move |e| {
-            match &e {
-                job::Event::Status(s) => {
-                    let _ = emitter.emit(
-                        JOB_STATUS,
-                        serde_json::json!({ "runId": run_id, "status": s }),
-                    );
-                }
-                job::Event::Progress(m) => {
-                    let mut m = m.clone();
-                    m.insert("runId".into(), run_id.clone().into());
-                    let _ = emitter.emit(JOB_PROGRESS, m);
-                }
-                _ => {}
-            }
-            // The run's own connection: the job outlives any one command (like imports).
-            let mut conn = conn.lock().unwrap();
-            if conn.is_none() {
-                *conn = workspace::open_conn(&root)
-                    .map_err(|e| log::error!("run {run_id}: {e}"))
-                    .ok();
-            }
-            let Some(c) = conn.as_ref() else { return };
-            match tracker.lock().unwrap().on_event(c, &e) {
-                Ok(Some(_)) => super::set_active(None),
-                Ok(None) => {}
-                Err(err) => log::error!("run {run_id}: recording {e:?} failed: {err}"),
-            }
-        })
-    });
-    if let Err(e) = started {
-        super::set_active(None);
+    let tracker = Tracker::new(root, id.clone(), false, new.imgsz, None);
+    if let Err(e) = spec.and_then(|spec| launch(&app, tracker, spec)) {
         with_conn(&state.workspace, |_, c| super::repository::delete(c, &id))?;
         return Err(e);
     }
@@ -115,4 +74,77 @@ pub fn list_training_runs(state: State<AppState>) -> AppResult<Vec<Run>> {
 #[tauri::command]
 pub fn list_models(state: State<AppState>) -> AppResult<Vec<Model>> {
     with_conn(&state.workspace, |_, c| super::repository::detect_models(c))
+}
+
+/// Starts the train job and records its events on the run (new and resumed runs alike).
+fn launch(app: &AppHandle, tracker: Tracker, spec: job::Spec) -> AppResult<()> {
+    let (root, id) = (tracker.root.clone(), tracker.id.clone());
+    super::set_active(Some(id.clone()));
+    let tracker = Mutex::new(tracker);
+    let conn = Mutex::new(None);
+    let (emitter, run_id) = (app.clone(), id);
+    let started = app.state::<job::Runner>().start(spec, move |e| {
+        match &e {
+            job::Event::Status(s) => {
+                let _ = emitter.emit(
+                    JOB_STATUS,
+                    serde_json::json!({ "runId": run_id, "status": s }),
+                );
+            }
+            job::Event::Progress(m) => {
+                let mut m = m.clone();
+                m.insert("runId".into(), run_id.clone().into());
+                let _ = emitter.emit(JOB_PROGRESS, m);
+            }
+            _ => {}
+        }
+        // The run's own connection: the job outlives any one command (like imports).
+        let mut conn = conn.lock().unwrap();
+        if conn.is_none() {
+            *conn = workspace::open_conn(&root)
+                .map_err(|e| log::error!("run {run_id}: {e}"))
+                .ok();
+        }
+        let Some(c) = conn.as_ref() else { return };
+        match tracker.lock().unwrap().on_event(c, &e) {
+            Ok(Some(_)) => super::set_active(None),
+            Ok(None) => {}
+            Err(err) => log::error!("run {run_id}: recording {e:?} failed: {err}"),
+        }
+    });
+    if started.is_err() {
+        super::set_active(None);
+    }
+    started
+}
+
+/// Resumes a stopped or cut run from its checkpoint (ADR-008): same record, same folder.
+#[tauri::command]
+pub fn resume_training(app: AppHandle, id: String) -> AppResult<Run> {
+    let state = app.state::<AppState>();
+    if app.state::<job::Runner>().busy() {
+        return Err(AppError::JobBusy);
+    }
+    let installed = engine::installed(&state.db.lock().unwrap())?.ok_or(AppError::EngineMissing)?;
+    let paths = engine::commands::paths(&app)?;
+    let (root, old) = with_conn(&state.workspace, |ws, c| {
+        let old = super::check_resume(
+            c,
+            &ws.root,
+            &id,
+            &installed.ultralytics,
+            &installed.lock_sha256,
+        )?;
+        super::repository::reopen(c, &id)?;
+        Ok((ws.root.clone(), old))
+    })?;
+    let start = super::resume_message(&root, &old, &installed.device);
+    let tracker = Tracker::new(root, id.clone(), true, old.imgsz, old.checkpoint_epoch);
+    let spec = engine::job_spec(&paths, installed.variant, id.clone(), start);
+    if let Err(e) = spec.and_then(|spec| launch(&app, tracker, spec)) {
+        with_conn(&state.workspace, |_, c| super::repository::restore(c, &old))?;
+        return Err(e);
+    }
+    with_conn(&state.workspace, |_, c| super::repository::get(c, &id))?
+        .ok_or_else(|| AppError::InvalidInput("run vanished".into()))
 }

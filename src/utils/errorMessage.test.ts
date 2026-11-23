@@ -24,6 +24,8 @@ const errors = {
   SET_FILES_MISSING: "set files missing",
   NO_TRAIN_BOXES: "no train boxes",
   WEIGHTS_MISSING: "weights missing",
+  RUN_NOT_RESUMABLE: "run not resumable",
+  RESUME_VERSION_MISMATCH: "resume version mismatch",
   UNKNOWN: "unknown",
   dismiss: "dismiss",
 };
