@@ -12,8 +12,7 @@ from pathlib import Path
 
 from job import JobFailed
 from safeload import finish
-from safeload.check import check_checkpoint
-from safeload.loaded import check_loaded
+from safeload.opener import open_checked
 
 # Ultralytics name -> message name. YOLO26 has l1_loss where yolo11/yolov8 have dfl_loss.
 METRICS = {
@@ -34,24 +33,6 @@ OVERRIDDEN = {"data", "save_dir", "distill_model"}
 
 class Stopped(Exception):
     """Raised from our own callbacks when the app asked to stop."""
-
-
-def rejected(r) -> JobFailed:
-    return JobFailed("checkpoint_rejected", f"stage {r.stage}: {r.reason}", stage=r.stage, reason=r.reason, names=list(r.names))
-
-
-def open_checked(path: Path, max_bytes: int, cleaned: bool) -> dict:
-    """Stages 0-6 on `path`; an uncleaned file (left by a killed worker) is scrubbed first."""
-    if not cleaned and (r := finish.scrub(path, max_bytes)):
-        raise rejected(r)
-    if r := check_checkpoint(path, max_bytes=max_bytes):
-        raise rejected(r)
-    import torch
-
-    ckpt = torch.load(path, map_location="cpu", weights_only=True)
-    if r := check_loaded(ckpt):
-        raise rejected(r)
-    return ckpt
 
 
 def resume_problem(ckpt: dict, installed: str) -> str | None:

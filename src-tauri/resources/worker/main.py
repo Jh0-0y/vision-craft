@@ -21,7 +21,8 @@ from job import JobFailed  # noqa: E402
 PROTOCOL = 1
 ENGINE_RESOURCES = Path(__file__).resolve().parents[1] / "engine"
 INTEGRATIONS = ("clearml", "comet", "dvc", "mlflow", "raytune", "tensorboard", "wandb")
-JOBS = {"train": "train", "tile": "tile"}  # kind -> module next to this file (see job.py)
+# kind -> module next to this file (see job.py)
+JOBS = {"train": "train", "tile": "tile", "val": "val", "predict-image": "predict", "inspect-model": "inspect_model"}
 
 # Module level on purpose (security S11): a spawn child (DataLoader worker, Windows CUDA) re-imports
 # this file as __mp_main__, so these run there too. Inside main() the children would be unguarded.
