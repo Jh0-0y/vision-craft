@@ -1,10 +1,12 @@
 """Process guards the worker installs before importing anything heavy.
 
 - The protocol gets its own fd; fd 1 (and anything C code prints) goes to stderr (ADR-003 decision 2).
-- Network: no internet connections or name lookups (ADR-002 decision 11). Attempts are logged.
+- Network: no internet connections, sends, binds or name lookups (ADR-002 decision 11). Attempts are logged.
+- Processes: every launch is logged; only nvidia-smi at a fixed path may run (security S2).
 """
 
 import os
+import shutil
 import socket
 import sys
 import traceback
@@ -20,25 +22,86 @@ def split_stdout() -> TextIO:
 
 
 _LOCAL = {None, "localhost", "127.0.0.1", "::1", ""}
+_LOOPBACK = {"localhost", "127.0.0.1", "::1"}  # bind: "" and 0.0.0.0 mean every interface
+_INET = (socket.AF_INET, socket.AF_INET6)
+_LOOKUPS = {"socket.gethostbyname", "socket.gethostbyaddr", "socket.getnameinfo"}
+_LAUNCHES = {"subprocess.Popen", "os.system", "os.posix_spawn", "os.exec", "os.spawn", "os.fork", "os.forkpty"}
+
+
+def _windows_allowed() -> set[str]:
+    if os.name != "nt":
+        return set()
+    root = os.environ.get("SystemRoot", r"C:\Windows")
+    progs = os.environ.get("ProgramFiles", r"C:\Program Files")
+    paths = (os.path.join(root, "System32", "nvidia-smi.exe"),
+             os.path.join(progs, "NVIDIA Corporation", "NVSMI", "nvidia-smi.exe"))
+    return {os.path.normcase(os.path.realpath(p)) for p in paths}
+
+
+ALLOWED_EXES = _windows_allowed()
+
+
+def exe_allowed(name, allowed: set[str] = ALLOWED_EXES) -> bool:
+    """Judged by the resolved file path, so another file named nvidia-smi is still refused."""
+    if not name or not allowed:
+        return False
+    found = shutil.which(os.fsdecode(name))
+    return found is not None and os.path.normcase(os.path.realpath(found)) in allowed
+
+
+def _launched(event: str, args: tuple):
+    if event == "subprocess.Popen":
+        exe, argv = args[0], args[1]
+        if exe is None:
+            exe = argv.split()[0] if isinstance(argv, (str, bytes)) else (argv[0] if argv else None)
+        return exe
+    if event in ("os.posix_spawn", "os.exec", "os.spawn"):
+        return args[1] if event == "os.spawn" else args[0]
+    return None  # os.system runs a shell; fork has no program
+
+
+def _log(what: str) -> None:
+    where = "".join(traceback.format_stack(limit=6)[:-2])
+    print(f"[guard] {what}\n{where}", file=sys.stderr, flush=True)
 
 
 def _audit(event: str, args: tuple) -> None:
+    if event in _LAUNCHES:
+        exe = _launched(event, args)
+        if exe_allowed(exe):
+            _log(f"allowed process {event} {exe}")
+            return
+        _log(f"blocked process {event} {exe}")
+        raise PermissionError(f"starting programs is off in the VisionCraft worker ({event} {exe})")
     if event == "socket.connect":
         sock, address = args
-        if sock.family not in (socket.AF_INET, socket.AF_INET6) or address[0] in _LOCAL:
+        if sock.family not in _INET or address[0] in _LOCAL:
             return
         target = f"{address[0]}:{address[1]}"
+    elif event in ("socket.sendto", "socket.sendmsg"):
+        sock, address = args
+        if address is None or sock.family not in _INET or address[0] in _LOCAL:
+            return
+        target = f"{address[0]}:{address[1]}"
+    elif event == "socket.bind":
+        sock, address = args
+        if sock.family not in _INET or address[0] in _LOOPBACK:
+            return
+        target = f"{address[0]!r}:{address[1]}"
     elif event == "socket.getaddrinfo":
         if args[0] in _LOCAL:
             return
         target = f"{args[0]}:{args[1]}"
+    elif event in _LOOKUPS:
+        target = str(args[0])
+        if target in _LOCAL:
+            return
     else:
         return
-    where = "".join(traceback.format_stack(limit=6)[:-1])
-    print(f"[guard] blocked network {event} {target}\n{where}", file=sys.stderr, flush=True)
+    _log(f"blocked network {event} {target}")
     raise OSError(f"network is off in the VisionCraft worker ({target})")
 
 
 def block_network() -> None:
-    """An audit hook can't be removed and sees C-level socket calls too."""
+    """Network and process guard. An audit hook can't be removed and sees C-level calls too."""
     sys.addaudithook(_audit)
