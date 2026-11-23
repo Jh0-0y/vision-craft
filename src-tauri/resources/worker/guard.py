@@ -68,6 +68,23 @@ def _first_arg(cmd) -> str | None:
     return cmd.split(None, 1)[0] if cmd else None
 
 
+def _absolute(exe) -> bool:
+    return os.path.isabs(os.fsdecode(exe))
+
+
+def _in_cwd(exe) -> bool:
+    """CreateProcess looks in the current folder before PATH (shutil.which may not): a file there
+    named like the allowed program would run instead of the one judged (security S10 rest)."""
+    name = os.fsdecode(exe)
+    return any(os.path.exists(os.path.join(os.getcwd(), n)) for n in (name, name + ".exe"))
+
+
+def _spawn_child(cmd) -> bool:
+    """Security S10 rest: this Python only as a multiprocessing spawn child (spawn.get_command_line)."""
+    cmd = os.fsdecode(cmd or "")
+    return "from multiprocessing.spawn import spawn_main" in cmd and "--multiprocessing-fork" in cmd
+
+
 def _launched(event: str, args: tuple):
     if event == "subprocess.Popen":
         exe, argv = args[0], args[1]
@@ -91,7 +108,8 @@ def _audit(event: str, args: tuple) -> None:
     if event == "_winapi.CreateProcess":
         # Every Windows launch, after subprocess.Popen's own event when it came from there.
         exe = args[0] or _first_arg(args[1])
-        if exe and (_real(exe) in PYTHONS or exe_allowed(exe)):
+        if exe and ((_absolute(exe) and _real(exe) in PYTHONS and _spawn_child(args[1]))
+                    or (exe_allowed(exe) and (_absolute(exe) or not _in_cwd(exe)))):
             _log(f"allowed process {event} {exe}")
             return
         _log(f"blocked process {event} {exe}")
