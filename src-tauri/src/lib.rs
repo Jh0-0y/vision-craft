@@ -66,6 +66,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             app::window::open_settings,
+            app::quit::quit_after_stop,
             app::autostart::get_autostart,
             app::autostart::set_autostart,
             app::updater::check_update,
@@ -113,6 +114,9 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|_app, _event| {
+            if let tauri::RunEvent::ExitRequested { code, api, .. } = &_event {
+                app::quit::on_exit_requested(_app, *code, api);
+            }
             if let tauri::RunEvent::Exit = _event {
                 _app.state::<job::Runner>().kill_now();
             }

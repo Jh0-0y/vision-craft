@@ -11,6 +11,9 @@ pub struct Labels {
     pub check_update: &'static str,
     pub restart_update: &'static str,
     pub quit: &'static str,
+    /// macOS app menu (⌘Q).
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub quit_app: &'static str,
     pub label_menu: &'static str,
     pub mark_negative: &'static str,
     // Windows menu bar only; macOS uses the default menu's File and View.
@@ -70,6 +73,7 @@ pub fn labels(locale: &str) -> Labels {
             check_update: "업데이트 확인",
             restart_update: "업데이트 후 재시작",
             quit: "끝내기",
+            quit_app: "VisionCraft 끝내기",
             label_menu: "라벨",
             mark_negative: "네거티브로 표시 / 표시 풀기",
             file_menu: "파일",
@@ -108,6 +112,7 @@ pub fn labels(locale: &str) -> Labels {
             check_update: "Check for Updates",
             restart_update: "Restart to Update",
             quit: "Quit",
+            quit_app: "Quit VisionCraft",
             label_menu: "Label",
             mark_negative: "Mark as Negative / Unmark",
             file_menu: "File",

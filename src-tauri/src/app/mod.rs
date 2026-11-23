@@ -3,6 +3,7 @@
 pub mod autostart;
 pub mod i18n;
 pub mod menu;
+pub mod quit;
 pub mod state;
 pub mod tray;
 pub mod updater;

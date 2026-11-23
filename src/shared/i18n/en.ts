@@ -322,6 +322,12 @@ export const en = {
     doneEngine: "Training engine installed",
     doneComponent: (name: string) => `${name} downloaded`,
   },
+  // Temporary copy until the designer's (P4 plan, method 3).
+  quit: {
+    title: "Training is running. Stop it and quit?",
+    confirm: "Stop Training and Quit",
+    cancel: "Cancel",
+  },
   errors: {
     INVALID_INPUT: "That value isn't allowed.",
     DB: "Couldn't save to the database.",

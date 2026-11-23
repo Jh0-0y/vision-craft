@@ -144,6 +144,10 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         if let Some(MenuItemKind::Submenu(app_menu)) = items.first() {
             // After "About" and its separator.
             app_menu.insert(&settings, 2)?;
+            // The default Quit sends `terminate:`, which skips `ExitRequested`; ours asks while training (quit.rs).
+            let last = app_menu.items()?.len().saturating_sub(1);
+            app_menu.remove_at(last)?;
+            app_menu.append(&item("quit", l.quit_app.into(), Some("CmdOrCtrl+Q"))?)?;
         }
         if let Some(MenuItemKind::Submenu(file)) = items.get(1) {
             file.prepend_items(&[
@@ -229,6 +233,7 @@ pub fn on_event(app: &AppHandle, event: MenuEvent) {
         "zoom_in" => send(ZOOM, "in"),
         "zoom_out" => send(ZOOM, "out"),
         "zoom_fit" => send(ZOOM, "fit"),
+        "quit" => app.exit(0),
         id if COMMANDS.contains(&id) || id.starts_with("class_") => send(COMMAND, id),
         _ => {}
     }

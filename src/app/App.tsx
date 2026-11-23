@@ -1,3 +1,4 @@
+import QuitConfirm from "@/app/QuitConfirm";
 import DatasetsScreen from "@/domain/dataset/components/DatasetsScreen";
 import SettingsScreen from "@/domain/settings/components/SettingsScreen";
 import WorkspaceGate from "@/domain/workspace/components/WorkspaceGate";
@@ -14,9 +15,12 @@ export default function App() {
   }
 
   return (
-    <WorkspaceGate>
-      <MainScreen />
-    </WorkspaceGate>
+    <>
+      <WorkspaceGate>
+        <MainScreen />
+      </WorkspaceGate>
+      <QuitConfirm />
+    </>
   );
 }
 

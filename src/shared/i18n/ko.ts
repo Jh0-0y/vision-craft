@@ -310,6 +310,12 @@ export const ko: Dict = {
     doneEngine: "학습 엔진을 설치했습니다",
     doneComponent: (name: string) => `${name}을(를) 받았습니다`,
   },
+  // Temporary copy until the designer's (P4 plan, method 3).
+  quit: {
+    title: "학습 중입니다. 중지하고 끝내시겠습니까?",
+    confirm: "학습 중지하고 끝내기",
+    cancel: "취소",
+  },
   errors: {
     INVALID_INPUT: "허용되지 않는 값입니다.",
     DB: "데이터베이스에 저장하지 못했습니다.",

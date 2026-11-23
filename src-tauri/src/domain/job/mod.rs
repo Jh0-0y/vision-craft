@@ -122,6 +122,9 @@ struct Live {
     stop_requested: AtomicBool,
     deadline_hit: AtomicBool,
     ended: (Mutex<bool>, Condvar),
+    /// Set after the final status callback returned.
+    finished: (Mutex<bool>, Condvar),
+    kind: String,
 }
 
 impl Live {
@@ -182,6 +185,12 @@ impl Runner {
         winjob::assign(&child);
 
         let stdout = child.stdout.take().expect("piped");
+        let kind = spec
+            .start
+            .get("kind")
+            .and_then(|k| k.as_str())
+            .unwrap_or("")
+            .to_owned();
         let live = Arc::new(Live {
             stdin: Mutex::new(child.stdin.take()),
             child: Mutex::new(child),
@@ -191,6 +200,8 @@ impl Runner {
             stop_requested: AtomicBool::new(false),
             deadline_hit: AtomicBool::new(false),
             ended: (Mutex::new(false), Condvar::new()),
+            finished: (Mutex::new(false), Condvar::new()),
+            kind,
         });
         *cur = Some(live.clone());
         (live.on_event)(Event::Status(Status::Starting));
@@ -204,6 +215,8 @@ impl Runner {
             // Free the slot before the final status so a listener can start the next job.
             *slot.lock().unwrap() = None;
             (live.on_event)(Event::Status(status));
+            *live.finished.0.lock().unwrap() = true;
+            live.finished.1.notify_all();
         });
         Ok(())
     }
@@ -236,6 +249,20 @@ impl Runner {
 
     pub fn busy(&self) -> bool {
         self.cur.lock().unwrap().is_some()
+    }
+
+    /// The running job's `kind` (`train`, `tile`, `hello`, …).
+    pub fn kind(&self) -> Option<String> {
+        self.cur.lock().unwrap().as_ref().map(|l| l.kind.clone())
+    }
+
+    /// Blocks until the running job (if any) ended and its final status was reported.
+    pub fn wait_idle(&self) {
+        let Some(live) = self.cur.lock().unwrap().clone() else {
+            return;
+        };
+        let (done, cv) = &live.finished;
+        drop(cv.wait_while(done.lock().unwrap(), |d| !*d).unwrap());
     }
 
     /// App exit (`RunEvent::Exit`): no grace, the worker must not outlive the app.
@@ -594,6 +621,70 @@ case "$line" in *'"type":"stop"'*) echo '{"type":"done","job":"j","seq":2,"resul
         ) {}
         runner.stop();
         assert_eq!(final_status(&rx), Status::Done);
+    }
+
+    #[test]
+    fn wait_idle_returns_after_the_final_status() {
+        let dir = tempfile::tempdir().unwrap();
+        let runner = Runner::default();
+        runner.wait_idle(); // nothing running
+        let rx = run_in(
+            &runner,
+            dir.path(),
+            &script(
+                r#"echo '{"type":"progress","job":"j","seq":1,"batch_secs":0.1}'
+read line
+case "$line" in *'"type":"stop"'*) echo '{"type":"done","job":"j","seq":2,"result":{"stopped":true}}';; esac"#,
+            ),
+        );
+        assert_eq!(runner.kind().as_deref(), Some("hello"));
+        while !matches!(
+            rx.recv_timeout(Duration::from_secs(10)).unwrap(),
+            Event::Progress(_)
+        ) {}
+        runner.stop();
+        runner.wait_idle();
+        // The final status was already sent when wait_idle returned.
+        assert_eq!(
+            rx.try_iter()
+                .filter_map(|e| match e {
+                    Event::Status(s) if s.is_final() => Some(s),
+                    _ => None,
+                })
+                .last(),
+            Some(Status::Done)
+        );
+        assert!(!runner.busy());
+        assert_eq!(runner.kind(), None);
+    }
+
+    #[test]
+    fn wait_idle_on_a_worker_ignoring_stop_returns_after_the_kill() {
+        let dir = tempfile::tempdir().unwrap();
+        let runner = fast_runner();
+        let rx = run_in(
+            &runner,
+            dir.path(),
+            &script(
+                r#"echo '{"type":"progress","job":"j","seq":1,"batch_secs":0.1}'
+while read line; do :; done"#,
+            ),
+        );
+        while !matches!(
+            rx.recv_timeout(Duration::from_secs(10)).unwrap(),
+            Event::Progress(_)
+        ) {}
+        runner.stop();
+        runner.wait_idle();
+        assert_eq!(
+            rx.try_iter()
+                .filter_map(|e| match e {
+                    Event::Status(s) if s.is_final() => Some(s),
+                    _ => None,
+                })
+                .last(),
+            Some(Status::Killed)
+        );
     }
 
     #[test]
