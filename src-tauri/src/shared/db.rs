@@ -1,7 +1,7 @@
 //! Opens the SQLite database and applies migrations tracked by `PRAGMA user_version`.
 
 use crate::shared::error::{AppError, AppResult};
-use rusqlite::Connection;
+use rusqlite::{Connection, TransactionBehavior};
 use std::path::Path;
 
 /// One entry per schema version, applied in order. Never edit a shipped entry; append a new file.
@@ -28,6 +28,9 @@ pub fn open(path: &Path, migrations: &[&str]) -> AppResult<Connection> {
         std::fs::create_dir_all(parent)?;
     }
     let mut conn = Connection::open(path)?;
+    // Every `transaction()` takes the write lock up front: a deferred one that reads first and
+    // writes after another connection committed fails at once with SQLITE_BUSY, without waiting.
+    conn.set_transaction_behavior(TransactionBehavior::Immediate);
     conn.pragma_update(None, "foreign_keys", true)?;
     migrate(&mut conn, migrations)?;
     Ok(conn)
@@ -41,6 +44,7 @@ pub fn open_in_memory() -> AppResult<Connection> {
 #[cfg(test)]
 pub fn open_in_memory_with(migrations: &[&str]) -> AppResult<Connection> {
     let mut conn = Connection::open_in_memory()?;
+    conn.set_transaction_behavior(TransactionBehavior::Immediate);
     conn.pragma_update(None, "foreign_keys", true)?;
     migrate(&mut conn, migrations)?;
     Ok(conn)

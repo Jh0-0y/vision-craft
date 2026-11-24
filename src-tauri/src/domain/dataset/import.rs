@@ -91,7 +91,7 @@ pub fn expand(paths: &[PathBuf]) -> Vec<PathBuf> {
 pub type OnImported<'a> = dyn FnMut(&Connection, usize, &str, bool) -> AppResult<Applied> + 'a;
 
 /// Imports `files` into `dataset_id`. Stops between files when `cancel` is set; images already
-/// copied stay. `progress` is called after every file.
+/// copied stay. `progress` is called after every file is copied and after every batch is stored.
 #[allow(clippy::too_many_arguments)]
 pub fn run(
     root: &Path,
@@ -116,10 +116,9 @@ pub fn run(
     };
     let mut seen = HashSet::new();
     for (n, chunk) in files.chunks(BATCH).enumerate() {
-        // Immediate: the batch reads (hash lookup) before it writes, and a deferred transaction
-        // whose snapshot went stale meanwhile gets SQLITE_BUSY without waiting.
-        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let before = p.imported;
+        // Copy, hash and inspect outside the write lock, so other writes (label saves) get in
+        // between batches and wait at most one batch's inserts.
+        let mut ready = Vec::new();
         for (k, src) in chunk.iter().enumerate() {
             if cancel.load(Ordering::Relaxed) {
                 break;
@@ -128,10 +127,33 @@ pub fn run(
                 .file_name()
                 .map_or_else(|| src.to_string_lossy(), |n| n.to_string_lossy())
                 .into_owned();
-            let index = n * BATCH + k;
-            match import_one(
-                root, &rel_dir, &tx, dataset_id, src, &name, source, &mut seen,
-            ) {
+            match copy_one(root, &rel_dir, src, &mut seen) {
+                Ok(Some(c)) => ready.push((n * BATCH + k, name, c)),
+                Ok(None) => p.duplicates += 1,
+                Err(code) => p.rejected.push(Rejected { name, code }),
+            }
+            p.done += 1;
+            progress(&p);
+        }
+        if ready.is_empty() {
+            if cancel.load(Ordering::Relaxed) {
+                break;
+            }
+            continue;
+        }
+        // Immediate: the batch reads (hash lookup) before it writes, and a deferred transaction
+        // whose snapshot went stale meanwhile gets SQLITE_BUSY without waiting.
+        let tx = match conn.transaction_with_behavior(TransactionBehavior::Immediate) {
+            Ok(tx) => tx,
+            Err(e) => {
+                ready.iter().for_each(|(_, _, c)| discard(&c.part));
+                return Err(e.into());
+            }
+        };
+        let before = p.imported;
+        let mut ready = ready.into_iter();
+        let stored = ready.by_ref().try_for_each(|(index, name, copy)| {
+            match store_one(root, &rel_dir, &tx, dataset_id, &name, source, copy) {
                 Ok(Stored::New(id)) => {
                     on_imported(&tx, index, &id, false)?;
                     p.imported += 1;
@@ -146,16 +168,19 @@ pub fn run(
                     }
                 }
                 Ok(Stored::Hidden) => p.hidden += 1,
-                Ok(Stored::Duplicate) => p.duplicates += 1,
                 Err(code) => p.rejected.push(Rejected { name, code }),
             }
-            p.done += 1;
-            progress(&p);
+            AppResult::Ok(())
+        });
+        if let Err(e) = stored {
+            ready.for_each(|(_, _, c)| discard(&c.part));
+            return Err(e);
         }
         if p.imported > before {
             repository::bump_change_no(&tx, dataset_id)?;
         }
         tx.commit()?;
+        progress(&p);
         if cancel.load(Ordering::Relaxed) {
             break;
         }
@@ -167,42 +192,71 @@ enum Stored {
     New(String),
     Existing(String),
     Hidden,
-    Duplicate,
 }
 
-/// Same content (sha256 of the copy) as an image already in the dataset is not stored again, and
-/// content `seen` earlier in this import is skipped.
-#[allow(clippy::too_many_arguments)]
-fn import_one(
+/// A source copied into `.part` next to where it will live, not yet in the DB.
+struct Copied {
+    id: String,
+    part: PathBuf,
+    sha: String,
+    /// Kept for later: a file whose content is already in the dataset is never rejected.
+    inspected: Result<inspect::Inspected, Reject>,
+}
+
+fn discard(p: &Path) {
+    let _ = std::fs::remove_file(p);
+}
+
+/// Copies and checks `src` without the DB. `None`: same content (sha256 of the copy) as a file
+/// `seen` earlier in this import, skipped.
+fn copy_one(
+    root: &Path,
+    rel_dir: &str,
+    src: &Path,
+    seen: &mut HashSet<String>,
+) -> Result<Option<Copied>, Reject> {
+    let id = super::new_id();
+    let part = root.join(rel_dir).join(format!(".{id}.part"));
+    if std::fs::copy(src, &part).is_err() {
+        discard(&part);
+        return Err(Reject::Unreadable);
+    }
+    let Ok(sha) = sha256_file(&part) else {
+        discard(&part);
+        return Err(Reject::Unreadable);
+    };
+    if !seen.insert(sha.clone()) {
+        discard(&part);
+        return Ok(None);
+    }
+    let inspected = inspect::inspect(&part);
+    Ok(Some(Copied {
+        id,
+        part,
+        sha,
+        inspected,
+    }))
+}
+
+/// Same content as an image already in the dataset is not stored again.
+fn store_one(
     root: &Path,
     rel_dir: &str,
     conn: &Connection,
     dataset_id: &str,
-    src: &Path,
     name: &str,
     source: &str,
-    seen: &mut HashSet<String>,
+    c: Copied,
 ) -> Result<Stored, Reject> {
-    let id = super::new_id();
-    let part = root.join(rel_dir).join(format!(".{id}.part"));
-    let cleanup = |p: &Path| {
-        let _ = std::fs::remove_file(p);
-    };
-    if std::fs::copy(src, &part).is_err() {
-        cleanup(&part);
-        return Err(Reject::Unreadable);
-    }
-    let Ok(sha) = sha256_file(&part) else {
-        cleanup(&part);
-        return Err(Reject::Unreadable);
-    };
-    if !seen.insert(sha.clone()) {
-        cleanup(&part);
-        return Ok(Stored::Duplicate);
-    }
+    let Copied {
+        id,
+        part,
+        sha,
+        inspected,
+    } = c;
     match repository::find_by_hash(conn, dataset_id, &sha) {
         Ok(Some((id, hidden))) => {
-            cleanup(&part);
+            discard(&part);
             return Ok(if hidden {
                 Stored::Hidden
             } else {
@@ -211,14 +265,14 @@ fn import_one(
         }
         Ok(None) => {}
         Err(_) => {
-            cleanup(&part);
+            discard(&part);
             return Err(Reject::Unreadable);
         }
     }
-    let info = match inspect::inspect(&part) {
+    let info = match inspected {
         Ok(i) => i,
         Err(r) => {
-            cleanup(&part);
+            discard(&part);
             return Err(r);
         }
     };
@@ -232,10 +286,10 @@ fn import_one(
                 .map_err(|_| ())
         });
     if stored.is_err() {
-        cleanup(&part);
+        discard(&part);
         if dest.exists() {
             let _ = make_writable(&dest);
-            cleanup(&dest);
+            discard(&dest);
         }
         return Err(Reject::Unreadable);
     }
@@ -353,7 +407,7 @@ mod tests {
             &mut no_hook,
         )
         .unwrap();
-        assert_eq!((p.done, p.total, p.imported, calls), (5, 5, 2, 5));
+        assert_eq!((p.done, p.total, p.imported, calls), (5, 5, 2, 6)); // per file + per batch
         let mut codes: Vec<_> = p
             .rejected
             .iter()
@@ -531,6 +585,9 @@ mod tests {
                             "UPDATE datasets SET change_no = change_no + 1 WHERE id = ?1",
                             [&other],
                         );
+                        // A writer that never pauses starves the import's BEGIN past
+                        // busy_timeout (SQLite's busy handler sleeps); no app writer does that.
+                        std::thread::sleep(std::time::Duration::from_millis(1));
                     }
                 })
             };
@@ -554,6 +611,151 @@ mod tests {
             }
             std::fs::remove_dir_all(&root).unwrap();
         }
+    }
+
+    /// PM task 4-2: the six read-then-write transactions on another connection (label save,
+    /// negative, class rename/delete/merge, training set) never fail while a big import runs, and
+    /// one of them waits about one batch, not the whole import.
+    #[test]
+    fn other_writes_get_in_between_batches() {
+        use crate::domain::{labeling, training, workspace};
+        use std::time::{Duration, Instant};
+        let dir = tempfile::tempdir().unwrap();
+        let (root, src) = (dir.path().join("ws"), dir.path().join("src"));
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::create_dir_all(&root).unwrap();
+        let files: Vec<PathBuf> = (0..1500)
+            .map(|i| {
+                let p = src.join(format!("{i}.png"));
+                std::fs::write(&p, encode(Format::Png, 16 + i % 500, 12 + i / 500)).unwrap();
+                p
+            })
+            .collect();
+        let mut conn = workspace::open_conn(&root).unwrap();
+        let ds = crate::domain::dataset::create(&conn, "d").unwrap().id;
+        let other = crate::domain::dataset::create(&conn, "o").unwrap().id;
+        let cancel = AtomicBool::new(false);
+        let mine = &files[..2];
+        run(
+            &root,
+            &mut conn,
+            &other,
+            mine,
+            SOURCE_FILES,
+            &cancel,
+            |_| (),
+            &mut no_hook,
+        )
+        .unwrap();
+        let imgs: Vec<String> = conn
+            .prepare("SELECT id FROM images WHERE dataset_id = ?1 ORDER BY id")
+            .unwrap()
+            .query_map([&other], |r| r.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        let stop = std::sync::Arc::new(AtomicBool::new(false));
+        let writer = {
+            let (root, stop, other) = (root.clone(), stop.clone(), other.clone());
+            std::thread::spawn(move || {
+                let mut c = workspace::open_conn(&root).unwrap();
+                let mut fails: Vec<(&str, String)> = Vec::new();
+                let mut longest = Duration::ZERO;
+                let mut ops = 0;
+                let mut note = |what: &'static str, t: Instant, r: AppResult<()>| {
+                    longest = longest.max(t.elapsed());
+                    ops += 1;
+                    if let Err(e) = r {
+                        fails.push((what, e.to_string()));
+                    }
+                };
+                let mut n = 0;
+                while !stop.load(Ordering::Relaxed) {
+                    n += 1;
+                    let a = labeling::create_class(&c, &other, &format!("a{n}")).unwrap();
+                    let b = labeling::create_class(&c, &other, &format!("b{n}")).unwrap();
+                    let base = labeling::get(&c, &imgs[0]).unwrap().rev;
+                    let shape = labeling::Shape {
+                        class_id: a.id.clone(),
+                        geom: labeling::Geom::Box {
+                            x: 0.1,
+                            y: 0.1,
+                            w: 0.2,
+                            h: 0.2,
+                        },
+                    };
+                    let t = Instant::now();
+                    let r = labeling::save(&mut c, &imgs[0], base, &[shape], false).map(drop);
+                    note("save", t, r);
+                    let t = Instant::now();
+                    let r =
+                        labeling::set_negative(&mut c, &other, &imgs[1..], n % 2 == 1).map(drop);
+                    note("set_negative", t, r);
+                    let t = Instant::now();
+                    let set = training::NewTrainingSet {
+                        name: format!("s{n}"),
+                        dataset_id: other.clone(),
+                        seed: n,
+                        val_pct: 20,
+                        tile: None,
+                        bg_warn_pct: 50,
+                    };
+                    note(
+                        "training::create",
+                        t,
+                        training::create(&mut c, &set).map(drop),
+                    );
+                    let t = Instant::now();
+                    note(
+                        "rename_class",
+                        t,
+                        labeling::rename_class(&mut c, &b.id, &format!("c{n}")),
+                    );
+                    let t = Instant::now();
+                    let r = labeling::merge_class(&mut c, &a.id, &b.id).map(drop);
+                    note("merge_class", t, r);
+                    let t = Instant::now();
+                    note(
+                        "delete_class",
+                        t,
+                        labeling::delete_class(&mut c, &b.id).map(drop),
+                    );
+                }
+                (fails, longest, ops)
+            })
+        };
+        let started = Instant::now();
+        let p = run(
+            &root,
+            &mut conn,
+            &ds,
+            &files,
+            SOURCE_FILES,
+            &cancel,
+            |_| (),
+            &mut no_hook,
+        );
+        let import_took = started.elapsed();
+        stop.store(true, Ordering::Relaxed);
+        let (fails, longest, ops) = writer.join().unwrap();
+        let p = p.unwrap();
+        eprintln!("import {import_took:?}, {ops} writes, longest wait {longest:?}");
+        assert_eq!((p.imported, p.rejected.len()), (1500, 0));
+        let mut by_op = std::collections::BTreeMap::new();
+        for (what, _) in &fails {
+            *by_op.entry(*what).or_insert(0) += 1;
+        }
+        assert!(
+            fails.is_empty(),
+            "failed {by_op:?}, first: {:?}",
+            fails.first()
+        );
+        assert!(ops >= 60, "only {ops} writes got in during {import_took:?}");
+        // 15 batches: a write waiting for the whole import would take most of it.
+        assert!(
+            longest < import_took / 4,
+            "longest wait {longest:?} of {import_took:?}"
+        );
     }
 
     #[test]

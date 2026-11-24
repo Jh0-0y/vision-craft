@@ -388,13 +388,14 @@ pub fn import(
     class_ids: &[String],
     opts: Options,
     cancel: &AtomicBool,
-    progress: impl FnMut(&Progress),
+    mut progress: impl FnMut(&Progress),
 ) -> AppResult<Progress> {
     // Images from before hashes existed must be found too.
     import::fill_hashes(root, conn, Some(dataset_id))?;
     let import_id = super::new_id();
     repository::insert_import(conn, &import_id, dataset_id, &scan.root.to_string_lossy())?;
     let files: Vec<PathBuf> = scan.items.iter().map(|i| i.image.clone()).collect();
+    let mut committed = 0;
     let result = import::run(
         root,
         conn,
@@ -402,7 +403,11 @@ pub fn import(
         &files,
         SOURCE_YOLO,
         cancel,
-        progress,
+        |p| {
+            // Progress only shows counts of stored batches, so this is what got committed.
+            committed = p.imported + p.attached + p.replaced;
+            progress(p);
+        },
         &mut |c, i, id, existing| {
             let labels = incoming(c, &scan.items[i], class_ids, id, opts)?;
             let new = labels.as_ref().map(|(s, n)| (s.as_slice(), *n));
@@ -428,7 +433,11 @@ pub fn import(
         },
     );
     // Labels point at the row; images don't, so keep it for new images even without labels.
-    let wrote = matches!(&result, Ok(p) if p.imported + p.attached + p.replaced > 0);
+    // An error keeps the row too when earlier batches already wrote.
+    let wrote = match &result {
+        Ok(p) => p.imported + p.attached + p.replaced > 0,
+        Err(_) => committed > 0,
+    };
     if !wrote && let Err(e) = repository::delete_import_if_unused(conn, &import_id) {
         log::warn!("dropping the empty import record failed: {e}");
     }
@@ -932,6 +941,36 @@ mod tests {
         yolo_in(&mut w, false);
         assert!(repository::delete_empty_dataset(&mut w.conn, &w.ds).is_err());
         assert_eq!(counts(&w), (3, 3, 2, 2));
+    }
+
+    /// PM task 4-2 check 3: an error in a later batch keeps the import row of the images the
+    /// earlier batches stored; an error before anything was stored leaves no row.
+    #[test]
+    fn failed_import_keeps_the_row_when_a_batch_was_stored() {
+        let run_with = |labeled: usize| {
+            let mut w = ws();
+            put(&w.src, "data.yaml", b"names: [car]");
+            for i in 0..=labeled {
+                put(&w.src, &format!("images/{i:03}.png"), &png(i as u32));
+            }
+            // The only label points at a class that doesn't exist: writing it fails.
+            put(
+                &w.src,
+                &format!("labels/{labeled:03}.txt"),
+                b"0 0.5 0.5 0.1 0.1\n",
+            );
+            let s = scan(&w.src).unwrap();
+            let opts = Options {
+                negative_when_missing: false,
+                replace: false,
+            };
+            let cancel = AtomicBool::new(false);
+            let ids = ["no-such-class".to_string()];
+            assert!(import(&w.ws, &mut w.conn, &w.ds, &s, &ids, opts, &cancel, |_| ()).is_err());
+            (imports(&w), counts(&w).0)
+        };
+        assert_eq!(run_with(100), (1, 100)); // the second batch failed
+        assert_eq!(run_with(5), (0, 0)); // the first one did
     }
 
     /// Images added with plain import get their labels from the folder (check 2).
