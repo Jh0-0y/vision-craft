@@ -84,11 +84,12 @@ export const en = {
     skippedCount: (n: number) =>
       n === 1 ? "Skipped 1 file" : `Skipped ${n} files`,
     skipped: (n: number) => `Skipped ${n}:`,
-    importAgain: (existing: number, hidden: number) =>
+    importAgain: (existing: number, hidden: number, duplicates: number) =>
       "Not imported again: " +
       [
         existing > 0 && `${existing} already here`,
         hidden > 0 && `${hidden} same as a hidden image`,
+        duplicates > 0 && `${duplicates} duplicates in the folder`,
       ]
         .filter(Boolean)
         .join(", ") +
@@ -123,6 +124,8 @@ export const en = {
       attachLabels: (n: number) => `Labels added to unlabeled images: ${n}`,
       differLabels: (n: number) => `Different labels: ${n}`,
       hiddenSame: (n: number) => `Same as a hidden image: ${n} (not imported)`,
+      duplicates: (n: number) =>
+        `Duplicates in the folder: ${n} (only the first is imported)`,
       replaceLabels: (n: number) =>
         `Replace the labels of ${n} with the imported ones`,
       countsMayChange: "You changed the connections, so the counts may differ.",

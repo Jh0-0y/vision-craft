@@ -130,6 +130,7 @@ export function usePickYoloFolder() {
 }
 
 export function useImportYolo() {
+  const queryClient = useQueryClient();
   const { mutate, isPending } = useMutation<
     string,
     AppError,
@@ -138,10 +139,13 @@ export function useImportYolo() {
       targets: ClassTarget[];
       negativeWhenMissing: boolean;
       replaceLabels: boolean;
+      newDataset: boolean;
     }
   >({
     mutationKey: ["dataset", "importYolo"],
     mutationFn: importYolo,
+    // A dataset made for a failed start is gone again.
+    onError: () => queryClient.invalidateQueries({ queryKey: ["dataset"] }),
   });
 
   return { importYolo: mutate, isLoading: isPending };

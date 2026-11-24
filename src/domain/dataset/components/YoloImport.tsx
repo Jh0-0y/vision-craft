@@ -104,6 +104,7 @@ export default function YoloImport({
         targets: targets(),
         negativeWhenMissing: missingAsNegative,
         replaceLabels,
+        newDataset: datasetId === null,
       },
       { onSuccess: close },
     );
@@ -116,6 +117,7 @@ export default function YoloImport({
 
   return (
     <Dialog
+      width="var(--sheet-width-wide)"
       title={y.title(preview.folderName)}
       description={y.splitNote}
       onClose={close}
@@ -190,6 +192,7 @@ export default function YoloImport({
         <li>{y.withBoxes(s.withBoxes)}</li>
         <li>{y.emptyLabels(s.emptyLabels)}</li>
         <li>{y.missingLabels(s.missingLabels, missingAsNegative)}</li>
+        {preview.duplicates > 0 && <li>{y.duplicates(preview.duplicates)}</li>}
       </ul>
       {(s.unusableLabels > 0 ||
         s.skippedLines > 0 ||

@@ -5,8 +5,9 @@ use super::inspect::{self, Reject};
 use super::repository;
 use crate::domain::workspace::MEDIA_DIR;
 use crate::shared::error::{AppError, AppResult};
-use rusqlite::Connection;
+use rusqlite::{Connection, TransactionBehavior};
 use serde::Serialize;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -31,6 +32,8 @@ pub struct Progress {
     pub existing: usize,
     /// Same content as a hidden image: not added again, its labels left alone.
     pub hidden: usize,
+    /// Same content as a file before it in this import: skipped, only the first one counts.
+    pub duplicates: usize,
     /// Of `existing`: labels the same or nothing to import.
     pub unchanged: usize,
     /// Of `existing`: had no labels, the imported ones went on.
@@ -111,8 +114,11 @@ pub fn run(
         total: files.len(),
         ..Progress::default()
     };
+    let mut seen = HashSet::new();
     for (n, chunk) in files.chunks(BATCH).enumerate() {
-        let tx = conn.transaction()?;
+        // Immediate: the batch reads (hash lookup) before it writes, and a deferred transaction
+        // whose snapshot went stale meanwhile gets SQLITE_BUSY without waiting.
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let before = p.imported;
         for (k, src) in chunk.iter().enumerate() {
             if cancel.load(Ordering::Relaxed) {
@@ -123,7 +129,9 @@ pub fn run(
                 .map_or_else(|| src.to_string_lossy(), |n| n.to_string_lossy())
                 .into_owned();
             let index = n * BATCH + k;
-            match import_one(root, &rel_dir, &tx, dataset_id, src, &name, source) {
+            match import_one(
+                root, &rel_dir, &tx, dataset_id, src, &name, source, &mut seen,
+            ) {
                 Ok(Stored::New(id)) => {
                     on_imported(&tx, index, &id, false)?;
                     p.imported += 1;
@@ -138,6 +146,7 @@ pub fn run(
                     }
                 }
                 Ok(Stored::Hidden) => p.hidden += 1,
+                Ok(Stored::Duplicate) => p.duplicates += 1,
                 Err(code) => p.rejected.push(Rejected { name, code }),
             }
             p.done += 1;
@@ -158,9 +167,12 @@ enum Stored {
     New(String),
     Existing(String),
     Hidden,
+    Duplicate,
 }
 
-/// Same content (sha256 of the copy) as an image already in the dataset is not stored again.
+/// Same content (sha256 of the copy) as an image already in the dataset is not stored again, and
+/// content `seen` earlier in this import is skipped.
+#[allow(clippy::too_many_arguments)]
 fn import_one(
     root: &Path,
     rel_dir: &str,
@@ -169,6 +181,7 @@ fn import_one(
     src: &Path,
     name: &str,
     source: &str,
+    seen: &mut HashSet<String>,
 ) -> Result<Stored, Reject> {
     let id = super::new_id();
     let part = root.join(rel_dir).join(format!(".{id}.part"));
@@ -183,6 +196,10 @@ fn import_one(
         cleanup(&part);
         return Err(Reject::Unreadable);
     };
+    if !seen.insert(sha.clone()) {
+        cleanup(&part);
+        return Ok(Stored::Duplicate);
+    }
     match repository::find_by_hash(conn, dataset_id, &sha) {
         Ok(Some((id, hidden))) => {
             cleanup(&part);
@@ -436,7 +453,7 @@ mod tests {
             .unwrap()
         };
         let p = go(&[a.clone(), copy, b.clone()]);
-        assert_eq!((p.imported, p.existing, p.unchanged), (2, 1, 1));
+        assert_eq!((p.imported, p.existing, p.duplicates), (2, 0, 1));
         let p = go(&[a, b]);
         assert_eq!((p.imported, p.existing), (0, 2));
         let n: i64 = e
@@ -482,6 +499,61 @@ mod tests {
             .query_row("SELECT sha256 FROM images", [], |r| r.get(0))
             .unwrap();
         assert_eq!(sha, sha256_file(&a).unwrap());
+    }
+
+    /// PM review of 46e0a29: another connection committing while a batch runs must not drop files
+    /// (the batch used to read before its first write and lose its WAL snapshot).
+    #[test]
+    fn writes_from_another_connection_drop_nothing() {
+        use crate::domain::workspace;
+        let dir = tempfile::tempdir().unwrap();
+        let (root, src) = (dir.path().join("ws"), dir.path().join("src"));
+        std::fs::create_dir_all(&src).unwrap();
+        let files: Vec<PathBuf> = (0..300)
+            .map(|i| {
+                let p = src.join(format!("{i}.png"));
+                std::fs::write(&p, encode(Format::Png, 16 + i, 12)).unwrap();
+                p
+            })
+            .collect();
+        for round in 0..10 {
+            std::fs::create_dir_all(&root).unwrap();
+            let mut conn = workspace::open_conn(&root).unwrap();
+            let ds = crate::domain::dataset::create(&conn, "d").unwrap().id;
+            let other = crate::domain::dataset::create(&conn, "o").unwrap().id;
+            let stop = std::sync::Arc::new(AtomicBool::new(false));
+            let writer = {
+                let (root, stop) = (root.clone(), stop.clone());
+                std::thread::spawn(move || {
+                    let c = workspace::open_conn(&root).unwrap();
+                    while !stop.load(Ordering::Relaxed) {
+                        let _ = c.execute(
+                            "UPDATE datasets SET change_no = change_no + 1 WHERE id = ?1",
+                            [&other],
+                        );
+                    }
+                })
+            };
+            let p = run(
+                &root,
+                &mut conn,
+                &ds,
+                &files,
+                SOURCE_FILES,
+                &AtomicBool::new(false),
+                |_| (),
+                &mut no_hook,
+            );
+            stop.store(true, Ordering::Relaxed);
+            writer.join().unwrap();
+            let p = p.unwrap();
+            assert_eq!((p.imported, p.rejected.len()), (300, 0), "round {round}");
+            drop(conn);
+            for f in std::fs::read_dir(root.join(MEDIA_DIR).join(&ds)).unwrap() {
+                let _ = make_writable(&f.unwrap().path());
+            }
+            std::fs::remove_dir_all(&root).unwrap();
+        }
     }
 
     #[test]

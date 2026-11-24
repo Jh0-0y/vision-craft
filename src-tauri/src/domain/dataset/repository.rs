@@ -135,6 +135,27 @@ pub fn insert_import(conn: &Connection, id: &str, dataset_id: &str, folder: &str
     Ok(())
 }
 
+/// Drops an import row no label revision points at.
+pub fn delete_import_if_unused(conn: &Connection, id: &str) -> AppResult<()> {
+    conn.execute(
+        "DELETE FROM imports WHERE id = ?1
+           AND NOT EXISTS (SELECT 1 FROM label_revisions WHERE import_id = ?1)",
+        [id],
+    )?;
+    Ok(())
+}
+
+/// Deletes a dataset with nothing in it, with its classes and import rows. Anything else that
+/// points at it (images, videos, training sets …) makes a foreign key fail and nothing changes.
+pub fn delete_empty_dataset(conn: &mut Connection, id: &str) -> AppResult<()> {
+    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    tx.execute("DELETE FROM imports WHERE dataset_id = ?1", [id])?;
+    tx.execute("DELETE FROM classes WHERE dataset_id = ?1", [id])?;
+    tx.execute("DELETE FROM datasets WHERE id = ?1", [id])?;
+    tx.commit()?;
+    Ok(())
+}
+
 /// Returns how many images were newly hidden.
 pub fn hide_image(
     conn: &Connection,

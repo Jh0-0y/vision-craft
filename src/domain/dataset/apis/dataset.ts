@@ -66,6 +66,8 @@ export async function importYolo(args: {
   targets: ClassTarget[];
   negativeWhenMissing: boolean;
   replaceLabels: boolean;
+  /** `datasetId` was made for this import: Rust deletes it again if the import fails. */
+  newDataset: boolean;
 }) {
   return call<string>("import_yolo", args);
 }

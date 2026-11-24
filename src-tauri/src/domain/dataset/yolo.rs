@@ -376,8 +376,9 @@ fn incoming(
     ))
 }
 
-/// Imports `scan` into `dataset_id`, recording the import (ADR-011 decision 1). `class_ids[n]`
-/// is the class for YOLO class number `n`. Runs on its own connection like [`import::run`].
+/// Imports `scan` into `dataset_id`, recording the import (ADR-011 decision 1) when it wrote an
+/// image or labels. `class_ids[n]` is the class for YOLO class number `n`. Runs on its own
+/// connection like [`import::run`].
 #[allow(clippy::too_many_arguments)]
 pub fn import(
     root: &Path,
@@ -394,7 +395,7 @@ pub fn import(
     let import_id = super::new_id();
     repository::insert_import(conn, &import_id, dataset_id, &scan.root.to_string_lossy())?;
     let files: Vec<PathBuf> = scan.items.iter().map(|i| i.image.clone()).collect();
-    import::run(
+    let result = import::run(
         root,
         conn,
         dataset_id,
@@ -425,7 +426,13 @@ pub fn import(
                 Judged::Differ => Applied::Differ,
             })
         },
-    )
+    );
+    // Labels point at the row; images don't, so keep it for new images even without labels.
+    let wrote = matches!(&result, Ok(p) if p.imported + p.attached + p.replaced > 0);
+    if !wrote && let Err(e) = repository::delete_import_if_unused(conn, &import_id) {
+        log::warn!("dropping the empty import record failed: {e}");
+    }
+    result
 }
 
 /// Preview counts against a dataset, with classes connected by name (the preview's default).
@@ -446,6 +453,12 @@ pub fn hash_items(scan: &Scan) -> Vec<Option<String>> {
         .iter()
         .map(|i| import::sha256_file(&i.image).ok())
         .collect()
+}
+
+/// Items with the same content as one before them: the import skips them ([`Progress::duplicates`]).
+pub fn duplicates(hashes: &[Option<String>]) -> usize {
+    let mut seen = HashSet::new();
+    hashes.iter().flatten().filter(|h| !seen.insert(*h)).count()
 }
 
 /// What importing `scan` into `dataset_id` would do. `hashes` from [`hash_items`]; the dataset's
@@ -478,13 +491,12 @@ pub fn compare(
             a.new_images += 1;
             continue;
         };
+        // Like the import: only the first of the same content in the folder counts.
+        if !seen.insert(sha.clone()) {
+            continue;
+        }
         match repository::find_by_hash(conn, dataset_id, sha)? {
-            None if seen.insert(sha.clone()) => a.new_images += 1,
-            // The same image twice in the folder: the second finds the first.
-            None => {
-                a.existing += 1;
-                a.unchanged += 1;
-            }
+            None => a.new_images += 1,
             Some((_, true)) => a.hidden += 1,
             Some((id, false)) => {
                 a.existing += 1;
@@ -744,6 +756,12 @@ mod tests {
         )
     }
 
+    fn imports(w: &Ws) -> i64 {
+        w.conn
+            .query_row("SELECT COUNT(*) FROM imports", [], |r| r.get(0))
+            .unwrap()
+    }
+
     fn revs_of(w: &Ws, name: &str) -> i64 {
         w.conn
             .query_row(
@@ -782,9 +800,11 @@ mod tests {
             .unwrap();
         assert_eq!(Path::new(&folder), w.src);
 
+        // Nothing written: no import record (PM piece 4-1).
         let p = yolo_in(&mut w, false);
         assert_eq!((p.imported, p.existing, p.unchanged), (0, 3, 3));
         assert_eq!(counts(&w), (3, 3, 2, 2));
+        assert_eq!(imports(&w), 1);
 
         // a.txt now has two boxes: kept by default …
         put(
@@ -807,6 +827,7 @@ mod tests {
             (0, 2, 1, 0)
         );
         assert_eq!(counts(&w), (3, 3, 2, 2));
+        assert_eq!(imports(&w), 1);
 
         // … replaced when asked: one more revision on a only.
         let p = yolo_in(&mut w, true);
@@ -816,6 +837,7 @@ mod tests {
         );
         assert_eq!(counts(&w), (3, 4, 2, 3));
         assert_eq!(revs_of(&w, "a.png"), 2);
+        assert_eq!(imports(&w), 2);
 
         // Once more: nothing, not even the dataset's change number.
         let change_no = |w: &Ws| -> i64 {
@@ -828,6 +850,88 @@ mod tests {
         assert_eq!((p.imported, p.unchanged, p.replaced), (0, 3, 0));
         assert_eq!(counts(&w), (3, 4, 2, 3));
         assert_eq!(change_no(&w), before);
+        assert_eq!(imports(&w), 2);
+
+        // Cancelled before anything went in: no record either.
+        let s = scan(&w.src).unwrap();
+        let classes: Vec<String> = labeling::classes(&w.conn, &w.ds)
+            .unwrap()
+            .into_iter()
+            .map(|c| c.id)
+            .collect();
+        let p = import(
+            &w.ws,
+            &mut w.conn,
+            &w.ds,
+            &s,
+            &classes,
+            Options::default(),
+            &AtomicBool::new(true),
+            |_| (),
+        )
+        .unwrap();
+        assert_eq!(p.done, 0);
+        assert_eq!(imports(&w), 2);
+    }
+
+    /// The same image twice in one folder with different labels: only the first counts, in the
+    /// preview and the import alike, so replacing again never flips between the two (PM 4-1).
+    #[test]
+    fn same_image_twice_in_the_folder_uses_the_first() {
+        let mut w = ws();
+        put(&w.src, "data.yaml", b"names: [car, person]");
+        put(&w.src, "images/train/a.png", &png(0));
+        put(&w.src, "labels/train/a.txt", b"0 0.5 0.5 0.5 0.5\n");
+        put(&w.src, "images/val/a.png", &png(0));
+        put(&w.src, "labels/val/a.txt", b"1 0.2 0.2 0.1 0.1\n");
+        let s = scan(&w.src).unwrap();
+        assert_eq!(duplicates(&hash_items(&s)), 1);
+        let a = against(&mut w);
+        assert_eq!((a.new_images, a.existing), (1, 0));
+        let p = yolo_in(&mut w, false);
+        assert_eq!((p.imported, p.duplicates, p.existing), (1, 1, 0));
+        assert_eq!(counts(&w), (1, 1, 2, 1));
+        for _ in 0..3 {
+            let a = against(&mut w);
+            assert_eq!(
+                (a.new_images, a.existing, a.unchanged, a.differ),
+                (0, 1, 1, 0)
+            );
+            let p = yolo_in(&mut w, true);
+            assert_eq!(
+                (p.duplicates, p.existing, p.unchanged, p.replaced),
+                (1, 1, 1, 0)
+            );
+            assert_eq!(counts(&w), (1, 1, 2, 1));
+        }
+        // The kept labels are the first file's (class car).
+        let class: String = w
+            .conn
+            .query_row(
+                "SELECT c.name FROM annotations a JOIN classes c ON c.id = a.class_id",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(class, "car");
+    }
+
+    /// A dataset made for a YOLO import that failed goes away; one with images stays (PM 4-1).
+    #[test]
+    fn empty_dataset_is_deleted_after_a_failed_import() {
+        let mut w = ws();
+        sample(&w);
+        let targets = [labeling::ClassTarget::New { name: "car".into() }];
+        labeling::resolve_targets(&w.conn, &w.ds, &targets).unwrap();
+        repository::insert_import(&w.conn, "imp", &w.ds, "/x").unwrap();
+        repository::delete_empty_dataset(&mut w.conn, &w.ds).unwrap();
+        assert!(!repository::dataset_exists(&w.conn, &w.ds).unwrap());
+
+        let mut w = ws();
+        sample(&w);
+        yolo_in(&mut w, false);
+        assert!(repository::delete_empty_dataset(&mut w.conn, &w.ds).is_err());
+        assert_eq!(counts(&w), (3, 3, 2, 2));
     }
 
     /// Images added with plain import get their labels from the folder (check 2).

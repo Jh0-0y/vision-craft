@@ -16,8 +16,8 @@ export default function Dialog({
   onClose,
 }: Readonly<{
   kind?: "sheet" | "alert";
-  /** Overrides the kind's width in px (S05b sheet is 520). */
-  width?: number;
+  /** Overrides the kind's width: px (S05b sheet is 520) or a CSS value such as a token. */
+  width?: number | string;
   title: ReactNode;
   description?: ReactNode;
   footer?: ReactNode;

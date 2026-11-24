@@ -54,6 +54,8 @@ export interface ImportEvent {
   existing: number;
   /** Same content as a hidden image: not added again. */
   hidden: number;
+  /** Same content as a file before it in this import: only the first went in. */
+  duplicates: number;
   /** Of `existing`: labels the same or nothing to import. */
   unchanged: number;
   /** Of `existing`: had no labels, the imported ones went on. */
@@ -102,6 +104,8 @@ export interface YoloPreview {
   problem: YoloProblem | null;
   classes: YoloClass[];
   summary: YoloSummary;
+  /** Images with the same content as one before them in the folder: only the first goes in. */
+  duplicates: number;
   /** What importing into the dataset would do (classes connected by name); `null` for a new dataset. */
   against: YoloAgainst | null;
 }

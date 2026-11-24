@@ -7,7 +7,7 @@ use crate::app::state::AppState;
 use crate::domain::labeling::{self, ClassTarget};
 use crate::domain::workspace;
 use crate::shared::error::{AppError, AppResult};
-use rusqlite::Connection;
+use rusqlite::{Connection, TransactionBehavior};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -68,6 +68,7 @@ struct ImportEvent<'a> {
     imported: usize,
     existing: usize,
     hidden: usize,
+    duplicates: usize,
     unchanged: usize,
     attached: usize,
     differ: usize,
@@ -97,6 +98,7 @@ impl<'a> ImportEvent<'a> {
             imported: p.imported,
             existing: p.existing,
             hidden: p.hidden,
+            duplicates: p.duplicates,
             unchanged: p.unchanged,
             attached: p.attached,
             differ: p.differ,
@@ -277,6 +279,8 @@ pub struct YoloPreview {
     problem: Option<Problem>,
     classes: Vec<YoloClass>,
     summary: Summary,
+    /// Images with the same content as one before them in the folder: only the first goes in.
+    duplicates: usize,
     /// What importing into `dataset_id` would do; `None` for a new dataset.
     against: Option<Against>,
 }
@@ -304,8 +308,9 @@ pub async fn pick_yolo_folder(
     pending.lock().unwrap().remove(window.label());
     Ok(Some(match yolo::scan(&root) {
         Ok(scan) => {
+            let hashes = yolo::hash_items(&scan);
             let against = match dataset_id {
-                Some(ds) => Some(against(&app, &ds, &scan)?),
+                Some(ds) => Some(against(&app, &ds, &scan, &hashes)?),
                 None => None,
             };
             let preview = YoloPreview {
@@ -313,6 +318,7 @@ pub async fn pick_yolo_folder(
                 problem: None,
                 classes: scan.classes.clone(),
                 summary: scan.summary.clone(),
+                duplicates: yolo::duplicates(&hashes),
                 against,
             };
             pending
@@ -326,12 +332,18 @@ pub async fn pick_yolo_folder(
             problem: Some(problem),
             classes: Vec::new(),
             summary: Summary::default(),
+            duplicates: 0,
             against: None,
         },
     }))
 }
 
-fn against(app: &AppHandle, dataset_id: &str, scan: &yolo::Scan) -> AppResult<Against> {
+fn against(
+    app: &AppHandle,
+    dataset_id: &str,
+    scan: &yolo::Scan,
+    hashes: &[Option<String>],
+) -> AppResult<Against> {
     let root = {
         let state = app.state::<AppState>();
         let guard = state.workspace.read().unwrap();
@@ -339,19 +351,56 @@ fn against(app: &AppHandle, dataset_id: &str, scan: &yolo::Scan) -> AppResult<Ag
     };
     let mut conn = workspace::open_conn(&root)?;
     import::fill_hashes(&root, &mut conn, Some(dataset_id))?;
-    let hashes = yolo::hash_items(scan);
-    yolo::compare(&conn, dataset_id, scan, &hashes)
+    yolo::compare(&conn, dataset_id, scan, hashes)
 }
 
 /// Imports the folder this window read last. `targets` maps each YOLO class number to a class.
+/// `new_dataset`: the page made `dataset_id` for this import, so it is deleted again when the
+/// import fails before anything went in.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 pub fn import_yolo(
     app: AppHandle,
+    state: State<AppState>,
     window: Window,
     dataset_id: String,
     targets: Vec<ClassTarget>,
     negative_when_missing: bool,
     replace_labels: bool,
+    new_dataset: bool,
+) -> AppResult<String> {
+    let started = start_yolo(
+        &app,
+        &window,
+        dataset_id.clone(),
+        targets,
+        negative_when_missing,
+        replace_labels,
+        new_dataset,
+    );
+    if started.is_err() && new_dataset {
+        let guard = state.workspace.read().unwrap();
+        if let Some(ws) = guard.as_ref() {
+            discard_empty(&mut ws.conn.lock().unwrap(), &dataset_id);
+        }
+    }
+    started
+}
+
+fn discard_empty(conn: &mut Connection, dataset_id: &str) {
+    if let Err(e) = super::repository::delete_empty_dataset(conn, dataset_id) {
+        log::warn!("keeping dataset {dataset_id} after a failed import: {e}");
+    }
+}
+
+fn start_yolo(
+    app: &AppHandle,
+    window: &Window,
+    dataset_id: String,
+    targets: Vec<ClassTarget>,
+    negative_when_missing: bool,
+    replace_labels: bool,
+    new_dataset: bool,
 ) -> AppResult<String> {
     let pending = &app.state::<Imports>().yolo;
     let scan = pending
@@ -366,17 +415,24 @@ pub fn import_yolo(
         )));
     }
     let ds = dataset_id.clone();
-    start_with(&app, dataset_id, move |root, conn, cancel, progress| {
-        let class_ids = {
-            let tx = conn.transaction()?;
-            let ids = labeling::resolve_targets(&tx, &ds, &targets)?;
-            tx.commit()?;
-            ids
+    start_with(app, dataset_id, move |root, conn, cancel, progress| {
+        let work = |conn: &mut Connection| {
+            let class_ids = {
+                let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+                let ids = labeling::resolve_targets(&tx, &ds, &targets)?;
+                tx.commit()?;
+                ids
+            };
+            let opts = yolo::Options {
+                negative_when_missing,
+                replace: replace_labels,
+            };
+            yolo::import(root, conn, &ds, &scan, &class_ids, opts, cancel, progress)
         };
-        let opts = yolo::Options {
-            negative_when_missing,
-            replace: replace_labels,
-        };
-        yolo::import(root, conn, &ds, &scan, &class_ids, opts, cancel, progress)
+        let result = work(conn);
+        if result.is_err() && new_dataset {
+            discard_empty(conn, &ds);
+        }
+        result
     })
 }

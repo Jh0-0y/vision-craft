@@ -85,10 +85,11 @@ export const ko: Dict = {
     importStopped: (n: number) => `취소했습니다. ${n}장을 가져왔습니다.`,
     skippedCount: (n: number) => `파일 ${n}개 건너뜀`,
     skipped: (n: number) => `${n}개는 건너뛰었습니다:`,
-    importAgain: (existing: number, hidden: number) =>
+    importAgain: (existing: number, hidden: number, duplicates: number) =>
       [
         existing > 0 && `이미 있던 ${existing}장`,
         hidden > 0 && `숨긴 이미지와 같은 ${hidden}장`,
+        duplicates > 0 && `폴더 안 중복 ${duplicates}장`,
       ]
         .filter(Boolean)
         .join(", ") + "은 다시 넣지 않았습니다.",
@@ -121,6 +122,7 @@ export const ko: Dict = {
       attachLabels: (n: number) => `라벨 없던 이미지에 라벨 붙임 ${n}장`,
       differLabels: (n: number) => `라벨 다름 ${n}장`,
       hiddenSame: (n: number) => `숨긴 이미지와 같음 ${n}장 (넣지 않음)`,
+      duplicates: (n: number) => `폴더 안 중복 ${n}장 (처음 것만 넣음)`,
       replaceLabels: (n: number) => `라벨이 다른 ${n}장을 가져온 라벨로 바꾸기`,
       countsMayChange: "연결을 바꿔 수가 달라질 수 있습니다.",
       pickAnother: "다른 폴더 고르기…",
