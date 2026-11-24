@@ -9,6 +9,7 @@ from pathlib import Path
 
 from .check import Rejected, check_checkpoint
 from .loaded import check_loaded
+from .setstate import guard
 
 # Path-type training args. `model` keeps only its file name (an app-chosen name).
 PATH_KEYS = ("data", "project", "name", "save_dir", "cfg", "source", "tracker", "distill_model", "resume")
@@ -18,6 +19,7 @@ NAME_KEYS = ("model",)
 def _load(path: Path):
     import torch
 
+    guard()
     return torch.load(path, map_location="cpu", weights_only=True)
 
 

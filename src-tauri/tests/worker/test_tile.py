@@ -85,6 +85,20 @@ class Tile(unittest.TestCase):
             self.assertTrue(self.np.array_equal(self.cv2.imread(str(dst)), px), dst.name)
         self.assertEqual(sorted(self.tmp.glob("*.tmp.png")), [])
 
+    def test_korean_folder(self):
+        """Tiles are written with imencode + Python's open (cv2.imwrite takes an ANSI path on Windows)."""
+        d = self.tmp / "한글 폴더"
+        d.mkdir()
+        src = self.image("한글 폴더/원본.png", 100, 50)
+        img = self.cv2.imread(str(src))
+        items = [{"src": str(src), "dst": str(d / f"조각{i}.png"), "x": x, "y": 0, "w": 50, "h": 50}
+                 for i, x in enumerate((0, 50))]
+        out = self.run_list(items)
+        self.assertEqual(out["result"], {"written": 2, "stopped": False})
+        for it in items:
+            px = img[0:50, it["x"]:it["x"] + 50]
+            self.assertTrue(self.np.array_equal(self.cv2.imread(it["dst"]), px), it["dst"])
+
     def test_tile_outside_the_image_is_data_error(self):
         src = str(self.image("s.png", 100, 50))
         for x, y, w, h in ((0, 0, 101, 50), (0, 1, 100, 50), (99, 0, 2, 2)):

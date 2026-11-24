@@ -74,7 +74,7 @@ def check_start(start: dict) -> tuple[list[dict], list[dict], dict]:
     if out.exists() or not out.parent.is_dir():
         raise bad("out must be a new file in an existing folder")
     try:
-        images = json.loads(Path(start["images"]).read_text())
+        images = json.loads(Path(start["images"]).read_text(encoding="utf-8"))
     except (OSError, ValueError) as e:
         raise bad(f"images: {e}") from e
     if not isinstance(images, list) or not all(
@@ -127,6 +127,7 @@ def run(start: dict, emit, stop) -> dict:
                         lines[x["id"]] = {"id": x["id"], "error": e.fields.get("reason", "unreadable")}
                         errors += 1
                 found = {k: [] for k in imgs}  # id -> per model (xyxy, score, names)
+                ran = 0
                 for i, (m, yolo) in enumerate(zip(models, opened)):
                     if stop.is_set():
                         break
@@ -144,8 +145,9 @@ def run(start: dict, emit, stop) -> dict:
                     per_model[i]["secs"] = round(per_model[i]["secs"] + secs, 4)
                     emit({"type": "progress", "stage": "model", "model": i, "done": done, "total": len(images),
                           "batch_secs": round(secs, 4), "boxes": total_boxes})
-                if stop.is_set():
-                    break  # this batch is dropped whole: an image is written with every model or not at all
+                    ran += 1
+                if ran < len(models):
+                    break  # stopped mid-batch: dropped whole, an image is written with every model or not at all
                 for k, img in imgs.items():
                     H, W = img.shape[:2]
                     if many:
@@ -164,6 +166,8 @@ def run(start: dict, emit, stop) -> dict:
                 done += len(part)
                 emit({"type": "progress", "stage": "write", "done": done, "total": len(images),
                       "batch_secs": round(time.monotonic() - tb, 4), "boxes": total_boxes})
+                if stop.is_set():
+                    break  # a batch every model finished is kept; the next one is not started
     except JobFailed:
         raise
     except Exception as e:  # noqa: BLE001

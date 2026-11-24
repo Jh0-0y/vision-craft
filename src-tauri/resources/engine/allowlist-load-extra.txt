@@ -1,2 +1,5 @@
 ultralytics.nn.modules.block.C2f	yolov8
 ultralytics.nn.modules.block.DFL	yolo11,yolov8
+ultralytics.nn.modules.block.A2C2f	yolo12
+ultralytics.nn.modules.block.AAttn	yolo12
+ultralytics.nn.modules.block.ABlock	yolo12

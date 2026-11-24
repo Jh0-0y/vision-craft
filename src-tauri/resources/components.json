@@ -45,6 +45,96 @@
     "version": "v8.4.0"
   },
   {
+    "name": "yolo11n",
+    "kind": "weight",
+    "filename": "yolo11n.pt",
+    "url": "https://github.com/ultralytics/assets/releases/download/v8.4.0/yolo11n.pt",
+    "bytes": 5613764,
+    "sha256": "0ebbc80d4a7680d14987a577cd21342b65ecfd94632bd9a8da63ae6417644ee1",
+    "version": "v8.4.0"
+  },
+  {
+    "name": "yolo11s",
+    "kind": "weight",
+    "filename": "yolo11s.pt",
+    "url": "https://github.com/ultralytics/assets/releases/download/v8.4.0/yolo11s.pt",
+    "bytes": 19313732,
+    "sha256": "85a76fe86dd8afe384648546b56a7a78580c7cb7b404fc595f97969322d502d5",
+    "version": "v8.4.0"
+  },
+  {
+    "name": "yolo11m",
+    "kind": "weight",
+    "filename": "yolo11m.pt",
+    "url": "https://github.com/ultralytics/assets/releases/download/v8.4.0/yolo11m.pt",
+    "bytes": 40684120,
+    "sha256": "d5ffc1a674953a08e11a8d21e022781b1b23a19b730afc309290bd9fb5305b95",
+    "version": "v8.4.0"
+  },
+  {
+    "name": "yolo11l",
+    "kind": "weight",
+    "filename": "yolo11l.pt",
+    "url": "https://github.com/ultralytics/assets/releases/download/v8.4.0/yolo11l.pt",
+    "bytes": 51387343,
+    "sha256": "9ebd0e09d59811db4b1d61e2bc6730649608b1ac47f8dd01e2da6bca7c20023f",
+    "version": "v8.4.0"
+  },
+  {
+    "name": "yolo11x",
+    "kind": "weight",
+    "filename": "yolo11x.pt",
+    "url": "https://github.com/ultralytics/assets/releases/download/v8.4.0/yolo11x.pt",
+    "bytes": 114636239,
+    "sha256": "7bc158aa95c0ebfdd87f70f01653c1131b93e92522dbe15c228bcd742e773a24",
+    "version": "v8.4.0"
+  },
+  {
+    "name": "yolo12n",
+    "kind": "weight",
+    "filename": "yolo12n.pt",
+    "url": "https://github.com/ultralytics/assets/releases/download/v8.4.0/yolo12n.pt",
+    "bytes": 5595063,
+    "sha256": "419ff3dca37d69bacc93a50fa0c186a1c6f9fe62fae0f108b0872829689e9ca6",
+    "version": "v8.4.0"
+  },
+  {
+    "name": "yolo12s",
+    "kind": "weight",
+    "filename": "yolo12s.pt",
+    "url": "https://github.com/ultralytics/assets/releases/download/v8.4.0/yolo12s.pt",
+    "bytes": 19006455,
+    "sha256": "e915c2c4286e3f6f8610ef106fa3f94a7b8c19b30eccede5887e22c33ef75f58",
+    "version": "v8.4.0"
+  },
+  {
+    "name": "yolo12m",
+    "kind": "weight",
+    "filename": "yolo12m.pt",
+    "url": "https://github.com/ultralytics/assets/releases/download/v8.4.0/yolo12m.pt",
+    "bytes": 40904955,
+    "sha256": "4c6d179786eddf6134ee469ae2f4ce04cbe4e9d1a47d6b669d9cd6b9c6c513d8",
+    "version": "v8.4.0"
+  },
+  {
+    "name": "yolo12l",
+    "kind": "weight",
+    "filename": "yolo12l.pt",
+    "url": "https://github.com/ultralytics/assets/releases/download/v8.4.0/yolo12l.pt",
+    "bytes": 53699086,
+    "sha256": "0babd8dc8f775bb64bb052debdff3d8b9e9b57efa9d7bfa11c84bb82c3fec336",
+    "version": "v8.4.0"
+  },
+  {
+    "name": "yolo12x",
+    "kind": "weight",
+    "filename": "yolo12x.pt",
+    "url": "https://github.com/ultralytics/assets/releases/download/v8.4.0/yolo12x.pt",
+    "bytes": 119322638,
+    "sha256": "682ce8dadee004dbe964950f1bf3eda451671815a6ed62db80b398916b9b7c6f",
+    "version": "v8.4.0"
+  },
+  {
     "name": "arial",
     "kind": "font",
     "filename": "Arial.ttf",

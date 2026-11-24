@@ -34,6 +34,9 @@ def emit(m):
         stop.set()
 print(json.dumps(autolabel.run(json.loads(sys.argv[2]), emit, stop)))
 """
+# Sets stop when the last model has finished the second batch, before that batch is written.
+STOP_AFTER_LAST_MODEL = STOP_AFTER_TWO.replace(
+    'm.get("stage") == "write" and m["done"] >= 2 *', 'm.get("stage") == "model" and m["done"] >= 1 *')
 SLICE = {"tile": 64, "stride": 48, "match": "ios", "threshold": 0.5}
 
 
@@ -130,6 +133,35 @@ class Autolabel(EngineCase):
         r = json.loads(self.py(STOP_AFTER_TWO, str(WORKER), json.dumps({"max_bytes": 805_306_368, **s})).splitlines()[-1])
         self.assertEqual((r["stopped"], r["done"], r["total"]), (True, 6, 14))
         self.assertEqual([x["id"] for x in self.lines(s)], list(range(6)))
+
+    def test_stop_after_every_model_keeps_that_batch(self):
+        s = self.start(images=self.paths() * 2, batch=3)
+        r = json.loads(self.py(STOP_AFTER_LAST_MODEL, str(WORKER), json.dumps({"max_bytes": 805_306_368, **s}))
+                       .splitlines()[-1])
+        self.assertEqual((r["stopped"], r["done"], r["total"]), (True, 6, 14))
+        self.assertEqual([x["id"] for x in self.lines(s)], list(range(6)))
+
+    def test_korean_folder_in_a_cp949_locale(self):
+        """Korean Windows reads text in cp949 unless told otherwise (V2 review: bad_start).
+        LC_ALL=ko_KR.CP949 makes this Python's stdin and default file encoding cp949 too."""
+        import shutil
+        from pathlib import Path
+
+        d = self.tmp / "한글 폴더"
+        d.mkdir(exist_ok=True)
+        imgs = [shutil.copy(p, d / f"사진{i}.png") for i, p in enumerate(self.paths()[:3])]
+        w = shutil.copy(self.w, d / "가중치.pt")
+        m = {"weights": str(w), "cleaned": True, "imgsz": 64, "iou": 0.7, "max_det": 300, "map": {"0": "상자"},
+             "slice": None}
+        s = self.start(models=[m], images=[str(x) for x in imgs])
+        s["out"] = str(d / "결과.jsonl")
+        Path(s["images"]).write_text(json.dumps([{"id": i, "path": str(p)} for i, p in enumerate(imgs)],
+                                                ensure_ascii=False), encoding="utf-8")
+        msgs = self.job(s, env={"LC_ALL": "ko_KR.CP949"})
+        self.assertEqual(msgs[-1]["type"], "done", msgs[-1])
+        self.assertEqual((msgs[-1]["result"]["done"], msgs[-1]["result"]["errors"]), (3, 0))
+        lines = [json.loads(x) for x in Path(s["out"]).read_text(encoding="utf-8").splitlines()]
+        self.assertEqual({b["cls"] for x in lines for b in x["boxes"]}, {"상자"})
 
     def test_stopped_before_start_writes_nothing(self):
         s = self.start()

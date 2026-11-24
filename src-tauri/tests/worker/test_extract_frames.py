@@ -188,6 +188,34 @@ class ExtractFrames(unittest.TestCase):
         self.assertEqual((r["reason"], r["frame"]), ("frame_shape", 30))
         self.assertEqual(list(out.iterdir()), [])
 
+    def test_korean_folder_without_narrow_path_calls(self):
+        """As on Windows, where OpenCV opens and writes by ANSI path: a non-ASCII path given to
+        cv2.VideoCapture or cv2.imwrite fails here, so the job must not hand them one."""
+        import cv2
+        import numpy as np
+
+        d = Path(self.dir, "한글 폴더")
+        d.mkdir(exist_ok=True)
+        video = Path(shutil.copy(self.v["cfr30.mp4"], d / "영상.mp4"))
+        real = cv2.VideoCapture
+
+        def narrow(src, *a):
+            if isinstance(src, str) and not src.isascii():
+                raise AssertionError(f"path given to OpenCV: {src}")
+            return real(src, *a)
+
+        refuse = mock.Mock(side_effect=AssertionError("cv2.imwrite used"))
+        with mock.patch.object(cv2, "VideoCapture", narrow), mock.patch.object(cv2, "imwrite", refuse):
+            r, msgs, out = self.run_job("cfr30.mp4", every=10, src=video)
+        self.assertEqual((r["stopped"], r["saved"]), (False, 6), r)
+        frames = self.decoded("cfr30.mp4")
+        for i in range(0, 60, 10):
+            self.assertTrue(np.array_equal(cv2.imread(str(out / f"{i:08d}.png")), frames[i]))
+
+    def test_missing_video_cannot_open(self):
+        r, _, out = self.run_job("cfr30.mp4", src=Path(self.dir, "없는 영상.mp4"))
+        self.assertEqual((r["failed"], r["reason"]), ("data_error", "cannot_open"))
+
     def test_stop_leaves_nothing(self):
         r, msgs, out = self.run_job("cfr30.mp4", stop=StopAfter(20))
         self.assertEqual(r, {"stopped": True, "cleaned": True})

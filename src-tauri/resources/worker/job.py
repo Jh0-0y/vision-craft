@@ -16,3 +16,19 @@ class JobFailed(Exception):
         self.code = code
         self.message = message
         self.fields = fields
+
+
+def write_png(path, img) -> bool:
+    """`cv2.imwrite` with a path that works on Windows too: imwrite takes a narrow (ANSI) path
+    there, so a non-ASCII folder fails. False when encoding or writing fails, like imwrite."""
+    import cv2
+
+    ok, png = cv2.imencode(".png", img)
+    if not ok:
+        return False
+    try:
+        with open(path, "wb") as f:
+            f.write(png.tobytes())
+    except OSError:
+        return False
+    return True

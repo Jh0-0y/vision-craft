@@ -3,13 +3,17 @@ file's choosing. Call it right after the load, before any forward pass.
 
 Stages 0-5 allow only listed classes, but a listed callable (an `nn.SiLU` instance, say) can
 still be stored as a hook, as an instance attribute Ultralytics calls (`forward`,
-`criterion`, ...), or as a module hidden outside `_modules`. Those are refused here.
+`criterion`, ...), as a class or function inside a list/tuple/dict (security V7 W2), or as a
+module hidden outside `_modules`. Those are refused here, and so is an oversized container.
 The ten normal checkpoints (official yolo26 n-x, yolo11n, yolov8n, trained best/last, a
 stopped last) have none of them: no hooks, no callable instance attribute, every module
 inside `ema`/`model` (measured 2026-11-23).
 """
 
 from .check import MAX_NAMES, Rejected
+
+# W2: per container. Normal checkpoints hold at most 600 (yolo11, measured 2026-11-24).
+MAX_ITEMS = 100_000
 
 
 def _module_type():
@@ -47,13 +51,21 @@ def check_loaded(obj) -> Rejected | None:
             for key, value in vars(o).items():
                 if "hook" in key and value:
                     bad.append(f"{key}:{where}")
+                    continue  # reported once, not again for each hook inside
                 elif callable(value):
                     bad.append(f"{key}:{where}")
                 todo.append((value, f"{where}.{key}"))
-        elif isinstance(o, dict):
-            todo += [(v, f"{where}[{k!r}]") for k, v in o.items()]
-        elif isinstance(o, (list, tuple, set, frozenset)):
-            todo += [(v, f"{where}[{i}]") for i, v in enumerate(o)]
+        elif isinstance(o, (dict, list, tuple, set, frozenset)):
+            if len(o) > MAX_ITEMS:
+                bad.append(f"items:{where}")
+                continue
+            pairs = ([(k, f"{where}[key]") for k in o] + [(v, f"{where}[{k!r}]") for k, v in o.items()]
+                     if isinstance(o, dict) else [(v, f"{where}[{i}]") for i, v in enumerate(o)])
+            for v, at in pairs:
+                # W2: a class or function inside a container (Ultralytics calls `self.m[i](x)`).
+                if isinstance(v, type) or (callable(v) and not isinstance(v, Module)):
+                    bad.append(f"callable:{at}")
+            todo += pairs
         elif hasattr(o, "__dict__") and not isinstance(o, type):
             todo += [(v, f"{where}.{k}") for k, v in vars(o).items()]
     bad.sort()

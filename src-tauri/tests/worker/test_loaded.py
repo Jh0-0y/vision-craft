@@ -70,6 +70,30 @@ class CheckLoaded(unittest.TestCase):
         self.assertIn("_forward_hooks:1", r.names)
         self.assertIn("_forward_pre_hooks:2", r.names)
 
+    def test_class_inside_a_container(self):
+        """W2: a list attribute of listed classes (Ultralytics calls `self.m[i](x)`) is refused."""
+        m = self.tiny()
+        m[0].__dict__["helpers"] = [nn.Identity, nn.SiLU]
+        m[2].__dict__["table"] = {"a": nn.Identity}
+        r = self.check(load_like_worker(self.saved(m))["model"])
+        self.assertEqual((r.stage, r.reason), (6, "unsafe"))
+        self.assertIn("callable:0.helpers[0]", r.names)
+        self.assertIn("callable:0.helpers[1]", r.names)
+        self.assertIn("callable:2.table['a']", r.names)
+
+    def test_plain_values_in_containers_pass(self):
+        m = self.tiny()
+        m[0].__dict__["sizes"] = [1, 2.0, "x", (3, 4), {"k": [5]}, torch.zeros(2)]
+        self.assertIsNone(self.check(load_like_worker(self.saved(m))["model"]))
+
+    def test_oversized_container(self):
+        from safeload.loaded import MAX_ITEMS
+
+        m = self.tiny()
+        m[0].__dict__["many"] = [0] * (MAX_ITEMS + 1)
+        r = self.check(load_like_worker(self.saved(m))["model"])
+        self.assertEqual((r.stage, r.reason, r.names), (6, "unsafe", ("items:0.many",)))
+
     def test_listed_object_as_forward(self):
         m = self.tiny()
         m[0].__dict__["forward"] = nn.Identity()  # what a crafted pickle's BUILD would set

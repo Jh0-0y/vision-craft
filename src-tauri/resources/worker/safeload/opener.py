@@ -11,6 +11,7 @@ from job import JobFailed
 from . import finish
 from .check import Rejected, check_checkpoint
 from .loaded import check_loaded
+from .setstate import BadState, guard
 
 MAX_CLASSES = 1000
 MAX_NAME = 200  # characters
@@ -31,8 +32,11 @@ def open_checked(path: Path, max_bytes: int, cleaned: bool) -> dict:
         raise rejected(r)
     import torch
 
+    guard()
     try:
         ckpt = torch.load(path, map_location="cpu", weights_only=True)
+    except BadState as e:  # W1: a listed class's __setstate__ refused its state
+        raise rejected(Rejected(6, "unsafe", (str(e),))) from e
     except Exception as e:  # noqa: BLE001  passed our static stages but torch refused: no known reason
         raise rejected(Rejected(6, "unknown", (type(e).__name__,))) from e
     if r := check_loaded(ckpt):

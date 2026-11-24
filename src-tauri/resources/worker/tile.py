@@ -10,7 +10,7 @@ import os
 import time
 from pathlib import Path
 
-from job import JobFailed
+from job import JobFailed, write_png
 
 EVERY = 0.2  # seconds between progress messages
 
@@ -56,7 +56,7 @@ def run(start: dict, emit, stop) -> dict:
                 raise JobFailed("data_error", f"{src}: tile {x},{y},{w},{h} outside {W}x{H}", src=src)
             dst = Path(t["dst"])
             tmp = dst.with_name(dst.name + ".tmp.png")
-            if not cv2.imwrite(str(tmp), img[y:y + h, x:x + w]):
+            if not write_png(tmp, img[y:y + h, x:x + w]):
                 raise JobFailed("data_error", f"{dst}: cannot write", src=src)
             os.replace(tmp, dst)
             written += 1

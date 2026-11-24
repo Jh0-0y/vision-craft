@@ -16,7 +16,7 @@ import shutil
 import time
 from pathlib import Path
 
-from job import JobFailed
+from job import JobFailed, write_png
 
 EVERY = 0.2  # seconds between progress messages (and free-disk checks)
 CHUNK = 1000  # or this many new frames
@@ -135,11 +135,36 @@ def opened(cap, probe: dict) -> tuple[int, int, dict]:
     return w, h, {k: [a, b] for k, (a, b, ok) in checks.items() if not ok}
 
 
+class Capture:
+    """`cv2.VideoCapture` reading through an open file. OpenCV's FFMPEG backend takes a narrow
+    (ANSI) path on Windows, so a non-ASCII folder can't be opened by name. OpenCV doesn't keep
+    the file object alive (freeing it first crashes the process), so it lives here and is
+    closed after the capture in `release`."""
+
+    def __init__(self, video: Path):
+        import cv2
+
+        self.file = open(video, "rb")
+        try:
+            self.cap = cv2.VideoCapture(self.file, cv2.CAP_FFMPEG, [])
+        except BaseException:
+            self.file.close()
+            raise
+
+    def release(self) -> None:
+        self.cap.release()
+        self.file.close()
+
+    def __getattr__(self, name):
+        return getattr(self.cap, name)
+
+
 def open_video(video: Path, probe: dict, limits: dict):
     """(capture, width, height after rotation), checked against `probe` and the size limits."""
-    import cv2
-
-    cap = cv2.VideoCapture(str(video), cv2.CAP_FFMPEG)
+    try:
+        cap = Capture(video)
+    except OSError as e:
+        raise fail("cannot_open", f"cannot open: {e.strerror}", src=str(video)) from e
     try:
         if not cap.isOpened():
             raise fail("cannot_open", "cannot open", src=str(video))
@@ -216,7 +241,7 @@ def run(start: dict, emit, stop) -> dict:
                 skipped += 1
             elif img is not None:
                 dst, tmp = out / f"{n:08d}.png", out / f"{n:08d}.tmp.png"
-                if not cv2.imwrite(str(tmp), img):
+                if not write_png(tmp, img):
                     raise fail("cannot_write", f"{dst}: cannot write", dst=str(dst))
                 os.replace(tmp, dst)
                 written.append(dst)

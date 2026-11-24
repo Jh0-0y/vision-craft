@@ -45,6 +45,9 @@ stop = threading.Event()  # jobs check this between batches
 
 
 def read_stdin() -> None:  # 3
+    # The app writes UTF-8; a Windows pipe would otherwise be read in the ANSI code page (cp949),
+    # breaking non-ASCII paths in `start`. -I ignores PYTHONUTF8, so set it here.
+    sys.stdin.reconfigure(encoding="utf-8")
     for line in sys.stdin:
         msg = json.loads(line)
         if msg.get("type") == "stop":
