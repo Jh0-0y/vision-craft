@@ -271,7 +271,7 @@ fn run_within(
     }
 }
 
-enum Ran<T> {
+pub(crate) enum Ran<T> {
     Done(T),
     Failed,
     TimedOut,
@@ -280,7 +280,7 @@ enum Ran<T> {
 
 /// Runs `ffprobe` (no shell, empty environment) with `read` consuming its stdout on a thread,
 /// killing it after `timeout` or once `stop` is set. A copy outside the workspace is never passed here.
-fn spawn_read<T: Send + 'static>(
+pub(crate) fn spawn_read<T: Send + 'static>(
     ffprobe: &Path,
     args: Vec<OsString>,
     timeout: Duration,

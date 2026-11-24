@@ -14,6 +14,7 @@ const errors = {
   STALE_LABELS: "stale",
   JOB_BUSY: "busy",
   FFMPEG_MISSING: "no ffmpeg",
+  FFMPEG_BROKEN: "ffmpeg broken",
   VIDEO_REJECTED: "bad video",
   NETWORK: "network",
   CHECKSUM: "checksum",

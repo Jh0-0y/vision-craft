@@ -1,6 +1,6 @@
 //! Thin Tauri adapters over the components domain API.
 
-use super::{Component, Progress};
+use super::{Component, Kind, Progress};
 use crate::app::state::AppState;
 use crate::shared::error::{AppError, AppResult};
 use serde::Serialize;
@@ -59,8 +59,7 @@ pub fn download_component(
     }
     std::thread::spawn(move || {
         let mut last = Instant::now();
-        let total = c.bytes;
-        let result = super::install(&app.state::<AppState>().db, &data, &c, |done| {
+        let mut emit = |done: u64, total: u64| {
             if last.elapsed() >= Duration::from_millis(150) || done == total {
                 last = Instant::now();
                 let _ = app.emit(
@@ -72,7 +71,13 @@ pub fn download_component(
                     },
                 );
             }
-        });
+        };
+        let db = &app.state::<AppState>().db;
+        let result = if c.kind == Kind::Ffmpeg {
+            super::ffmpeg::install(db, &data, &c, &mut emit)
+        } else {
+            super::install(db, &data, &c, |done| emit(done, c.bytes))
+        };
         app.state::<Downloads>().0.lock().unwrap().remove(&c.name);
         if let Err(e) = &result {
             log::warn!("download {} failed: {e}", c.name);

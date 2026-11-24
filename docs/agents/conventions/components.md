@@ -7,10 +7,14 @@ description: 가중치·글꼴·ffmpeg·학습 엔진을 받아 두는 규칙과
 
 ## 규칙
 - 받을 것의 목록은 `src-tauri/resources/components.json` 하나다. 항목마다 `name`, `kind`(`weight`, `font`, `ffmpeg`), `filename`, `url`(아직 안 주면 `null`), `version`, `bytes`, `sha256`. 코드에 주소나 해시를 박지 않는다.
-  - 실행 파일 여러 개가 한 폴더에 있어야 하는 것(ffmpeg)은 `executables`(예: `["ffmpeg", "ffprobe"]`, Windows는 `.exe`를 붙여 찾음)를 적는다. 그 파일이 모두 있으면 누가 두었든 "설치됨"이다.
-  - OS마다 받을 파일이 다른 것은 `platforms`(`macos-aarch64`, `windows-x86_64`)에 `url`·`bytes`·`sha256`을 적는다. ffmpeg은 배포 위치가 정해질 때까지 모두 `null`이고 화면은 "준비 중"이다.
-- ffmpeg은 `components::ffmpeg`로만 찾는다(`components/ffmpeg/`의 `ffmpeg`·`ffprobe`). 없으면 `FFMPEG_MISSING`. 개발할 때는 그 폴더에 이 컴퓨터의 ffmpeg 두 파일을 링크해 둔다. 시험은 `VC_FFPROBE`(그리고 보안 시료 폴더 `VC_P6_SAMPLES`)로 경로를 받는다.
-- 받기는 `components::install`만 쓴다.
+  - ffmpeg은 버전을 고정하지 않고 이 OS의 최신 빌드를 받는다(대표님 2026-11-24). 항목의 `platforms`(`macos-aarch64`, `windows-x86_64`)에 배포처 `kind`와 `base`만 적고, 받을 주소·크기·sha256은 받을 때 배포처에서 읽는다. 이 OS 항목이 없으면 화면은 "준비 중"이다.
+    - `riedl`(macOS arm64): `<base>ffmpeg.zip`·`ffprobe.zip`이 빌드 주소로 넘겨 주고, 그 주소 뒤에 `.sha256`이 있다. 두 파일이 같은 빌드여야 한다.
+    - `btbn`(Windows x64): `<base>checksums.sha256`에서 가장 새 `ffmpeg-n<V>-latest-win64-lgpl-<V>.zip`을 고르고, zip 안의 `bin/ffmpeg.exe`·`ffprobe.exe`만 꺼낸다.
+- ffmpeg 설치(`components::ffmpeg::install`): 받기(이어 받기, 배포처 sha256 대조) → OS의 `tar`(macOS `/usr/bin/tar`, Windows `%SystemRoot%\System32\tar.exe`)로 목록을 보고 절대 경로·`..`가 있으면 거부 → 두 프로그램만 꺼내 보통 파일인지 확인, 0755 → 실행 확인(`-version`이 5.1 이상, 이 OS 인코더 `h264_videotoolbox`/`h264_mf`, h264·hevc·vp9·av1 디코더) → `components/ffmpeg.new/`를 `components/ffmpeg/`로 바꾸고 두 파일의 sha256을 `components` 표에 적는다. 어느 단계든 실패하면 하던 것을 지우고 `FFMPEG_BROKEN`(이유 포함)이나 `NETWORK`·`CHECKSUM`·`NO_SPACE`를 낸다. 있던 ffmpeg은 새것이 다 통과할 때만 바뀐다.
+- ffmpeg은 `components::ffmpeg(conn, data)`로만 찾는다. 쓰기 전마다 두 파일이 설치 때 적은 sha256과 같은지 본다(크기·수정 시각이 지난번과 같으면 앱이 켜져 있는 동안 다시 재지 않는다). 다르거나 없으면 `FFMPEG_MISSING`. 손으로 둔 파일은 기록이 없으니 쓰지 않는다. 개발할 때도 설치 화면에서 받는다.
+- 시험은 `VC_FFMPEG`·`VC_FFPROBE`(그리고 보안 시료 폴더 `VC_P6_SAMPLES`)로 경로를 받는다. 실제 받기는 `cargo test -- --ignored real_ffmpeg`(`VC_KEEP_FFMPEG=<폴더>`면 그 폴더의 `components/ffmpeg/`에 남긴다).
+- 받는 중인 ffmpeg zip은 `components/ffmpeg-download/<sha256>.zip(.part)`에 두고, 최신 빌드가 바뀌면 옛 `.part`는 버린다.
+- 가중치·글꼴 받기는 `components::install`만 쓴다.
   - `<파일>.part`에 받고, 다시 받으면 `Range`로 이어 받는다. 서버가 200으로 답하면 처음부터 받는다. `Content-Range`가 맞지 않으면 실패.
   - 다 받으면 크기와 sha256이 목록과 같을 때만 이름을 바꾼다. 다르면 `.part`를 지우고 `CHECKSUM`.
   - 받기 전에 남은 공간을 보고 모자라면 `NO_SPACE`.

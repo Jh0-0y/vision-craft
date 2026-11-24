@@ -843,6 +843,8 @@ export const ko: Dict = {
   errors: {
     FFMPEG_MISSING:
       "동영상 처리 도구(ffmpeg)가 없습니다. 설치 페이지에서 설치해 주세요.",
+    FFMPEG_BROKEN:
+      "받은 ffmpeg을 쓸 수 없어 설치하지 않았습니다. 다시 시도해 주세요.",
     VIDEO_REJECTED: "이 동영상은 넣을 수 없습니다.",
     INVALID_INPUT: "허용되지 않는 값입니다.",
     DB: "데이터베이스에 저장하지 못했습니다.",

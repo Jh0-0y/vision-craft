@@ -873,6 +873,8 @@ export const en = {
   errors: {
     FFMPEG_MISSING:
       "The video tool (ffmpeg) is not installed. Install it on the Install page.",
+    FFMPEG_BROKEN:
+      "The downloaded ffmpeg can't be used, so it wasn't installed. Try again.",
     VIDEO_REJECTED: "This video can't be imported.",
     INVALID_INPUT: "That value isn't allowed.",
     DB: "Couldn't save to the database.",

@@ -29,9 +29,9 @@ const RESERVE: u64 = crate::domain::video::RESERVE;
 const CONVERT_STALL: Duration = Duration::from_secs(60);
 
 #[cfg(target_os = "windows")]
-const ENCODER: &str = "h264_mf";
+pub(crate) const ENCODER: &str = "h264_mf";
 #[cfg(not(target_os = "windows"))]
-const ENCODER: &str = "h264_videotoolbox";
+pub(crate) const ENCODER: &str = "h264_videotoolbox";
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]

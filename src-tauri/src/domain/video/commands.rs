@@ -70,7 +70,10 @@ pub(crate) fn data_dir(app: &AppHandle) -> AppResult<std::path::PathBuf> {
 #[tauri::command]
 pub async fn pick_video(app: AppHandle, dataset_id: String) -> AppResult<Option<Picked>> {
     jobs::installed(&app)?;
-    let (_, ffprobe) = components::ffmpeg(&data_dir(&app)?)?;
+    let (_, ffprobe) = components::ffmpeg(
+        &app.state::<AppState>().db.lock().unwrap(),
+        &data_dir(&app)?,
+    )?;
     let active = Active::take(&app)?;
     app.state::<StagedVideos>().0.lock().unwrap().clear();
     let root = with_conn(&app.state::<AppState>().workspace, |ws, _| {

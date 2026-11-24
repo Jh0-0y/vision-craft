@@ -18,6 +18,7 @@ import { ProgressBar } from "@/shared/components/ui/Feedback";
 import Icon from "@/shared/components/ui/Icon";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 import { formatBytes } from "@/utils/bytes";
+import { errorMessage } from "@/utils/errorMessage";
 
 type Downloads = ReturnType<typeof useDownloads>;
 type EngineInstall = ReturnType<typeof useEngineInstall>;
@@ -280,7 +281,7 @@ function OldNote({ title, text }: Readonly<{ title: string; text: string }>) {
   );
 }
 
-/** S17: ffmpeg for video import. No download address yet → "coming soon". */
+/** S17: ffmpeg for video import, the latest build for this OS. "Coming soon" on other OSes. */
 function FfmpegCard({
   ffmpeg,
   downloads,
@@ -289,11 +290,40 @@ function FfmpegCard({
   const { remove } = useDeleteComponent();
   const { name, installed } = ffmpeg;
   const p = downloads.progress[name];
+  const failed = p ? undefined : downloads.failed[name];
 
   let side;
   if (p) {
     side = (
-      <ProgressBar value={p.done} max={p.total} label={t.install.ffmpeg} />
+      <>
+        <span className={styles.bar}>
+          <ProgressBar value={p.done} max={p.total} label={t.install.ffmpeg} />
+        </span>
+        {/* The size is known only after the source answers. */}
+        {p.total > 0 && (
+          <span className={styles.size}>
+            {t.install.progress(formatBytes(p.done), formatBytes(p.total))}
+          </span>
+        )}
+      </>
+    );
+  } else if (failed) {
+    side = (
+      <>
+        <span
+          className={`${styles.chip} ${failed.code === "NO_SPACE" ? styles.warn : styles.danger}`}
+        >
+          <Icon name="alert-triangle" size="sm" />
+          {t.install.failed}
+        </span>
+        <Button
+          variant="primary"
+          icon="refresh"
+          onClick={() => downloads.download(name)}
+        >
+          {t.install.retry}
+        </Button>
+      </>
     );
   } else if (installed === "yes") {
     side = (
@@ -321,6 +351,11 @@ function FfmpegCard({
       <div className={styles.body}>
         <b>{t.install.ffmpeg}</b>
         <p className={styles.desc}>{t.install.ffmpegDesc}</p>
+        {failed && (
+          <p className={styles.desc} role="alert" title={failed.message}>
+            {errorMessage(failed, t.errors)}
+          </p>
+        )}
       </div>
       <div className={styles.side}>{side}</div>
     </section>

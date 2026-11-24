@@ -47,6 +47,10 @@ pub enum AppError {
     /// Video import needs our ffmpeg (`components/ffmpeg/`) and it isn't there.
     #[error("ffmpeg is not installed")]
     FfmpegMissing,
+    /// The downloaded ffmpeg can't be used (won't run, too old, missing a codec, bad archive);
+    /// the message says why and nothing was installed.
+    #[error("ffmpeg can't be used: {0}")]
+    FfmpegBroken(String),
     /// The video failed a check (ADR-004 decision 17); `reason` says which, the copy is gone.
     #[error("video rejected: {reason}")]
     VideoRejected { reason: String },
@@ -106,6 +110,7 @@ impl AppError {
             AppError::Cancelled => "CANCELLED",
             AppError::EngineMissing => "ENGINE_MISSING",
             AppError::FfmpegMissing => "FFMPEG_MISSING",
+            AppError::FfmpegBroken(_) => "FFMPEG_BROKEN",
             AppError::VideoRejected { .. } => "VIDEO_REJECTED",
             AppError::JobFailed(_) => "JOB_FAILED",
             AppError::SetFilesMissing => "SET_FILES_MISSING",

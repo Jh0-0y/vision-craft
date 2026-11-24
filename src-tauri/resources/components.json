@@ -69,18 +69,15 @@
     "url": null,
     "bytes": 0,
     "sha256": "",
-    "version": "",
-    "executables": ["ffmpeg", "ffprobe"],
+    "version": "latest",
     "platforms": {
       "macos-aarch64": {
-        "url": null,
-        "bytes": 0,
-        "sha256": ""
+        "kind": "riedl",
+        "base": "https://ffmpeg.martin-riedl.de/redirect/latest/macos/arm64/release/"
       },
       "windows-x86_64": {
-        "url": null,
-        "bytes": 0,
-        "sha256": ""
+        "kind": "btbn",
+        "base": "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/"
       }
     }
   }

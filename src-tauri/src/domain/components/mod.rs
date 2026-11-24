@@ -1,10 +1,11 @@
 //! Files the app downloads itself: start weights and the Ultralytics fonts (ADR-002 decisions 6, 7, 21),
-//! and the place of our ffmpeg (`components/ffmpeg/`, used when its two programs are there).
+//! and our ffmpeg ([`ffmpeg`], the latest build for this OS).
 //!
 //! A file downloads to `<file>.part`, resumes with `Range`, and moves into place only when
 //! its size and sha256 match `resources/components.json` (security review fix 4).
 
 pub mod commands;
+pub mod ffmpeg;
 mod model;
 mod repository;
 
@@ -35,31 +36,19 @@ pub fn dest(data: &Path, c: &Component) -> PathBuf {
     match c.kind {
         Kind::Weight => data.join("components").join("weights").join(&c.filename),
         Kind::Font => ultralytics_dir(data).join(&c.filename),
-        Kind::Ffmpeg => data.join("components").join("ffmpeg"),
+        Kind::Ffmpeg => ffmpeg::dir(data),
     }
 }
 
-/// `dest/<name>` with the OS's program suffix.
+/// `dir/<name>` with the OS's program suffix.
 fn exe(dir: &Path, name: &str) -> PathBuf {
     dir.join(format!("{name}{}", std::env::consts::EXE_SUFFIX))
 }
 
-fn has_executables(data: &Path, c: &Component) -> bool {
-    !c.executables.is_empty()
-        && c.executables
-            .iter()
-            .all(|n| exe(&dest(data, c), n).is_file())
-}
-
-/// Our `ffmpeg` and `ffprobe` (`components/ffmpeg/`); `FFMPEG_MISSING` unless both are there.
-pub fn ffmpeg(data: &Path) -> AppResult<(PathBuf, PathBuf)> {
-    let dir = data.join("components").join("ffmpeg");
-    let (ffmpeg, ffprobe) = (exe(&dir, "ffmpeg"), exe(&dir, "ffprobe"));
-    if ffmpeg.is_file() && ffprobe.is_file() {
-        Ok((ffmpeg, ffprobe))
-    } else {
-        Err(AppError::FfmpegMissing)
-    }
+/// Our `ffmpeg` and `ffprobe`, checked against their install record before each use (G6);
+/// `FFMPEG_MISSING` when they aren't installed or were changed.
+pub fn ffmpeg(conn: &Connection, data: &Path) -> AppResult<(PathBuf, PathBuf)> {
+    ffmpeg::programs(conn, data)
 }
 
 fn part_path(dest: &Path) -> PathBuf {
@@ -74,8 +63,16 @@ pub fn states(conn: &Connection, data: &Path, catalog: &[Component]) -> AppResul
         .map(|c| {
             let dest = dest(data, c);
             let size = |p: &Path| fs::metadata(p).map(|m| m.len()).ok();
-            let (installed, have) = if has_executables(data, c) {
-                (Installed::Yes, c.bytes)
+            let (installed, have) = if c.kind == Kind::Ffmpeg {
+                if ffmpeg::programs(conn, data).is_ok() {
+                    (Installed::Yes, c.bytes)
+                } else if c.source().is_none() {
+                    (Installed::Unavailable, 0)
+                } else if let n @ 1.. = ffmpeg::fetched(data) {
+                    (Installed::Partial, n)
+                } else {
+                    (Installed::No, 0)
+                }
             } else if c.url.is_none() {
                 (Installed::Unavailable, 0)
             } else if repository::sha256(conn, &c.name)?.as_deref() == Some(c.sha256.as_str())
@@ -260,12 +257,12 @@ pub fn install(
     )
 }
 
-/// Deletes the file (a program folder too), any `.part`, and the record.
+/// Deletes the file (ffmpeg: its folder and any download), any `.part`, and the record.
 pub fn remove(conn: &Connection, data: &Path, c: &Component) -> AppResult<()> {
-    let dest = dest(data, c);
-    if dest.is_dir() {
-        fs::remove_dir_all(&dest)?;
+    if c.kind == Kind::Ffmpeg {
+        return ffmpeg::remove(conn, data);
     }
+    let dest = dest(data, c);
     for p in [part_path(&dest), dest] {
         match fs::remove_file(&p) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
@@ -283,7 +280,7 @@ mod tests {
     use std::sync::{Arc, Mutex};
 
     #[derive(Clone, Copy)]
-    enum Mode {
+    pub(super) enum Mode {
         /// Serves Range requests properly.
         Good,
         /// The first response stops after `n` bytes and closes the connection.
@@ -293,7 +290,7 @@ mod tests {
     }
 
     /// A one-file HTTP server on 127.0.0.1. Returns its URL and the `Range` headers it saw.
-    fn serve(body: Vec<u8>, mode: Mode) -> (String, Arc<Mutex<Vec<Option<String>>>>) {
+    pub(super) fn serve(body: Vec<u8>, mode: Mode) -> (String, Arc<Mutex<Vec<Option<String>>>>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/f", listener.local_addr().unwrap());
         let seen = Arc::new(Mutex::new(vec![]));
@@ -476,28 +473,21 @@ mod tests {
         }
         let ffmpeg = c.iter().find(|c| c.kind == Kind::Ffmpeg).unwrap();
         assert!(ffmpeg.url.is_none());
-        assert_eq!(ffmpeg.executables, ["ffmpeg", "ffprobe"]);
-        assert!(ffmpeg.platforms.values().all(|d| d.url.is_none()));
-    }
-
-    #[test]
-    fn ffmpeg_is_there_when_both_programs_are() {
-        let conn = crate::shared::db::open_in_memory().unwrap();
-        let dir = tempfile::tempdir().unwrap();
-        let cat = catalog(&Path::new(env!("CARGO_MANIFEST_DIR")).join("resources")).unwrap();
-        let c = cat.iter().find(|c| c.kind == Kind::Ffmpeg).unwrap().clone();
-        let state = || states(&conn, dir.path(), std::slice::from_ref(&c)).unwrap()[0].installed;
-        assert!(matches!(ffmpeg(dir.path()), Err(AppError::FfmpegMissing)));
-        assert_eq!(state(), Installed::Unavailable);
-        let d = dest(dir.path(), &c);
-        fs::create_dir_all(&d).unwrap();
-        fs::write(exe(&d, "ffmpeg"), "").unwrap();
-        assert!(matches!(ffmpeg(dir.path()), Err(AppError::FfmpegMissing)));
-        fs::write(exe(&d, "ffprobe"), "").unwrap();
-        assert_eq!(ffmpeg(dir.path()).unwrap().1, exe(&d, "ffprobe"));
-        assert_eq!(state(), Installed::Yes);
-        remove(&conn, dir.path(), &c).unwrap();
-        assert!(!d.exists());
+        let bases: Vec<_> = ffmpeg
+            .platforms
+            .values()
+            .map(|s| match s {
+                model::Source::Riedl { base } | model::Source::Btbn { base } => base.as_str(),
+            })
+            .collect();
+        assert_eq!(bases.len(), 2);
+        assert!(
+            bases
+                .iter()
+                .all(|b| b.starts_with("https://") && b.ends_with('/'))
+        );
+        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+        assert!(matches!(ffmpeg.source(), Some(model::Source::Riedl { .. })));
     }
 
     #[test]
@@ -512,7 +502,6 @@ mod tests {
             version: "v1".into(),
             bytes: 3,
             sha256: "abc".into(),
-            executables: vec![],
             platforms: Default::default(),
         };
         let cat = [

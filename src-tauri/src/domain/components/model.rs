@@ -15,29 +15,44 @@ pub struct Component {
     pub name: String,
     pub kind: Kind,
     pub filename: String,
-    /// `None` = not offered yet (ffmpeg: no download place decided, PM P6 decision 2).
+    /// `None` for ffmpeg, which comes from `platforms` instead.
     pub url: Option<String>,
     pub version: String,
     pub bytes: u64,
     pub sha256: String,
-    /// Programs that must all be in `dest` (ffmpeg: `ffmpeg`, `ffprobe`, plus `.exe` on Windows).
-    /// Installed when they are, whoever put them there.
+    /// ffmpeg: where this OS's latest build comes from (`macos-aarch64`, `windows-x86_64`).
+    /// No entry for this OS = not offered here.
     #[serde(default)]
-    pub executables: Vec<String>,
-    /// One download per OS (`macos-aarch64`, `windows-x86_64`) for items that differ by OS.
-    #[serde(default)]
-    #[allow(dead_code)] // see `Download`
-    pub platforms: BTreeMap<String, Download>,
+    pub platforms: BTreeMap<String, Source>,
 }
 
-// shortcut: read only by tests until the download place is decided (PM P6 decision 2); then
-// `install` takes the entry for this OS and unpacks the two programs into `dest`.
-#[allow(dead_code)]
-#[derive(Debug, Clone, Deserialize)]
-pub struct Download {
-    pub url: Option<String>,
-    pub bytes: u64,
-    pub sha256: String,
+/// A site that publishes the latest ffmpeg build with its sha256 (owner decision 2026-11-24: follow the
+/// latest). `base` ends with `/`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum Source {
+    /// ffmpeg.martin-riedl.de: `<base>ffmpeg.zip` and `<base>ffprobe.zip` redirect to the
+    /// build, which has a `.sha256` next to it.
+    Riedl { base: String },
+    /// BtbN FFmpeg-Builds `latest` release: `<base>checksums.sha256` lists the zips.
+    Btbn { base: String },
+}
+
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+const PLATFORM: &str = "macos-aarch64";
+#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+const PLATFORM: &str = "windows-x86_64";
+#[cfg(not(any(
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "windows", target_arch = "x86_64")
+)))]
+const PLATFORM: &str = "other";
+
+impl Component {
+    /// This OS's ffmpeg source, if any.
+    pub fn source(&self) -> Option<&Source> {
+        self.platforms.get(PLATFORM)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
