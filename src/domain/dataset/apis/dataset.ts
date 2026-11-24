@@ -52,9 +52,12 @@ export async function hideImages({
   return call<number>("hide_images", { datasetId, imageIds });
 }
 
-/** Opens the folder picker and reads the folder. `null` when the user cancels. */
-export async function pickYoloFolder() {
-  return call<YoloPreview | null>("pick_yolo_folder");
+/**
+ * Opens the folder picker and reads the folder, comparing it with `datasetId` (`null` for a new
+ * dataset). `null` when the user cancels.
+ */
+export async function pickYoloFolder(datasetId: string | null) {
+  return call<YoloPreview | null>("pick_yolo_folder", { datasetId });
 }
 
 /** Imports the folder this window read last. Resolves to the job ID. */
@@ -62,6 +65,7 @@ export async function importYolo(args: {
   datasetId: string;
   targets: ClassTarget[];
   negativeWhenMissing: boolean;
+  replaceLabels: boolean;
 }) {
   return call<string>("import_yolo", args);
 }

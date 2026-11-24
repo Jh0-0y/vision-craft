@@ -42,7 +42,7 @@ fn data_dir(app: &AppHandle) -> AppResult<std::path::PathBuf> {
 #[tauri::command]
 pub fn list_components(app: AppHandle, state: State<AppState>) -> AppResult<Vec<super::State>> {
     let catalog = super::catalog(&app.path().resource_dir().map_err(io)?)?;
-    super::states(&state.db.lock().unwrap(), &data_dir(&app)?, &catalog)
+    super::states(&state.db, &data_dir(&app)?, &catalog)
 }
 
 /// Starts a download (or resumes one) and returns at once; watch `PROGRESS` and `FINISHED`.

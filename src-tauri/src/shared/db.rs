@@ -9,6 +9,7 @@ use std::path::Path;
 pub const APP: &[&str] = &[
     include_str!("migrations/app/0001_init.sql"),
     include_str!("migrations/app/0002_components.sql"),
+    include_str!("migrations/app/0003_component_stamp.sql"),
 ];
 /// Workspace DB (`<workspace>/visioncraft.db`): datasets, images, labels, training sets.
 pub const WORKSPACE: &[&str] = &[
@@ -19,6 +20,7 @@ pub const WORKSPACE: &[&str] = &[
     include_str!("migrations/workspace/0005_import_val.sql"),
     include_str!("migrations/workspace/0006_videos.sql"),
     include_str!("migrations/workspace/0007_probe_videos.sql"),
+    include_str!("migrations/workspace/0008_import_dedup.sql"),
 ];
 
 pub fn open(path: &Path, migrations: &[&str]) -> AppResult<Connection> {

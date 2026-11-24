@@ -312,6 +312,8 @@ pub fn register(
                 &name,
                 &info,
                 SOURCE,
+                // Hashed before the next import into this dataset (`fill_hashes`).
+                None,
             )?;
             repository::set_frame(&tx, &image_id, &staged.id, i, t_ms)?;
         }

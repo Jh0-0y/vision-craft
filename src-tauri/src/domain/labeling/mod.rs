@@ -297,16 +297,66 @@ pub fn resolve_targets(
         .collect()
 }
 
-/// First labels of a freshly imported image. Shapes must already fit the image.
+/// Labels from an import: shapes that already fit the image, or negative.
+pub type Incoming<'a> = (&'a [Shape], bool);
+
+/// How imported labels compare with an image's current ones (PM rule for re-imports).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Judged {
+    /// Same labels, or nothing to import: nothing is written.
+    Unchanged,
+    /// The image has no labels yet: the imported ones go on.
+    Attach,
+    /// Both have labels and they differ: kept unless the user asked to replace.
+    Differ,
+}
+
+pub fn judge(current: &Labels, incoming: Option<Incoming>) -> Judged {
+    let Some((shapes, negative)) = incoming else {
+        return Judged::Unchanged;
+    };
+    if current.negative == negative && same_shapes(&current.shapes, shapes) {
+        Judged::Unchanged
+    } else if !current.negative && current.shapes.is_empty() {
+        Judged::Attach
+    } else {
+        Judged::Differ
+    }
+}
+
+/// Same boxes in any order. A hundredth of a pixel absorbs YOLO's six decimals.
+fn same_shapes(a: &[Shape], b: &[Shape]) -> bool {
+    const EPS: f64 = 0.01;
+    let key = |s: &Shape| {
+        let Geom::Box { x, y, w, h } = s.geom;
+        (s.class_id.clone(), [x, y, w, h])
+    };
+    let sorted = |v: &[Shape]| {
+        let mut k: Vec<_> = v.iter().map(key).collect();
+        k.sort_by(|p, q| {
+            p.0.cmp(&q.0)
+                .then(p.1.partial_cmp(&q.1).unwrap_or(std::cmp::Ordering::Equal))
+        });
+        k
+    };
+    a.len() == b.len()
+        && sorted(a)
+            .iter()
+            .zip(sorted(b))
+            .all(|(p, q)| p.0 == q.0 && p.1.iter().zip(q.1).all(|(u, v)| (u - v).abs() <= EPS))
+}
+
+/// Writes imported labels as an `import` revision tied to `import_id` (ADR-011 decision 1 reads
+/// it). Shapes must already fit the image. The caller owns the transaction.
 pub fn import_labels(
     conn: &Connection,
     image_id: &str,
-    shapes: &[Shape],
-    negative: bool,
+    (shapes, negative): Incoming,
+    import_id: &str,
 ) -> AppResult<()> {
     let img = image(conn, image_id)?;
-    write_revision(conn, image_id, &img, shapes, negative, REASON_IMPORT)?;
-    Ok(())
+    let rev = write_revision(conn, image_id, &img, shapes, negative, REASON_IMPORT)?;
+    repository::set_revision_import(conn, image_id, rev, import_id)
 }
 
 /// Writes a new revision for each image using `class_id`, with its shapes moved to
@@ -768,11 +818,73 @@ mod tests {
         let dup = [ClassTarget::New { name: "car".into() }];
         assert!(resolve_targets(&e.conn, &e.ds, &dup).is_err());
 
-        import_labels(&e.conn, "a", &[bx(&ids[1], 0.0, 0.0, 5.0, 5.0)], false).unwrap();
-        import_labels(&e.conn, "b", &[], true).unwrap();
+        crate::domain::dataset::repository::insert_import(&e.conn, "imp", &e.ds, "/f").unwrap();
+        import_labels(
+            &e.conn,
+            "a",
+            (&[bx(&ids[1], 0.0, 0.0, 5.0, 5.0)], false),
+            "imp",
+        )
+        .unwrap();
+        import_labels(&e.conn, "b", (&[], true), "imp").unwrap();
         assert_eq!(revs(&e.conn, "a"), ["import"]);
         assert_eq!(state(&e.conn, "a"), "labeled");
         assert_eq!(state(&e.conn, "b"), "negative");
+        let from: String = e
+            .conn
+            .query_row(
+                "SELECT import_id FROM label_revisions WHERE image_id = 'a'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(from, "imp");
+    }
+
+    #[test]
+    fn judges_imported_against_current_labels() {
+        let lab = |negative, shapes: Vec<Shape>| Labels {
+            rev: Some(1),
+            negative,
+            shapes,
+        };
+        let none = Labels {
+            rev: None,
+            negative: false,
+            shapes: vec![],
+        };
+        let a = bx("c", 1.0, 2.0, 3.0, 4.0);
+        let b = bx("d", 5.0, 5.0, 1.0, 1.0);
+        let near = bx("c", 1.004, 2.0, 3.0, 4.0);
+        let two = vec![a.clone(), b.clone()];
+        assert_eq!(judge(&none, None), Judged::Unchanged);
+        assert_eq!(judge(&lab(false, two.clone()), None), Judged::Unchanged);
+        assert_eq!(judge(&none, Some((&two, false))), Judged::Attach);
+        assert_eq!(judge(&none, Some((&[], true))), Judged::Attach);
+        assert_eq!(
+            judge(&lab(false, vec![]), Some((&[], true))),
+            Judged::Attach
+        );
+        assert_eq!(
+            judge(&lab(false, two.clone()), Some((&[b.clone(), near], false))),
+            Judged::Unchanged
+        );
+        assert_eq!(
+            judge(
+                &lab(false, two.clone()),
+                Some((std::slice::from_ref(&a), false))
+            ),
+            Judged::Differ
+        );
+        assert_eq!(
+            judge(&lab(true, vec![]), Some((std::slice::from_ref(&a), false))),
+            Judged::Differ
+        );
+        assert_eq!(
+            judge(&lab(true, vec![]), Some((&[], true))),
+            Judged::Unchanged
+        );
+        assert_eq!(judge(&lab(false, two), Some((&[], true))), Judged::Differ);
     }
 
     #[test]

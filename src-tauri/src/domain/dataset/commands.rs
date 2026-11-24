@@ -1,7 +1,7 @@
 //! Thin Tauri adapters over the dataset domain API.
 
-use super::import::{self, Progress, Rejected};
-use super::yolo::{self, Problem, Summary, YoloClass};
+use super::import::{self, Applied, Progress, Rejected};
+use super::yolo::{self, Against, Problem, Summary, YoloClass};
 use super::{Dataset, ImageItem};
 use crate::app::state::AppState;
 use crate::domain::labeling::{self, ClassTarget};
@@ -47,7 +47,6 @@ pub fn list_images(
 pub const IMPORT: &str = "dataset://import";
 /// Files were dropped on a window; sent to that window only. Paths stay in Rust.
 pub const DROPPED: &str = "dataset://dropped";
-const SOURCE_YOLO: &str = "yolo";
 const EMIT_EVERY: Duration = Duration::from_millis(100);
 
 #[derive(Default)]
@@ -67,6 +66,12 @@ struct ImportEvent<'a> {
     done: usize,
     total: usize,
     imported: usize,
+    existing: usize,
+    hidden: usize,
+    unchanged: usize,
+    attached: usize,
+    differ: usize,
+    replaced: usize,
     rejected_count: usize,
     finished: bool,
     cancelled: bool,
@@ -90,6 +95,12 @@ impl<'a> ImportEvent<'a> {
             done: p.done,
             total: p.total,
             imported: p.imported,
+            existing: p.existing,
+            hidden: p.hidden,
+            unchanged: p.unchanged,
+            attached: p.attached,
+            differ: p.differ,
+            replaced: p.replaced,
             rejected_count: p.rejected.len(),
             finished,
             cancelled: false,
@@ -178,6 +189,8 @@ fn start(app: &AppHandle, dataset_id: String, paths: Vec<PathBuf>) -> AppResult<
     let ds = dataset_id.clone();
     start_with(app, dataset_id, move |root, conn, cancel, progress| {
         let files = import::expand(&paths);
+        // Images from before hashes existed must be found too.
+        import::fill_hashes(root, conn, Some(&ds))?;
         import::run(
             root,
             conn,
@@ -186,7 +199,7 @@ fn start(app: &AppHandle, dataset_id: String, paths: Vec<PathBuf>) -> AppResult<
             import::SOURCE_FILES,
             cancel,
             progress,
-            &mut |_, _, _, _, _| Ok(()),
+            &mut |_, _, _, _| Ok(Applied::None),
         )
     })
 }
@@ -264,11 +277,19 @@ pub struct YoloPreview {
     problem: Option<Problem>,
     classes: Vec<YoloClass>,
     summary: Summary,
+    /// What importing into `dataset_id` would do; `None` for a new dataset.
+    against: Option<Against>,
 }
 
-/// Native folder picker, then reads the folder. `None` when the user cancels.
+/// Native folder picker, then reads the folder and, for an existing dataset, hashes its images
+/// to count what is already there (on its own connection: the shared one stays free).
+/// `None` when the user cancels.
 #[tauri::command]
-pub async fn pick_yolo_folder(app: AppHandle, window: Window) -> AppResult<Option<YoloPreview>> {
+pub async fn pick_yolo_folder(
+    app: AppHandle,
+    window: Window,
+    dataset_id: Option<String>,
+) -> AppResult<Option<YoloPreview>> {
     let Some(picked) = app.dialog().file().blocking_pick_folder() else {
         return Ok(None);
     };
@@ -283,11 +304,16 @@ pub async fn pick_yolo_folder(app: AppHandle, window: Window) -> AppResult<Optio
     pending.lock().unwrap().remove(window.label());
     Ok(Some(match yolo::scan(&root) {
         Ok(scan) => {
+            let against = match dataset_id {
+                Some(ds) => Some(against(&app, &ds, &scan)?),
+                None => None,
+            };
             let preview = YoloPreview {
                 folder_name,
                 problem: None,
                 classes: scan.classes.clone(),
                 summary: scan.summary.clone(),
+                against,
             };
             pending
                 .lock()
@@ -300,8 +326,21 @@ pub async fn pick_yolo_folder(app: AppHandle, window: Window) -> AppResult<Optio
             problem: Some(problem),
             classes: Vec::new(),
             summary: Summary::default(),
+            against: None,
         },
     }))
+}
+
+fn against(app: &AppHandle, dataset_id: &str, scan: &yolo::Scan) -> AppResult<Against> {
+    let root = {
+        let state = app.state::<AppState>();
+        let guard = state.workspace.read().unwrap();
+        guard.as_ref().ok_or(AppError::NoWorkspace)?.root.clone()
+    };
+    let mut conn = workspace::open_conn(&root)?;
+    import::fill_hashes(&root, &mut conn, Some(dataset_id))?;
+    let hashes = yolo::hash_items(scan);
+    yolo::compare(&conn, dataset_id, scan, &hashes)
 }
 
 /// Imports the folder this window read last. `targets` maps each YOLO class number to a class.
@@ -312,6 +351,7 @@ pub fn import_yolo(
     dataset_id: String,
     targets: Vec<ClassTarget>,
     negative_when_missing: bool,
+    replace_labels: bool,
 ) -> AppResult<String> {
     let pending = &app.state::<Imports>().yolo;
     let scan = pending
@@ -333,25 +373,10 @@ pub fn import_yolo(
             tx.commit()?;
             ids
         };
-        let files: Vec<PathBuf> = scan.items.iter().map(|i| i.image.clone()).collect();
-        import::run(
-            root,
-            conn,
-            &ds,
-            &files,
-            SOURCE_YOLO,
-            cancel,
-            progress,
-            &mut |c, i, image_id, w, h| match yolo::first_labels(
-                &scan.items[i].label,
-                &class_ids,
-                w,
-                h,
-                negative_when_missing,
-            ) {
-                Some((shapes, negative)) => labeling::import_labels(c, image_id, &shapes, negative),
-                None => Ok(()),
-            },
-        )
+        let opts = yolo::Options {
+            negative_when_missing,
+            replace: replace_labels,
+        };
+        yolo::import(root, conn, &ds, &scan, &class_ids, opts, cancel, progress)
     })
 }

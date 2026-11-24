@@ -121,7 +121,7 @@ fn installs_checks_before_use_and_reinstalls_after_delete() {
     let data = data.path();
     let r = release(good_zip());
     put_it(&conn, data, &r).unwrap();
-    let (ffmpeg, ffprobe) = programs(&conn.lock().unwrap(), data).unwrap();
+    let (ffmpeg, ffprobe) = programs(&conn, data).unwrap();
     assert_eq!(ffmpeg, dir(data).join("ffmpeg"));
     use std::os::unix::fs::PermissionsExt;
     assert_eq!(
@@ -136,15 +136,15 @@ fn installs_checks_before_use_and_reinstalls_after_delete() {
     let mut f = fs::OpenOptions::new().append(true).open(&ffmpeg).unwrap();
     std::io::Write::write_all(&mut f, b"# x\n").unwrap();
     drop(f);
-    let err = programs(&conn.lock().unwrap(), data).unwrap_err();
+    let err = programs(&conn, data).unwrap_err();
     assert!(matches!(err, AppError::FfmpegMissing), "{err:?}");
 
     // Delete, then fetch again.
     remove(&conn.lock().unwrap(), data).unwrap();
     nothing_left(data);
-    assert!(programs(&conn.lock().unwrap(), data).is_err());
+    assert!(programs(&conn, data).is_err());
     put_it(&conn, data, &release(good_zip())).unwrap();
-    programs(&conn.lock().unwrap(), data).unwrap();
+    programs(&conn, data).unwrap();
 }
 
 #[cfg(unix)]
@@ -153,14 +153,14 @@ fn a_new_build_replaces_the_old_only_when_it_works() {
     let (conn, data) = setup();
     let data = data.path();
     put_it(&conn, data, &release(good_zip())).unwrap();
-    let before = programs(&conn.lock().unwrap(), data).unwrap();
+    let before = programs(&conn, data).unwrap();
     let old = zip(&[
         ("b/bin/ffmpeg", &fake("ffmpeg", "4.4.2", "x"), false),
         ("b/bin/ffprobe", &fake("ffprobe", "4.4.2", "x"), false),
     ]);
     let err = put_it(&conn, data, &release(old)).unwrap_err();
     assert!(err.to_string().contains("older than 5.1"), "{err}");
-    assert_eq!(programs(&conn.lock().unwrap(), data).unwrap(), before);
+    assert_eq!(programs(&conn, data).unwrap(), before);
     assert!(!staging(data).exists());
 }
 
@@ -308,7 +308,7 @@ fn real_ffmpeg() {
         }
     })
     .unwrap();
-    let (ffmpeg, _) = programs(&conn.lock().unwrap(), &data).unwrap();
+    let (ffmpeg, _) = programs(&conn, &data).unwrap();
     let conn = conn.lock().unwrap();
     println!(
         "installed {:?} sha256 {:?} in {:.1?}",
@@ -324,4 +324,56 @@ fn real_ffmpeg() {
             .next()
             .unwrap()
     );
+}
+
+/// G6 without rehashing on every launch: an unchanged size and modified time skips the hash,
+/// an install recorded before stamps existed is hashed once and stamped.
+#[cfg(unix)]
+#[test]
+fn same_stamp_skips_the_hash() {
+    let (conn, data) = setup();
+    let data = data.path();
+    put_it(&conn, data, &release(good_zip())).unwrap();
+    let stamp = || {
+        repository::sha256_and_stamp(&conn.lock().unwrap(), NAME)
+            .unwrap()
+            .unwrap()
+            .1
+    };
+    let first = stamp().expect("stamped at install");
+    let (ffmpeg, _) = programs(&conn, data).unwrap();
+
+    // Same length, same modified time, other bytes: not hashed, so not noticed (the known limit).
+    let m = fs::metadata(&ffmpeg).unwrap();
+    let mut bytes = fs::read(&ffmpeg).unwrap();
+    let last = bytes.len() - 1;
+    bytes[last] ^= 1;
+    fs::write(&ffmpeg, &bytes).unwrap();
+    fs::File::options()
+        .write(true)
+        .open(&ffmpeg)
+        .unwrap()
+        .set_modified(m.modified().unwrap())
+        .unwrap();
+    programs(&conn, data).unwrap();
+    assert_eq!(stamp().as_deref(), Some(first.as_str()));
+
+    // A new modified time: hashed, refused, stamp kept.
+    fs::File::options()
+        .write(true)
+        .open(&ffmpeg)
+        .unwrap()
+        .set_modified(std::time::SystemTime::now())
+        .unwrap();
+    assert!(programs(&conn, data).is_err());
+    bytes[last] ^= 1;
+    fs::write(&ffmpeg, &bytes).unwrap();
+
+    // No stamp (installed by an older app): hashed once, then stamped.
+    conn.lock()
+        .unwrap()
+        .execute("UPDATE components SET stamp = NULL", [])
+        .unwrap();
+    programs(&conn, data).unwrap();
+    assert!(stamp().is_some_and(|s| s != first));
 }

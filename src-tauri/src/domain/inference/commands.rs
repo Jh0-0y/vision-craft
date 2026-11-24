@@ -102,7 +102,7 @@ pub async fn pick_probe_video(
     progress: Channel<f64>,
 ) -> AppResult<Option<video::Picked>> {
     let (ffmpeg, ffprobe) = crate::domain::components::ffmpeg(
-        &app.state::<AppState>().db.lock().unwrap(),
+        &app.state::<AppState>().db,
         &crate::domain::video::commands::data_dir(&app)?,
     )?;
     let root = with_conn(&app.state::<AppState>().workspace, |ws, _| {

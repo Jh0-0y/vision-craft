@@ -84,6 +84,23 @@ export const en = {
     skippedCount: (n: number) =>
       n === 1 ? "Skipped 1 file" : `Skipped ${n} files`,
     skipped: (n: number) => `Skipped ${n}:`,
+    importAgain: (existing: number, hidden: number) =>
+      "Not imported again: " +
+      [
+        existing > 0 && `${existing} already here`,
+        hidden > 0 && `${hidden} same as a hidden image`,
+      ]
+        .filter(Boolean)
+        .join(", ") +
+      ".",
+    importLabels: (attached: number, replaced: number, differ: number) =>
+      [
+        attached > 0 && `Labels added: ${attached}`,
+        replaced > 0 && `Labels replaced: ${replaced}`,
+        differ > 0 && `Different labels kept: ${differ}`,
+      ]
+        .filter(Boolean)
+        .join(", "),
     /** Keyed by `Reject` (src-tauri/src/domain/dataset/inspect.rs). */
     yolo: {
       open: "Import YOLO Dataset…",
@@ -91,10 +108,24 @@ export const en = {
       title: (folder: string) => `Import YOLO dataset “${folder}”`,
       problems: {
         NO_DATA_YAML:
-          "This folder has no data.yaml. Choose the folder that holds data.yaml, images and labels.",
+          "No class names were found in this folder. Choose a folder with data.yaml or classes.txt.",
+        BAD_CLASSES_TXT:
+          "classes.txt has no class names that can be read. Write one name per line, with no blank lines.",
         BAD_DATA_YAML: "data.yaml has no class names that can be read.",
-        NO_IMAGES: "No images were found in an images folder.",
+        NO_IMAGES: "No images were found in this folder.",
       },
+      fromFolder: "New from YOLO Folder…",
+      datasetName: "Dataset name",
+      againstHeading: "Compared with this dataset",
+      newImages: (n: number) => `New images: ${n}`,
+      existing: (n: number) => `Already here: ${n}`,
+      sameLabels: (n: number) => `Same labels: ${n}`,
+      attachLabels: (n: number) => `Labels added to unlabeled images: ${n}`,
+      differLabels: (n: number) => `Different labels: ${n}`,
+      hiddenSame: (n: number) => `Same as a hidden image: ${n} (not imported)`,
+      replaceLabels: (n: number) =>
+        `Replace the labels of ${n} with the imported ones`,
+      countsMayChange: "You changed the connections, so the counts may differ.",
       pickAnother: "Choose Another Folder…",
       splitNote:
         "The folder's train/val split isn't kept: everything goes into this dataset. You choose the split when you make training data.",

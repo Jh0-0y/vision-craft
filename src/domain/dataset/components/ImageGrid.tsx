@@ -88,7 +88,7 @@ export default function ImageGrid({
   const { pickYoloFolder, isReading } = usePickYoloFolder();
 
   const pickYolo = () =>
-    pickYoloFolder(undefined, {
+    pickYoloFolder(dataset.id, {
       onSuccess: (p) =>
         p && setYolo((y) => ({ n: (y?.n ?? 0) + 1, preview: p })),
     });
@@ -445,6 +445,7 @@ export default function ImageGrid({
         <YoloImport
           key={yolo.n}
           datasetId={dataset.id}
+          session={session}
           classes={classes}
           preview={yolo.preview}
           onPickAnother={pickYolo}

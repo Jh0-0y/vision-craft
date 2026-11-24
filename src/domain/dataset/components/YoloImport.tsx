@@ -5,46 +5,69 @@ import type {
   YoloPreview,
 } from "@/domain/dataset/apis/dataset.dto";
 import styles from "@/domain/dataset/components/Datasets.module.css";
-import { useImportYolo } from "@/domain/dataset/queries/dataset";
+import {
+  useCreateDataset,
+  useImportYolo,
+} from "@/domain/dataset/queries/dataset";
 import type { LabelClass } from "@/domain/labeling/apis/labeling.dto";
 import Button from "@/shared/components/ui/Button";
 import Dialog from "@/shared/components/ui/Dialog";
 import { Note } from "@/shared/components/ui/Feedback";
-import { Checkbox, Select } from "@/shared/components/ui/Field";
+import {
+  Checkbox,
+  Field,
+  Select,
+  TextInput,
+} from "@/shared/components/ui/Field";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 
 /** Value of a mapping select: an existing class ID, `new` or `""` (not chosen yet). */
 const NEW = "new";
 
-/** S05: a picked YOLO folder — connect its classes, import. Progress shows in the import band. */
+/**
+ * S05: a picked YOLO folder — connect its classes, import. Progress shows in the import band.
+ * Without `datasetId` the sheet names a new dataset, made when the user imports.
+ */
 export default function YoloImport({
   datasetId,
+  session,
   classes,
   preview,
   onPickAnother,
+  onCreated,
   onClose,
 }: Readonly<{
-  datasetId: string;
+  datasetId: string | null;
+  session: string;
   classes: LabelClass[];
   preview: YoloPreview;
   onPickAnother: () => void;
+  onCreated?: (id: string) => void;
   onClose: () => void;
 }>) {
   // hooks
   const { t } = useI18n();
-  // Same name → that class; anything else waits for a choice (S05 "Choose…").
-  const [choices, setChoices] = useState(() =>
+  // Same name → that class; anything else waits for a choice (S05 "Choose…"), except in a new
+  // dataset where every class is new.
+  const [initial] = useState(() =>
     preview.classes.map(
-      (c) => classes.find((x) => x.name === c.name.trim())?.id ?? "",
+      (c) =>
+        classes.find((x) => x.name === c.name.trim())?.id ??
+        (datasetId ? "" : NEW),
     ),
   );
+  const [choices, setChoices] = useState(initial);
   const [missingAsNegative, setMissingAsNegative] = useState(false);
+  const [replaceLabels, setReplaceLabels] = useState(false);
+  const [name, setName] = useState(preview.folderName);
 
   // queries
   const { importYolo, isLoading: isImporting } = useImportYolo();
+  const { create, isLoading: isCreating } = useCreateDataset(session);
 
   const y = t.datasets.yolo;
   const s = preview.summary;
+  const a = preview.against;
   const close = onClose;
 
   if (preview.problem) {
@@ -66,7 +89,24 @@ export default function YoloImport({
     );
   }
 
-  const ready = choices.every((c) => c !== "");
+  const ready =
+    choices.every((c) => c !== "") &&
+    (datasetId !== null || name.trim() !== "");
+  // Preview counts used the by-name connection and no negatives for missing files.
+  const countsMayChange =
+    a !== null &&
+    a.existing > 0 &&
+    (missingAsNegative || choices.some((c, i) => c !== initial[i]));
+  const start = (id: string) =>
+    importYolo(
+      {
+        datasetId: id,
+        targets: targets(),
+        negativeWhenMissing: missingAsNegative,
+        replaceLabels,
+      },
+      { onSuccess: close },
+    );
   const targets = (): ClassTarget[] =>
     choices.map((c, i) =>
       c === NEW
@@ -84,16 +124,16 @@ export default function YoloImport({
           <Button onClick={close}>{y.cancel}</Button>
           <Button
             variant="primary"
-            disabled={!ready || isImporting}
+            disabled={!ready || isImporting || isCreating}
             onClick={() =>
-              importYolo(
-                {
-                  datasetId,
-                  targets: targets(),
-                  negativeWhenMissing: missingAsNegative,
-                },
-                { onSuccess: close },
-              )
+              datasetId
+                ? start(datasetId)
+                : create(name, {
+                    onSuccess: (d) => {
+                      onCreated?.(d.id);
+                      start(d.id);
+                    },
+                  })
             }
           >
             {y.import(s.images)}
@@ -101,6 +141,15 @@ export default function YoloImport({
         </>
       }
     >
+      {datasetId === null && (
+        <Field label={y.datasetName}>
+          <TextInput
+            value={name}
+            maxLength={100}
+            onChange={(e) => setName(e.target.value)}
+          />
+        </Field>
+      )}
       <section className={styles.section}>
         <h3>{y.classesHeading}</h3>
         <ul className={styles.mapping}>
@@ -162,6 +211,32 @@ export default function YoloImport({
           checked={missingAsNegative}
           onChange={(e) => setMissingAsNegative(e.target.checked)}
         />
+      )}
+      {a && (
+        <section className={styles.section}>
+          <h3>{y.againstHeading}</h3>
+          <ul className={styles.summary}>
+            <li>{y.newImages(a.newImages)}</li>
+            <li>{y.existing(a.existing)}</li>
+            {a.existing > 0 && (
+              <>
+                <li>{y.sameLabels(a.unchanged)}</li>
+                <li>{y.attachLabels(a.attach)}</li>
+                <li>{y.differLabels(a.differ)}</li>
+              </>
+            )}
+            {a.hidden > 0 && <li>{y.hiddenSame(a.hidden)}</li>}
+          </ul>
+          {countsMayChange && <Note tone="info">{y.countsMayChange}</Note>}
+          {a.differ > 0 && (
+            <Checkbox
+              className={styles.checkRow}
+              label={y.replaceLabels(a.differ)}
+              checked={replaceLabels}
+              onChange={(e) => setReplaceLabels(e.target.checked)}
+            />
+          )}
+        </section>
       )}
     </Dialog>
   );

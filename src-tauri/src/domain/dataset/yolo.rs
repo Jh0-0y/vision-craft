@@ -1,17 +1,29 @@
 //! Reads a YOLO detection dataset folder for import (B4).
 //!
 //! Only `names` is read from the YAML: its paths and anything else (`download`, …) are ignored and
-//! nothing in it runs. Images are any supported files under an `images` folder anywhere inside
-//! the chosen folder; each one's labels are at the same path with the last `images` replaced by
-//! `labels` and the extension by `.txt` (the Ultralytics rule, which covers both the
-//! `images/train` and `train/images` layouts). The folder's train/val split is not kept.
+//! nothing in it runs. Without a YAML, `classes.txt` (one name per line) gives the names.
+//! Images are any supported files under an `images` folder anywhere inside the chosen folder;
+//! each one's labels are at the same path with the last `images` replaced by `labels` and the
+//! extension by `.txt` (the Ultralytics rule, which covers both the `images/train` and
+//! `train/images` layouts). A folder with no `images` folder is flat: labels sit next to their
+//! images. The folder's train/val split is not kept.
+//!
+//! Importing again is idempotent (PM rule, piece 4): an image whose content is already in the
+//! dataset is not added again; its labels go on only when it has none, and replace different
+//! ones only when the user asks.
 
-use super::import;
+use super::import::{self, Applied, Progress};
+use super::repository;
+use crate::domain::labeling::{self, Judged};
 use crate::domain::labeling::{Geom, Shape};
+use crate::shared::error::AppResult;
+use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 
 const MAX_YAML_BYTES: u64 = 1 << 20;
 const MAX_LABEL_BYTES: u64 = 16 << 20;
@@ -22,8 +34,10 @@ const IMAGE_EXTS: [&str; 5] = ["jpg", "jpeg", "png", "bmp", "webp"];
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum Problem {
-    /// No `*.yaml` / `*.yml` file at the top of the folder.
+    /// No `*.yaml` / `*.yml` and no `classes.txt` at the top of the folder.
     NoDataYaml,
+    /// `classes.txt` is too big, empty or has a blank name.
+    BadClassesTxt,
     /// The YAML can't be read or has no usable `names`.
     BadDataYaml,
     /// No image under an `images` folder.
@@ -84,6 +98,8 @@ pub struct Summary {
 
 #[derive(Debug, Clone)]
 pub struct Scan {
+    /// The chosen folder, recorded with the import.
+    pub root: PathBuf,
     pub classes: Vec<YoloClass>,
     pub items: Vec<Item>,
     pub summary: Summary,
@@ -102,8 +118,15 @@ pub fn scan(root: &Path) -> Result<Scan, Problem> {
         .collect();
     let mut summary = Summary::default();
     let mut items = Vec::new();
-    for image in import::expand(&[root.to_path_buf()]) {
-        let Some(label_path) = label_path(root, &image) else {
+    let files = import::expand(&[root.to_path_buf()]);
+    let flat = !files.iter().any(|f| label_path(root, f).is_some());
+    for image in files {
+        let label_path = if flat {
+            is_image(&image).then(|| image.with_extension("txt"))
+        } else {
+            label_path(root, &image)
+        };
+        let Some(label_path) = label_path else {
             continue;
         };
         let label = read_labels(&label_path, classes.len(), &mut summary);
@@ -125,6 +148,7 @@ pub fn scan(root: &Path) -> Result<Scan, Problem> {
         return Err(Problem::NoImages);
     }
     Ok(Scan {
+        root: root.to_path_buf(),
         classes,
         items,
         summary,
@@ -154,7 +178,9 @@ fn read_names(root: &Path) -> Result<Vec<String>, Problem> {
         })
         .collect();
     yamls.sort_by_key(|p| (p.file_stem() != Some(OsStr::new("data")), p.clone()));
-    let path = yamls.first().ok_or(Problem::NoDataYaml)?;
+    let Some(path) = yamls.first() else {
+        return read_classes_txt(&root.join("classes.txt"));
+    };
     if std::fs::metadata(path).map_or(true, |m| m.len() > MAX_YAML_BYTES) {
         return Err(Problem::BadDataYaml);
     }
@@ -179,10 +205,34 @@ fn read_names(root: &Path) -> Result<Vec<String>, Problem> {
     Ok(names)
 }
 
+/// One name per line; trailing blank lines are fine, a blank name in between is not.
+fn read_classes_txt(path: &Path) -> Result<Vec<String>, Problem> {
+    match std::fs::symlink_metadata(path) {
+        Ok(m) if m.is_file() && m.len() <= MAX_YAML_BYTES => {}
+        Ok(m) if m.is_file() => return Err(Problem::BadClassesTxt),
+        _ => return Err(Problem::NoDataYaml),
+    }
+    let text = std::fs::read_to_string(path).map_err(|_| Problem::BadClassesTxt)?;
+    let names: Vec<String> = text
+        .trim_end()
+        .lines()
+        .map(|l| l.trim().to_owned())
+        .collect();
+    if names.is_empty() || names.len() > MAX_CLASSES || names.iter().any(String::is_empty) {
+        return Err(Problem::BadClassesTxt);
+    }
+    Ok(names)
+}
+
+fn is_image(p: &Path) -> bool {
+    p.extension()
+        .and_then(OsStr::to_str)
+        .is_some_and(|e| IMAGE_EXTS.contains(&e.to_ascii_lowercase().as_str()))
+}
+
 /// Labels path for an image under an `images` folder inside `root`; `None` for other files.
 fn label_path(root: &Path, image: &Path) -> Option<PathBuf> {
-    let ext = image.extension()?.to_str()?.to_ascii_lowercase();
-    if !IMAGE_EXTS.contains(&ext.as_str()) {
+    if !is_image(image) {
         return None;
     }
     let rel = image.strip_prefix(root).ok()?;
@@ -299,11 +349,164 @@ pub fn first_labels(
     }
 }
 
+pub const SOURCE_YOLO: &str = "yolo";
+
+/// What the user chose in the preview.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Options {
+    pub negative_when_missing: bool,
+    /// Replace an image's labels that differ from the folder's.
+    pub replace: bool,
+}
+
+fn incoming(
+    conn: &Connection,
+    item: &Item,
+    class_ids: &[String],
+    image_id: &str,
+    opts: Options,
+) -> AppResult<Option<(Vec<Shape>, bool)>> {
+    let (w, h) = repository::image_size(conn, image_id)?;
+    Ok(first_labels(
+        &item.label,
+        class_ids,
+        w,
+        h,
+        opts.negative_when_missing,
+    ))
+}
+
+/// Imports `scan` into `dataset_id`, recording the import (ADR-011 decision 1). `class_ids[n]`
+/// is the class for YOLO class number `n`. Runs on its own connection like [`import::run`].
+#[allow(clippy::too_many_arguments)]
+pub fn import(
+    root: &Path,
+    conn: &mut Connection,
+    dataset_id: &str,
+    scan: &Scan,
+    class_ids: &[String],
+    opts: Options,
+    cancel: &AtomicBool,
+    progress: impl FnMut(&Progress),
+) -> AppResult<Progress> {
+    // Images from before hashes existed must be found too.
+    import::fill_hashes(root, conn, Some(dataset_id))?;
+    let import_id = super::new_id();
+    repository::insert_import(conn, &import_id, dataset_id, &scan.root.to_string_lossy())?;
+    let files: Vec<PathBuf> = scan.items.iter().map(|i| i.image.clone()).collect();
+    import::run(
+        root,
+        conn,
+        dataset_id,
+        &files,
+        SOURCE_YOLO,
+        cancel,
+        progress,
+        &mut |c, i, id, existing| {
+            let labels = incoming(c, &scan.items[i], class_ids, id, opts)?;
+            let new = labels.as_ref().map(|(s, n)| (s.as_slice(), *n));
+            let write = |x| labeling::import_labels(c, id, x, &import_id);
+            if !existing {
+                if let Some(x) = new {
+                    write(x)?;
+                }
+                return Ok(Applied::None);
+            }
+            Ok(match labeling::judge(&labeling::get(c, id)?, new) {
+                Judged::Unchanged => Applied::Unchanged,
+                Judged::Attach => {
+                    write(new.expect("attach has labels"))?;
+                    Applied::Attached
+                }
+                Judged::Differ if opts.replace => {
+                    write(new.expect("differ has labels"))?;
+                    Applied::Replaced
+                }
+                Judged::Differ => Applied::Differ,
+            })
+        },
+    )
+}
+
+/// Preview counts against a dataset, with classes connected by name (the preview's default).
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Against {
+    pub new_images: usize,
+    pub existing: usize,
+    pub hidden: usize,
+    pub unchanged: usize,
+    pub attach: usize,
+    pub differ: usize,
+}
+
+/// sha256 of each item's source file (`None` when unreadable). No DB: run it without the lock.
+pub fn hash_items(scan: &Scan) -> Vec<Option<String>> {
+    scan.items
+        .iter()
+        .map(|i| import::sha256_file(&i.image).ok())
+        .collect()
+}
+
+/// What importing `scan` into `dataset_id` would do. `hashes` from [`hash_items`]; the dataset's
+/// hashes must be filled first ([`import::fill_hashes`]). Unreadable files count as new.
+pub fn compare(
+    conn: &Connection,
+    dataset_id: &str,
+    scan: &Scan,
+    hashes: &[Option<String>],
+) -> AppResult<Against> {
+    let by_name: std::collections::HashMap<String, String> = labeling::classes(conn, dataset_id)?
+        .into_iter()
+        .map(|c| (c.name, c.id))
+        .collect();
+    // A class not in the dataset gets an ID no current label can have.
+    let class_ids: Vec<String> = scan
+        .classes
+        .iter()
+        .map(|c| {
+            by_name
+                .get(c.name.trim())
+                .cloned()
+                .unwrap_or_else(|| format!("\0{}", c.name))
+        })
+        .collect();
+    let mut a = Against::default();
+    let mut seen = HashSet::new();
+    for (item, sha) in scan.items.iter().zip(hashes) {
+        let Some(sha) = sha else {
+            a.new_images += 1;
+            continue;
+        };
+        match repository::find_by_hash(conn, dataset_id, sha)? {
+            None if seen.insert(sha.clone()) => a.new_images += 1,
+            // The same image twice in the folder: the second finds the first.
+            None => {
+                a.existing += 1;
+                a.unchanged += 1;
+            }
+            Some((_, true)) => a.hidden += 1,
+            Some((id, false)) => {
+                a.existing += 1;
+                let labels = incoming(conn, item, &class_ids, &id, Options::default())?;
+                let new = labels.as_ref().map(|(s, n)| (s.as_slice(), *n));
+                match labeling::judge(&labeling::get(conn, &id)?, new) {
+                    Judged::Unchanged => a.unchanged += 1,
+                    Judged::Attach => a.attach += 1,
+                    Judged::Differ => a.differ += 1,
+                }
+            }
+        }
+    }
+    Ok(a)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::domain::dataset::inspect::Format;
     use crate::domain::dataset::inspect::tests::encode;
+    use std::sync::atomic::AtomicBool;
 
     fn put(root: &Path, rel: &str, bytes: &[u8]) {
         let p = root.join(rel);
@@ -399,7 +602,7 @@ mod tests {
     fn no_images_is_a_problem() {
         let dir = tempfile::tempdir().unwrap();
         put(dir.path(), "data.yaml", b"names: [car]");
-        put(dir.path(), "a.png", &encode(Format::Png, 16, 12));
+        put(dir.path(), "a.txt", b"0 0.5 0.5 0.5 0.5\n");
         assert_eq!(scan(dir.path()).err(), Some(Problem::NoImages));
     }
 
@@ -408,8 +611,6 @@ mod tests {
         use crate::domain::dataset::inspect::tests::jpeg_with_orientation;
         use crate::domain::{dataset, labeling};
         use crate::shared::db;
-        use std::sync::atomic::AtomicBool;
-
         let dir = tempfile::tempdir().unwrap();
         let (src, ws) = (dir.path().join("src"), dir.path().join("ws"));
         std::fs::create_dir_all(&ws).unwrap();
@@ -419,7 +620,8 @@ mod tests {
         put(&src, "labels/r.txt", b"0 0.5 0.5 0.5 0.25\n");
         put(&src, "images/e.png", &encode(Format::Png, 16, 12));
         put(&src, "labels/e.txt", b"");
-        put(&src, "images/m.png", &encode(Format::Png, 16, 12));
+        // Another size: the same bytes as e.png would be the same image.
+        put(&src, "images/m.png", &encode(Format::Png, 17, 12));
 
         let s = scan(&src).unwrap();
         let mut conn = db::open_in_memory_with(db::WORKSPACE).unwrap();
@@ -430,19 +632,19 @@ mod tests {
             &[labeling::ClassTarget::New { name: "car".into() }],
         )
         .unwrap();
-        let files: Vec<PathBuf> = s.items.iter().map(|i| i.image.clone()).collect();
-        let p = import::run(
+        let opts = Options {
+            negative_when_missing: true,
+            replace: false,
+        };
+        let p = import(
             &ws,
             &mut conn,
             &ds,
-            &files,
-            "yolo",
+            &s,
+            &ids,
+            opts,
             &AtomicBool::new(false),
             |_| (),
-            &mut |c, i, id, w, h| match first_labels(&s.items[i].label, &ids, w, h, true) {
-                Some((shapes, neg)) => labeling::import_labels(c, id, &shapes, neg),
-                None => Ok(()),
-            },
         )
         .unwrap();
         assert_eq!(p.imported, 3);
@@ -464,6 +666,284 @@ mod tests {
         assert_eq!(by("m.png").label_state, "negative");
         assert!(!dir.path().join("pwned").exists());
         assert_eq!(first_labels(&LabelFile::Missing, &ids, 1, 1, false), None);
+    }
+
+    /// A workspace with one dataset and a source folder to import from.
+    struct Ws {
+        _dir: tempfile::TempDir,
+        src: PathBuf,
+        ws: PathBuf,
+        conn: Connection,
+        ds: String,
+    }
+
+    fn ws() -> Ws {
+        let dir = tempfile::tempdir().unwrap();
+        let (src, ws) = (dir.path().join("src"), dir.path().join("ws"));
+        std::fs::create_dir_all(&ws).unwrap();
+        std::fs::create_dir_all(&src).unwrap();
+        let conn = crate::shared::db::open_in_memory_with(crate::shared::db::WORKSPACE).unwrap();
+        let ds = super::super::create(&conn, "d").unwrap().id;
+        Ws {
+            _dir: dir,
+            src,
+            ws,
+            conn,
+            ds,
+        }
+    }
+
+    /// Distinct PNGs: each width is its own content.
+    fn png(n: u32) -> Vec<u8> {
+        encode(Format::Png, 16 + n, 12)
+    }
+
+    /// Classes connected by name (existing one, else new), as the preview does by default.
+    fn yolo_in(w: &mut Ws, replace: bool) -> Progress {
+        let s = scan(&w.src).unwrap();
+        let existing = labeling::classes(&w.conn, &w.ds).unwrap();
+        let targets: Vec<labeling::ClassTarget> = s
+            .classes
+            .iter()
+            .map(|c| match existing.iter().find(|x| x.name == c.name) {
+                Some(x) => labeling::ClassTarget::Existing {
+                    class_id: x.id.clone(),
+                },
+                None => labeling::ClassTarget::New {
+                    name: c.name.clone(),
+                },
+            })
+            .collect();
+        let ids = labeling::resolve_targets(&w.conn, &w.ds, &targets).unwrap();
+        let opts = Options {
+            negative_when_missing: false,
+            replace,
+        };
+        let cancel = AtomicBool::new(false);
+        import(&w.ws, &mut w.conn, &w.ds, &s, &ids, opts, &cancel, |_| ()).unwrap()
+    }
+
+    fn against(w: &mut Ws) -> Against {
+        let s = scan(&w.src).unwrap();
+        import::fill_hashes(&w.ws, &mut w.conn, Some(&w.ds)).unwrap();
+        compare(&w.conn, &w.ds, &s, &hash_items(&s)).unwrap()
+    }
+
+    /// (visible images, boxes in current labels, live classes, label revisions)
+    fn counts(w: &Ws) -> (i64, i64, i64, i64) {
+        let q = |sql: &str| -> i64 { w.conn.query_row(sql, [&w.ds], |r| r.get(0)).unwrap() };
+        (
+            q("SELECT COUNT(*) FROM images WHERE dataset_id = ?1 AND hidden_at IS NULL"),
+            q("SELECT COUNT(*) FROM annotations a JOIN images i
+               ON i.id = a.image_id AND a.rev = i.current_rev WHERE i.dataset_id = ?1"),
+            q("SELECT COUNT(*) FROM classes WHERE dataset_id = ?1 AND deleted_at IS NULL"),
+            q(
+                "SELECT COUNT(*) FROM label_revisions r JOIN images i ON i.id = r.image_id
+               WHERE i.dataset_id = ?1",
+            ),
+        )
+    }
+
+    fn revs_of(w: &Ws, name: &str) -> i64 {
+        w.conn
+            .query_row(
+                "SELECT COUNT(*) FROM label_revisions r JOIN images i ON i.id = r.image_id
+                 WHERE i.original_name = ?1",
+                [name],
+                |r| r.get(0),
+            )
+            .unwrap()
+    }
+
+    fn sample(w: &Ws) {
+        put(&w.src, "data.yaml", b"names: [car, person]");
+        put(&w.src, "images/a.png", &png(0));
+        put(&w.src, "labels/a.txt", b"0 0.5 0.5 0.5 0.5\n");
+        put(&w.src, "images/b.png", &png(1));
+        put(
+            &w.src,
+            "labels/b.txt",
+            b"0 0.3 0.3 0.2 0.2\n1 0.7 0.7 0.2 0.2\n",
+        );
+        put(&w.src, "images/c.png", &png(2));
+    }
+
+    /// Gap audit 4.2 again, now idempotent (PM piece 4, check 1).
+    #[test]
+    fn importing_the_same_folder_again_changes_nothing() {
+        let mut w = ws();
+        sample(&w);
+        let p = yolo_in(&mut w, false);
+        assert_eq!((p.imported, p.existing), (3, 0));
+        assert_eq!(counts(&w), (3, 3, 2, 2));
+        let folder: String = w
+            .conn
+            .query_row("SELECT folder FROM imports", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(Path::new(&folder), w.src);
+
+        let p = yolo_in(&mut w, false);
+        assert_eq!((p.imported, p.existing, p.unchanged), (0, 3, 3));
+        assert_eq!(counts(&w), (3, 3, 2, 2));
+
+        // a.txt now has two boxes: kept by default …
+        put(
+            &w.src,
+            "labels/a.txt",
+            b"0 0.5 0.5 0.5 0.5\n1 0.2 0.2 0.1 0.1\n",
+        );
+        assert_eq!(
+            against(&mut w),
+            Against {
+                existing: 3,
+                unchanged: 2,
+                differ: 1,
+                ..Against::default()
+            }
+        );
+        let p = yolo_in(&mut w, false);
+        assert_eq!(
+            (p.imported, p.unchanged, p.differ, p.replaced),
+            (0, 2, 1, 0)
+        );
+        assert_eq!(counts(&w), (3, 3, 2, 2));
+
+        // … replaced when asked: one more revision on a only.
+        let p = yolo_in(&mut w, true);
+        assert_eq!(
+            (p.imported, p.unchanged, p.differ, p.replaced),
+            (0, 2, 0, 1)
+        );
+        assert_eq!(counts(&w), (3, 4, 2, 3));
+        assert_eq!(revs_of(&w, "a.png"), 2);
+
+        // Once more: nothing, not even the dataset's change number.
+        let change_no = |w: &Ws| -> i64 {
+            w.conn
+                .query_row("SELECT change_no FROM datasets", [], |r| r.get(0))
+                .unwrap()
+        };
+        let before = change_no(&w);
+        let p = yolo_in(&mut w, true);
+        assert_eq!((p.imported, p.unchanged, p.replaced), (0, 3, 0));
+        assert_eq!(counts(&w), (3, 4, 2, 3));
+        assert_eq!(change_no(&w), before);
+    }
+
+    /// Images added with plain import get their labels from the folder (check 2).
+    #[test]
+    fn labels_go_on_images_imported_before() {
+        let mut w = ws();
+        sample(&w);
+        let files = vec![w.src.join("images/a.png"), w.src.join("images/b.png")];
+        let cancel = AtomicBool::new(false);
+        import::run(
+            &w.ws,
+            &mut w.conn,
+            &w.ds,
+            &files,
+            import::SOURCE_FILES,
+            &cancel,
+            |_| (),
+            &mut |_, _, _, _| Ok(Applied::None),
+        )
+        .unwrap();
+        assert_eq!(counts(&w), (2, 0, 0, 0));
+        let a = against(&mut w);
+        assert_eq!((a.new_images, a.existing, a.attach), (1, 2, 2));
+        let p = yolo_in(&mut w, false);
+        assert_eq!((p.imported, p.existing, p.attached), (1, 2, 2));
+        assert_eq!(counts(&w), (3, 3, 2, 2));
+    }
+
+    /// A hidden image is not brought back and its labels stay (PM 11:44).
+    #[test]
+    fn hidden_images_stay_hidden() {
+        let mut w = ws();
+        sample(&w);
+        yolo_in(&mut w, false);
+        let a: String = w
+            .conn
+            .query_row(
+                "SELECT id FROM images WHERE original_name = 'a.png'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        super::super::hide(&mut w.conn, &w.ds, &[a]).unwrap();
+        put(&w.src, "labels/a.txt", b"1 0.2 0.2 0.1 0.1\n");
+        assert_eq!(against(&mut w).hidden, 1);
+        let p = yolo_in(&mut w, true);
+        assert_eq!((p.imported, p.existing, p.hidden, p.replaced), (0, 2, 1, 0));
+        let rows: i64 = w
+            .conn
+            .query_row("SELECT COUNT(*) FROM images", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(rows, 3);
+        assert_eq!(revs_of(&w, "a.png"), 1);
+    }
+
+    /// Workspaces from before 0008 have no hashes: filled, then still idempotent (check 4).
+    #[test]
+    fn images_without_a_hash_are_filled_first() {
+        let mut w = ws();
+        sample(&w);
+        yolo_in(&mut w, false);
+        w.conn
+            .execute("UPDATE images SET sha256 = NULL", [])
+            .unwrap();
+        let p = yolo_in(&mut w, false);
+        assert_eq!((p.imported, p.existing), (0, 3));
+        assert_eq!(counts(&w), (3, 3, 2, 2));
+        assert_eq!(import::fill_hashes(&w.ws, &mut w.conn, None).unwrap(), 0);
+    }
+
+    /// classes.txt, flat folders, and no names at all (check 3).
+    #[test]
+    fn classes_txt_and_flat_folders() {
+        let mut w = ws();
+        put(&w.src, "classes.txt", b"car\nperson\n\n");
+        put(&w.src, "a.png", &png(0));
+        put(&w.src, "a.txt", b"1 0.5 0.5 0.5 0.5\n");
+        put(&w.src, "sub/b.png", &png(1));
+        let s = scan(&w.src).unwrap();
+        assert_eq!(
+            s.classes
+                .iter()
+                .map(|c| c.name.as_str())
+                .collect::<Vec<_>>(),
+            ["car", "person"]
+        );
+        assert_eq!(
+            (
+                s.summary.images,
+                s.summary.with_boxes,
+                s.summary.missing_labels
+            ),
+            (2, 1, 1)
+        );
+        yolo_in(&mut w, false);
+        assert_eq!(counts(&w), (2, 1, 2, 1));
+        assert_eq!(yolo_in(&mut w, false).existing, 2);
+
+        // An `images` folder anywhere means the Ultralytics layout; loose images are not read.
+        put(&w.src, "images/c.png", &png(2));
+        let s = scan(&w.src).unwrap();
+        assert_eq!(s.items.len(), 1);
+        assert_eq!(s.items[0].label, LabelFile::Missing);
+
+        let bad = |text: &[u8]| {
+            let d = tempfile::tempdir().unwrap();
+            put(d.path(), "classes.txt", text);
+            put(d.path(), "a.png", &png(0));
+            scan(d.path()).err()
+        };
+        assert_eq!(bad(b"car\n\nperson\n"), Some(Problem::BadClassesTxt));
+        assert_eq!(bad(b"\n"), Some(Problem::BadClassesTxt));
+        let none = tempfile::tempdir().unwrap();
+        put(none.path(), "a.png", &png(0));
+        put(none.path(), "a.txt", b"0 0.5 0.5 0.5 0.5\n");
+        assert_eq!(scan(none.path()).err(), Some(Problem::NoDataYaml));
     }
 
     #[test]

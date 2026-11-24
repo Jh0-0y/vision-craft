@@ -85,16 +85,44 @@ export const ko: Dict = {
     importStopped: (n: number) => `취소했습니다. ${n}장을 가져왔습니다.`,
     skippedCount: (n: number) => `파일 ${n}개 건너뜀`,
     skipped: (n: number) => `${n}개는 건너뛰었습니다:`,
+    importAgain: (existing: number, hidden: number) =>
+      [
+        existing > 0 && `이미 있던 ${existing}장`,
+        hidden > 0 && `숨긴 이미지와 같은 ${hidden}장`,
+      ]
+        .filter(Boolean)
+        .join(", ") + "은 다시 넣지 않았습니다.",
+    importLabels: (attached: number, replaced: number, differ: number) =>
+      [
+        attached > 0 && `라벨 붙임 ${attached}장`,
+        replaced > 0 && `라벨 바꿈 ${replaced}장`,
+        differ > 0 && `라벨이 달라 그대로 둠 ${differ}장`,
+      ]
+        .filter(Boolean)
+        .join(", "),
     yolo: {
       open: "YOLO 데이터셋 넣기…",
       reading: "폴더를 읽는 중…",
       title: (folder: string) => `YOLO 데이터셋 “${folder}” 넣기`,
       problems: {
         NO_DATA_YAML:
-          "이 폴더에 data.yaml이 없습니다. data.yaml, images, labels가 함께 있는 폴더를 고르세요.",
+          "이 폴더에서 클래스 이름을 찾지 못했습니다. data.yaml이나 classes.txt가 있는 폴더를 고르세요.",
+        BAD_CLASSES_TXT:
+          "classes.txt에서 클래스 이름을 읽을 수 없습니다. 한 줄에 이름 하나씩, 빈 줄 없이 적어야 합니다.",
         BAD_DATA_YAML: "data.yaml에서 클래스 이름을 읽을 수 없습니다.",
-        NO_IMAGES: "images 폴더에서 이미지를 찾지 못했습니다.",
+        NO_IMAGES: "이 폴더에서 이미지를 찾지 못했습니다.",
       },
+      fromFolder: "YOLO 폴더로 만들기…",
+      datasetName: "데이터셋 이름",
+      againstHeading: "이 데이터셋과 비교",
+      newImages: (n: number) => `새 이미지 ${n}장`,
+      existing: (n: number) => `이미 있음 ${n}장`,
+      sameLabels: (n: number) => `라벨 같음 ${n}장`,
+      attachLabels: (n: number) => `라벨 없던 이미지에 라벨 붙임 ${n}장`,
+      differLabels: (n: number) => `라벨 다름 ${n}장`,
+      hiddenSame: (n: number) => `숨긴 이미지와 같음 ${n}장 (넣지 않음)`,
+      replaceLabels: (n: number) => `라벨이 다른 ${n}장을 가져온 라벨로 바꾸기`,
+      countsMayChange: "연결을 바꿔 수가 달라질 수 있습니다.",
       pickAnother: "다른 폴더 고르기…",
       splitNote:
         "폴더의 train/val 나눔은 가져오지 않고 모두 이 데이터셋에 넣습니다. 나눔은 학습 데이터를 만들 때 정합니다.",

@@ -11,14 +11,13 @@ use crate::shared::error::{AppError, AppResult};
 use reqwest::blocking::Client;
 use reqwest::header::{CONTENT_LENGTH, LOCATION};
 use rusqlite::Connection;
-use std::collections::HashMap;
 use std::ffi::OsString;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
-use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, SystemTime};
 
 const NAME: &str = "ffmpeg";
@@ -78,38 +77,47 @@ fn broken(why: impl Into<String>) -> AppError {
     AppError::FfmpegBroken(why.into())
 }
 
-/// Both programs, each a plain file whose sha256 is the one recorded at install. A file whose
-/// size and modified time are unchanged since it last matched is not hashed again.
-pub fn programs(conn: &Connection, data: &Path) -> AppResult<(PathBuf, PathBuf)> {
-    let recorded = repository::sha256(conn, NAME)?.ok_or(AppError::FfmpegMissing)?;
+/// Both programs, each a plain file whose sha256 is the one recorded at install. Programs whose
+/// size and modified time still match the stamp written when they last matched are not hashed
+/// again; hashing runs without holding the app DB lock.
+pub fn programs(db: &Mutex<Connection>, data: &Path) -> AppResult<(PathBuf, PathBuf)> {
+    let (recorded, stamp) =
+        repository::sha256_and_stamp(&db.lock().unwrap(), NAME)?.ok_or(AppError::FfmpegMissing)?;
     let shas: Vec<&str> = recorded.split(' ').collect();
     if shas.len() != PROGRAMS.len() {
         return Err(AppError::FfmpegMissing);
     }
     let dir = dir(data);
-    for (p, sha) in PROGRAMS.iter().zip(shas) {
-        verify(&exe(&dir, p), sha)?;
+    let paths: Vec<PathBuf> = PROGRAMS.iter().map(|p| exe(&dir, p)).collect();
+    let now = stamp_of(&paths)?;
+    if stamp.as_deref() != Some(now.as_str()) {
+        for (path, sha) in paths.iter().zip(shas) {
+            if sha256_file(path)? != sha {
+                log::warn!("{} does not match its install record", path.display());
+                return Err(AppError::FfmpegMissing);
+            }
+        }
+        repository::set_stamp(&db.lock().unwrap(), NAME, &recorded, &now)?;
     }
-    Ok((exe(&dir, "ffmpeg"), exe(&dir, "ffprobe")))
+    let [ffmpeg, ffprobe]: [PathBuf; 2] = paths.try_into().expect("two programs");
+    Ok((ffmpeg, ffprobe))
 }
 
-fn verify(path: &Path, sha: &str) -> AppResult<()> {
-    static SEEN: OnceLock<Mutex<HashMap<PathBuf, (u64, SystemTime)>>> = OnceLock::new();
-    let seen = SEEN.get_or_init(Default::default);
-    let m = fs::symlink_metadata(path).map_err(|_| AppError::FfmpegMissing)?;
-    if !m.file_type().is_file() {
-        return Err(AppError::FfmpegMissing);
+/// `<len>:<modified ns>` per program, space separated. A changed size or time means hash again.
+fn stamp_of(paths: &[PathBuf]) -> AppResult<String> {
+    let mut out = Vec::new();
+    for path in paths {
+        let m = fs::symlink_metadata(path).map_err(|_| AppError::FfmpegMissing)?;
+        if !m.file_type().is_file() {
+            return Err(AppError::FfmpegMissing);
+        }
+        let ns = m
+            .modified()?
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        out.push(format!("{}:{ns}", m.len()));
     }
-    let key = (m.len(), m.modified()?);
-    if seen.lock().unwrap().get(path) == Some(&key) {
-        return Ok(());
-    }
-    if sha256_file(path)? != sha {
-        log::warn!("{} does not match its install record", path.display());
-        return Err(AppError::FfmpegMissing);
-    }
-    seen.lock().unwrap().insert(path.to_owned(), key);
-    Ok(())
+    Ok(out.join(" "))
 }
 
 /// Finds this OS's latest release, then [`put`]s it. `progress(done, total)` in bytes.
@@ -328,6 +336,13 @@ pub fn put(
         bytes,
         &shas.join(" "),
         crate::domain::dataset::now_ms(),
+    )?;
+    let paths: Vec<PathBuf> = PROGRAMS.iter().map(|p| exe(&dest, p)).collect();
+    repository::set_stamp(
+        &conn.lock().unwrap(),
+        NAME,
+        &shas.join(" "),
+        &stamp_of(&paths)?,
     )
 }
 

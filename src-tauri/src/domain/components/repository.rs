@@ -31,6 +31,29 @@ pub fn record(
     Ok(())
 }
 
+/// `(sha256, stamp)` of an installed component.
+pub fn sha256_and_stamp(
+    conn: &Connection,
+    name: &str,
+) -> AppResult<Option<(String, Option<String>)>> {
+    Ok(conn
+        .query_row(
+            "SELECT sha256, stamp FROM components WHERE name = ?1",
+            [name],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?)
+}
+
+/// Stamps the install whose sha256 is `sha256` (a reinstall in between keeps its own stamp).
+pub fn set_stamp(conn: &Connection, name: &str, sha256: &str, stamp: &str) -> AppResult<()> {
+    conn.execute(
+        "UPDATE components SET stamp = ?3 WHERE name = ?1 AND sha256 = ?2",
+        params![name, sha256, stamp],
+    )?;
+    Ok(())
+}
+
 pub fn forget(conn: &Connection, name: &str) -> AppResult<()> {
     conn.execute("DELETE FROM components WHERE name = ?1", [name])?;
     Ok(())

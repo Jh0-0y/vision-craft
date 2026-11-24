@@ -67,6 +67,18 @@ export default function ImportBar({
               ? t.datasets.importStopped(event.imported)
               : t.datasets.importDone(event.imported)}
         </b>
+        {event.existing + event.hidden > 0 && (
+          <span>{t.datasets.importAgain(event.existing, event.hidden)}</span>
+        )}
+        {event.attached + event.replaced + event.differ > 0 && (
+          <span>
+            {t.datasets.importLabels(
+              event.attached,
+              event.replaced,
+              event.differ,
+            )}
+          </span>
+        )}
         {rejects.length > 0 && (
           <span>
             {t.datasets.skipped(event.rejectedCount)}{" "}

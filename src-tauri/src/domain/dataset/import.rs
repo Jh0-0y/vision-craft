@@ -25,8 +25,32 @@ pub struct Rejected {
 pub struct Progress {
     pub done: usize,
     pub total: usize,
+    /// New images.
     pub imported: usize,
+    /// Same content as a visible image of the dataset: not added again.
+    pub existing: usize,
+    /// Same content as a hidden image: not added again, its labels left alone.
+    pub hidden: usize,
+    /// Of `existing`: labels the same or nothing to import.
+    pub unchanged: usize,
+    /// Of `existing`: had no labels, the imported ones went on.
+    pub attached: usize,
+    /// Of `existing`: labels differ and were kept.
+    pub differ: usize,
+    /// Of `existing`: labels differ and the imported ones replaced them.
+    pub replaced: usize,
     pub rejected: Vec<Rejected>,
+}
+
+/// What the hook did to an image's labels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Applied {
+    /// New image (labels or not), or nothing to compare.
+    None,
+    Unchanged,
+    Attached,
+    Differ,
+    Replaced,
 }
 
 /// Expands folders (recursively, skipping hidden entries and symlinks) into a file list.
@@ -58,9 +82,10 @@ pub fn expand(paths: &[PathBuf]) -> Vec<PathBuf> {
     out
 }
 
-/// Called in the batch transaction after each imported file with the file's index in `files`,
-/// the new image ID and its upright size. YOLO import adds the first labels here.
-pub type OnImported<'a> = dyn FnMut(&Connection, usize, &str, u32, u32) -> AppResult<()> + 'a;
+/// Called in the batch transaction after each new or already present (visible) image with the
+/// file's index in `files`, the image ID and whether it was already there. YOLO import writes
+/// labels here.
+pub type OnImported<'a> = dyn FnMut(&Connection, usize, &str, bool) -> AppResult<Applied> + 'a;
 
 /// Imports `files` into `dataset_id`. Stops between files when `cancel` is set; images already
 /// copied stay. `progress` is called after every file.
@@ -97,11 +122,22 @@ pub fn run(
                 .file_name()
                 .map_or_else(|| src.to_string_lossy(), |n| n.to_string_lossy())
                 .into_owned();
+            let index = n * BATCH + k;
             match import_one(root, &rel_dir, &tx, dataset_id, src, &name, source) {
-                Ok((id, w, h)) => {
-                    on_imported(&tx, n * BATCH + k, &id, w, h)?;
+                Ok(Stored::New(id)) => {
+                    on_imported(&tx, index, &id, false)?;
                     p.imported += 1;
                 }
+                Ok(Stored::Existing(id)) => {
+                    p.existing += 1;
+                    match on_imported(&tx, index, &id, true)? {
+                        Applied::None | Applied::Unchanged => p.unchanged += 1,
+                        Applied::Attached => p.attached += 1,
+                        Applied::Differ => p.differ += 1,
+                        Applied::Replaced => p.replaced += 1,
+                    }
+                }
+                Ok(Stored::Hidden) => p.hidden += 1,
                 Err(code) => p.rejected.push(Rejected { name, code }),
             }
             p.done += 1;
@@ -118,6 +154,13 @@ pub fn run(
     Ok(p)
 }
 
+enum Stored {
+    New(String),
+    Existing(String),
+    Hidden,
+}
+
+/// Same content (sha256 of the copy) as an image already in the dataset is not stored again.
 fn import_one(
     root: &Path,
     rel_dir: &str,
@@ -126,7 +169,7 @@ fn import_one(
     src: &Path,
     name: &str,
     source: &str,
-) -> Result<(String, u32, u32), Reject> {
+) -> Result<Stored, Reject> {
     let id = super::new_id();
     let part = root.join(rel_dir).join(format!(".{id}.part"));
     let cleanup = |p: &Path| {
@@ -135,6 +178,25 @@ fn import_one(
     if std::fs::copy(src, &part).is_err() {
         cleanup(&part);
         return Err(Reject::Unreadable);
+    }
+    let Ok(sha) = sha256_file(&part) else {
+        cleanup(&part);
+        return Err(Reject::Unreadable);
+    };
+    match repository::find_by_hash(conn, dataset_id, &sha) {
+        Ok(Some((id, hidden))) => {
+            cleanup(&part);
+            return Ok(if hidden {
+                Stored::Hidden
+            } else {
+                Stored::Existing(id)
+            });
+        }
+        Ok(None) => {}
+        Err(_) => {
+            cleanup(&part);
+            return Err(Reject::Unreadable);
+        }
     }
     let info = match inspect::inspect(&part) {
         Ok(i) => i,
@@ -149,7 +211,7 @@ fn import_one(
         .and_then(|()| set_readonly(&dest))
         .map_err(|_| ())
         .and_then(|()| {
-            repository::insert_image(conn, &id, dataset_id, &rel, name, &info, source)
+            repository::insert_image(conn, &id, dataset_id, &rel, name, &info, source, Some(&sha))
                 .map_err(|_| ())
         });
     if stored.is_err() {
@@ -160,7 +222,38 @@ fn import_one(
         }
         return Err(Reject::Unreadable);
     }
-    Ok((id, info.width, info.height))
+    Ok(Stored::New(id))
+}
+
+pub(crate) fn sha256_file(p: &Path) -> std::io::Result<String> {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    std::io::copy(&mut std::fs::File::open(p)?, &mut h)?;
+    Ok(format!("{:x}", h.finalize()))
+}
+
+/// Fills `images.sha256` where it is still NULL (images imported before 0008), in `dataset_id`
+/// or everywhere. Hashes outside transactions; a file that can't be read stays NULL.
+pub fn fill_hashes(
+    root: &Path,
+    conn: &mut Connection,
+    dataset_id: Option<&str>,
+) -> AppResult<usize> {
+    let todo = repository::unhashed(conn, dataset_id)?;
+    let mut n = 0;
+    for chunk in todo.chunks(BATCH) {
+        let hashed: Vec<(&str, String)> = chunk
+            .iter()
+            .filter_map(|(id, file)| Some((id.as_str(), sha256_file(&root.join(file)).ok()?)))
+            .collect();
+        let tx = conn.transaction()?;
+        for (id, sha) in &hashed {
+            repository::set_hash(&tx, id, sha)?;
+        }
+        tx.commit()?;
+        n += hashed.len();
+    }
+    Ok(n)
 }
 
 pub(crate) fn set_readonly(p: &Path) -> std::io::Result<()> {
@@ -208,8 +301,8 @@ mod tests {
         }
     }
 
-    fn no_hook(_: &Connection, _: usize, _: &str, _: u32, _: u32) -> AppResult<()> {
-        Ok(())
+    fn no_hook(_: &Connection, _: usize, _: &str, _: bool) -> AppResult<Applied> {
+        Ok(Applied::None)
     }
 
     fn put(env: &Env, name: &str, bytes: &[u8]) -> PathBuf {
@@ -320,6 +413,75 @@ mod tests {
             .query_row("SELECT COUNT(*) FROM images", [], |r| r.get(0))
             .unwrap();
         assert_eq!(n, 1);
+    }
+
+    #[test]
+    fn same_content_is_one_image() {
+        let mut e = env();
+        let a = put(&e, "a.png", &encode(Format::Png, 16, 12));
+        let copy = put(&e, "sub/renamed.png", &encode(Format::Png, 16, 12));
+        let b = put(&e, "b.png", &encode(Format::Png, 17, 12));
+        let cancel = AtomicBool::new(false);
+        let mut go = |files: &[PathBuf]| {
+            run(
+                &e.root,
+                &mut e.conn,
+                &e.ds,
+                files,
+                SOURCE_FILES,
+                &cancel,
+                |_| (),
+                &mut no_hook,
+            )
+            .unwrap()
+        };
+        let p = go(&[a.clone(), copy, b.clone()]);
+        assert_eq!((p.imported, p.existing, p.unchanged), (2, 1, 1));
+        let p = go(&[a, b]);
+        assert_eq!((p.imported, p.existing), (0, 2));
+        let n: i64 = e
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM images WHERE sha256 IS NOT NULL",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(n, 2);
+        // Nothing but the two stored copies: duplicates leave no `.part`.
+        let left = std::fs::read_dir(e.root.join(MEDIA_DIR).join(&e.ds))
+            .unwrap()
+            .count();
+        assert_eq!(left, 2);
+    }
+
+    /// A workspace made before 0008 opens, and its images get hashes (check 4).
+    #[test]
+    fn old_workspace_opens_and_fills() {
+        let e = env();
+        let a = put(&e, "a.png", &encode(Format::Png, 16, 12));
+        let path = e.root.join("old.db");
+        {
+            let mut old = db::open(&path, &db::WORKSPACE[..7]).unwrap();
+            let ds = crate::domain::dataset::create(&old, "d").unwrap().id;
+            let tx = old.transaction().unwrap();
+            let info = inspect::inspect(&a).unwrap();
+            std::fs::copy(&a, e.root.join("a.png")).unwrap();
+            tx.execute(
+                "INSERT INTO images (id, dataset_id, file, original_name, format, width, height,
+                                     bytes, imported_at, source)
+                 VALUES ('i', ?1, 'a.png', 'a.png', 'png', ?2, ?3, 1, 0, 'files')",
+                rusqlite::params![ds, info.width, info.height],
+            )
+            .unwrap();
+            tx.commit().unwrap();
+        }
+        let mut conn = db::open(&path, db::WORKSPACE).unwrap();
+        assert_eq!(fill_hashes(&e.root, &mut conn, None).unwrap(), 1);
+        let sha: String = conn
+            .query_row("SELECT sha256 FROM images", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(sha, sha256_file(&a).unwrap());
     }
 
     #[test]

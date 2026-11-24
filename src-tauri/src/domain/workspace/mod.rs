@@ -75,6 +75,16 @@ fn connect(root: PathBuf) -> AppResult<Workspace> {
     crate::domain::inference::recover(&conn, &root)?;
     crate::domain::video::recover(&conn, &root)?;
     crate::shared::copy_in::sweep(&root.join("jobs"), |name| name.starts_with("tiles-"));
+    // Images imported before content hashes existed (0008), on their own thread and connection so
+    // opening never waits on hashing. Imports fill their dataset first anyway.
+    let bg = root.clone();
+    std::thread::spawn(move || {
+        let filled = open_conn(&bg)
+            .and_then(|mut c| crate::domain::dataset::import::fill_hashes(&bg, &mut c, None));
+        if let Err(e) = filled {
+            log::warn!("filling image hashes failed: {e}");
+        }
+    });
     Ok(Workspace {
         root,
         conn: Mutex::new(conn),

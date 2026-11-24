@@ -117,7 +117,11 @@ export function useImportDropped() {
 }
 
 export function usePickYoloFolder() {
-  const { mutate, isPending } = useMutation<YoloPreview | null, AppError>({
+  const { mutate, isPending } = useMutation<
+    YoloPreview | null,
+    AppError,
+    string | null
+  >({
     mutationKey: ["dataset", "pickYoloFolder"],
     mutationFn: pickYoloFolder,
   });
@@ -129,7 +133,12 @@ export function useImportYolo() {
   const { mutate, isPending } = useMutation<
     string,
     AppError,
-    { datasetId: string; targets: ClassTarget[]; negativeWhenMissing: boolean }
+    {
+      datasetId: string;
+      targets: ClassTarget[];
+      negativeWhenMissing: boolean;
+      replaceLabels: boolean;
+    }
   >({
     mutationKey: ["dataset", "importYolo"],
     mutationFn: importYolo,

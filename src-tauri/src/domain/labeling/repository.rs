@@ -31,6 +31,19 @@ pub fn image(conn: &Connection, image_id: &str) -> AppResult<Option<ImageRow>> {
         .optional()?)
 }
 
+pub fn set_revision_import(
+    conn: &Connection,
+    image_id: &str,
+    rev: i64,
+    import_id: &str,
+) -> AppResult<()> {
+    conn.prepare_cached(
+        "UPDATE label_revisions SET import_id = ?3 WHERE image_id = ?1 AND rev = ?2",
+    )?
+    .execute(params![image_id, rev, import_id])?;
+    Ok(())
+}
+
 pub fn insert_revision(
     conn: &Connection,
     image_id: &str,

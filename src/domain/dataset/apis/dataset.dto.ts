@@ -48,7 +48,20 @@ export interface ImportEvent {
   datasetId: string;
   done: number;
   total: number;
+  /** New images. */
   imported: number;
+  /** Same content as a visible image: not added again. */
+  existing: number;
+  /** Same content as a hidden image: not added again. */
+  hidden: number;
+  /** Of `existing`: labels the same or nothing to import. */
+  unchanged: number;
+  /** Of `existing`: had no labels, the imported ones went on. */
+  attached: number;
+  /** Of `existing`: labels differ and were kept. */
+  differ: number;
+  /** Of `existing`: labels differ and were replaced. */
+  replaced: number;
   rejectedCount: number;
   finished: boolean;
   cancelled: boolean;
@@ -63,7 +76,8 @@ export const IMPORT_EVENT = "dataset://import";
 export const DROPPED_EVENT = "dataset://dropped";
 
 /** Mirrors `yolo::Problem`: why a folder can't be imported. */
-export type YoloProblem = "NO_DATA_YAML" | "BAD_DATA_YAML" | "NO_IMAGES";
+export type YoloProblem =
+  "NO_DATA_YAML" | "BAD_CLASSES_TXT" | "BAD_DATA_YAML" | "NO_IMAGES";
 
 export interface YoloClass {
   index: number;
@@ -88,6 +102,18 @@ export interface YoloPreview {
   problem: YoloProblem | null;
   classes: YoloClass[];
   summary: YoloSummary;
+  /** What importing into the dataset would do (classes connected by name); `null` for a new dataset. */
+  against: YoloAgainst | null;
+}
+
+/** Mirrors `yolo::Against`. */
+export interface YoloAgainst {
+  newImages: number;
+  existing: number;
+  hidden: number;
+  unchanged: number;
+  attach: number;
+  differ: number;
 }
 
 /** Mirrors `labeling::ClassTarget`. */

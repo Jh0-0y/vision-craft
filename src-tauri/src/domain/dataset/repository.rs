@@ -3,7 +3,7 @@
 use super::inspect::Inspected;
 use super::model::{Dataset, ImageItem};
 use crate::shared::error::AppResult;
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 
 pub fn insert_dataset(conn: &Connection, id: &str, name: &str, now: i64) -> AppResult<()> {
     conn.execute(
@@ -57,6 +57,7 @@ pub fn bump_change_no(conn: &Connection, id: &str) -> AppResult<()> {
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn insert_image(
     conn: &Connection,
     id: &str,
@@ -65,11 +66,12 @@ pub fn insert_image(
     original_name: &str,
     info: &Inspected,
     source: &str,
+    sha256: Option<&str>,
 ) -> AppResult<()> {
     conn.prepare_cached(
         "INSERT INTO images (id, dataset_id, file, original_name, format, width, height,
-                             orientation, bytes, imported_at, source)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                             orientation, bytes, imported_at, source, sha256)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
     )?
     .execute(params![
         id,
@@ -82,8 +84,54 @@ pub fn insert_image(
         info.orientation,
         info.bytes as i64,
         super::now_ms(),
-        source
+        source,
+        sha256
     ])?;
+    Ok(())
+}
+
+/// An image of `dataset_id` with this content: `(id, hidden)`, a visible one first.
+pub fn find_by_hash(
+    conn: &Connection,
+    dataset_id: &str,
+    sha256: &str,
+) -> AppResult<Option<(String, bool)>> {
+    Ok(conn
+        .prepare_cached(
+            "SELECT id, hidden_at IS NOT NULL FROM images WHERE dataset_id = ?1 AND sha256 = ?2
+             ORDER BY hidden_at IS NOT NULL, imported_at, rowid LIMIT 1",
+        )?
+        .query_row(params![dataset_id, sha256], |r| Ok((r.get(0)?, r.get(1)?)))
+        .optional()?)
+}
+
+/// Upright `(width, height)` of an image.
+pub fn image_size(conn: &Connection, id: &str) -> AppResult<(u32, u32)> {
+    Ok(conn
+        .prepare_cached("SELECT width, height FROM images WHERE id = ?1")?
+        .query_row([id], |r| Ok((r.get(0)?, r.get(1)?)))?)
+}
+
+/// `(id, file)` of images without a hash yet.
+pub fn unhashed(conn: &Connection, dataset_id: Option<&str>) -> AppResult<Vec<(String, String)>> {
+    let mut st = conn.prepare(
+        "SELECT id, file FROM images WHERE sha256 IS NULL AND (?1 IS NULL OR dataset_id = ?1)",
+    )?;
+    let rows = st.query_map([dataset_id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+pub fn set_hash(conn: &Connection, id: &str, sha256: &str) -> AppResult<()> {
+    conn.prepare_cached("UPDATE images SET sha256 = ?2 WHERE id = ?1")?
+        .execute(params![id, sha256])?;
+    Ok(())
+}
+
+pub fn insert_import(conn: &Connection, id: &str, dataset_id: &str, folder: &str) -> AppResult<()> {
+    conn.execute(
+        "INSERT INTO imports (id, dataset_id, folder, created_at) VALUES (?1, ?2, ?3, ?4)",
+        params![id, dataset_id, folder, super::now_ms()],
+    )?;
     Ok(())
 }
 

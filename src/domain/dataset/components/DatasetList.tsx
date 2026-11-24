@@ -1,9 +1,11 @@
 import { useState } from "react";
 
-import type { Dataset } from "@/domain/dataset/apis/dataset.dto";
+import type { Dataset, YoloPreview } from "@/domain/dataset/apis/dataset.dto";
 import styles from "@/domain/dataset/components/Datasets.module.css";
+import YoloImport from "@/domain/dataset/components/YoloImport";
 import {
   useCreateDataset,
+  usePickYoloFolder,
   useRenameDataset,
 } from "@/domain/dataset/queries/dataset";
 import Icon from "@/shared/components/ui/Icon";
@@ -34,10 +36,21 @@ export default function DatasetList({
   const { t } = useI18n();
   // id of the dataset being renamed
   const [editing, setEditing] = useState<string | null>(null);
+  // A YOLO folder picked for a new dataset; `n` remounts the sheet for another folder.
+  const [yolo, setYolo] = useState<{ n: number; preview: YoloPreview } | null>(
+    null,
+  );
 
   // queries
   const { create, isLoading: isCreating } = useCreateDataset(session);
   const { rename, isLoading: isRenaming } = useRenameDataset(session);
+  const { pickYoloFolder, isReading } = usePickYoloFolder();
+
+  const pickYolo = () =>
+    pickYoloFolder(null, {
+      onSuccess: (p) =>
+        p && setYolo((y) => ({ n: (y?.n ?? 0) + 1, preview: p })),
+    });
 
   const close = () => setEditing(null);
   const showMenu = async (id: string) => {
@@ -111,7 +124,29 @@ export default function DatasetList({
             <span className={styles.label}>{t.datasets.newDataset}</span>
           </button>
         )}
+        <button
+          type="button"
+          className={`${styles.item} ${styles.add}`}
+          title={rail ? t.datasets.yolo.fromFolder : undefined}
+          disabled={isReading}
+          onClick={pickYolo}
+        >
+          <Icon name="folder-plus" size="sm" />
+          <span className={styles.label}>{t.datasets.yolo.fromFolder}</span>
+        </button>
       </nav>
+      {yolo && (
+        <YoloImport
+          key={yolo.n}
+          datasetId={null}
+          session={session}
+          classes={[]}
+          preview={yolo.preview}
+          onPickAnother={pickYolo}
+          onCreated={onSelect}
+          onClose={() => setYolo(null)}
+        />
+      )}
     </>
   );
 }

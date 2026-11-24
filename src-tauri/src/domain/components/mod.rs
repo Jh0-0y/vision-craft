@@ -20,6 +20,7 @@ use sha2::{Digest, Sha256};
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::time::Duration;
 
 pub fn catalog(resources: &Path) -> AppResult<Vec<Component>> {
@@ -47,8 +48,8 @@ fn exe(dir: &Path, name: &str) -> PathBuf {
 
 /// Our `ffmpeg` and `ffprobe`, checked against their install record before each use (G6);
 /// `FFMPEG_MISSING` when they aren't installed or were changed.
-pub fn ffmpeg(conn: &Connection, data: &Path) -> AppResult<(PathBuf, PathBuf)> {
-    ffmpeg::programs(conn, data)
+pub fn ffmpeg(db: &Mutex<Connection>, data: &Path) -> AppResult<(PathBuf, PathBuf)> {
+    ffmpeg::programs(db, data)
 }
 
 fn part_path(dest: &Path) -> PathBuf {
@@ -57,14 +58,14 @@ fn part_path(dest: &Path) -> PathBuf {
     dest.with_file_name(name)
 }
 
-pub fn states(conn: &Connection, data: &Path, catalog: &[Component]) -> AppResult<Vec<State>> {
+pub fn states(db: &Mutex<Connection>, data: &Path, catalog: &[Component]) -> AppResult<Vec<State>> {
     catalog
         .iter()
         .map(|c| {
             let dest = dest(data, c);
             let size = |p: &Path| fs::metadata(p).map(|m| m.len()).ok();
             let (installed, have) = if c.kind == Kind::Ffmpeg {
-                if ffmpeg::programs(conn, data).is_ok() {
+                if ffmpeg::programs(db, data).is_ok() {
                     (Installed::Yes, c.bytes)
                 } else if c.source().is_none() {
                     (Installed::Unavailable, 0)
@@ -75,7 +76,8 @@ pub fn states(conn: &Connection, data: &Path, catalog: &[Component]) -> AppResul
                 }
             } else if c.url.is_none() {
                 (Installed::Unavailable, 0)
-            } else if repository::sha256(conn, &c.name)?.as_deref() == Some(c.sha256.as_str())
+            } else if repository::sha256(&db.lock().unwrap(), &c.name)?.as_deref()
+                == Some(c.sha256.as_str())
                 && size(&dest) == Some(c.bytes)
             {
                 (Installed::Yes, c.bytes)
@@ -492,7 +494,7 @@ mod tests {
 
     #[test]
     fn states_and_remove() {
-        let conn = crate::shared::db::open_in_memory().unwrap();
+        let db = Mutex::new(crate::shared::db::open_in_memory().unwrap());
         let dir = tempfile::tempdir().unwrap();
         let comp = |name: &str, url: Option<&str>| Component {
             name: name.into(),
@@ -512,9 +514,9 @@ mod tests {
         ];
         fs::create_dir_all(dest(dir.path(), &cat[0]).parent().unwrap()).unwrap();
         fs::write(dest(dir.path(), &cat[0]), "xyz").unwrap();
-        repository::record(&conn, "a", "v1", 3, "abc", 0).unwrap();
+        repository::record(&db.lock().unwrap(), "a", "v1", 3, "abc", 0).unwrap();
         fs::write(part_path(&dest(dir.path(), &cat[1])), "x").unwrap();
-        let got: Vec<_> = states(&conn, dir.path(), &cat)
+        let got: Vec<_> = states(&db, dir.path(), &cat)
             .unwrap()
             .iter()
             .map(|s| (s.installed, s.have))
@@ -528,9 +530,9 @@ mod tests {
                 (Installed::Unavailable, 0)
             ]
         );
-        remove(&conn, dir.path(), &cat[0]).unwrap();
-        remove(&conn, dir.path(), &cat[1]).unwrap();
-        remove(&conn, dir.path(), &cat[2]).unwrap(); // nothing there: fine
+        remove(&db.lock().unwrap(), dir.path(), &cat[0]).unwrap();
+        remove(&db.lock().unwrap(), dir.path(), &cat[1]).unwrap();
+        remove(&db.lock().unwrap(), dir.path(), &cat[2]).unwrap(); // nothing there: fine
         assert!(
             fs::read_dir(dest(dir.path(), &cat[0]).parent().unwrap())
                 .unwrap()
@@ -538,7 +540,7 @@ mod tests {
                 .is_none()
         );
         assert_eq!(
-            states(&conn, dir.path(), &cat).unwrap()[0].installed,
+            states(&db, dir.path(), &cat).unwrap()[0].installed,
             Installed::No
         );
     }
@@ -563,7 +565,6 @@ mod tests {
             );
             assert_eq!(got, c.sha256);
         }
-        let conn = conn.into_inner().unwrap();
         assert!(
             states(&conn, dir.path(), &cat)
                 .unwrap()
@@ -571,7 +572,7 @@ mod tests {
                 .all(|s| s.installed != Installed::No)
         );
         for c in &cat {
-            remove(&conn, dir.path(), c).unwrap();
+            remove(&conn.lock().unwrap(), dir.path(), c).unwrap();
         }
         let left: Vec<_> = walk(dir.path());
         assert!(left.is_empty(), "{left:?}");
