@@ -14,6 +14,7 @@ import ThemeProvider, {
   applyTheme,
 } from "@/shared/providers/theme/ThemeProvider";
 
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { createRoot } from "react-dom/client";
 
 import "./globals.css";
@@ -22,6 +23,28 @@ import "./globals.css";
 if (navigator.userAgent.includes("Windows")) {
   document.documentElement.dataset.os = "win";
 }
+
+// Window chrome (WC0): the settings window keeps the OS title bar, so it draws none; the main
+// window drops its title bar in full screen (I) and greys it while inactive (H19).
+const root = document.documentElement;
+const win = getCurrentWindow();
+if (win.label === "settings") {
+  root.dataset.chrome = "none";
+} else {
+  const fullscreen = () =>
+    void win.isFullscreen().then((fs) => {
+      if (fs) root.dataset.chrome = "none";
+      else delete root.dataset.chrome;
+    });
+  fullscreen();
+  void win.onResized(fullscreen);
+}
+const focus = () => {
+  if (document.hasFocus()) delete root.dataset.inactive;
+  else root.dataset.inactive = "";
+};
+window.addEventListener("focus", focus);
+window.addEventListener("blur", focus);
 
 // Seed theme and language before the first paint so there is no flash of the wrong ones.
 const [theme, locale] = await Promise.all([

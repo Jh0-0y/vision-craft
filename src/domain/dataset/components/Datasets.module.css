@@ -1,7 +1,14 @@
-/* S03 shell: sidebar + main column. */
+/* S03 shell: title bar on top, then sidebar + main column (WC1). */
 .window {
   display: flex;
+  flex-direction: column;
   height: 100%;
+}
+
+.row {
+  display: flex;
+  flex: 1;
+  min-height: 0;
 }
 
 /* Sidebar (Mac translucent material). */
@@ -9,25 +16,30 @@
   display: flex;
   flex: none;
   flex-direction: column;
-  width: 240px;
+  width: var(--sidebar-width);
   background: var(--material);
   backdrop-filter: saturate(var(--material-saturate)) blur(var(--material-blur));
   border-right: var(--border-width) solid var(--border);
 }
 
-/* Room for the window buttons; drags the window. */
-.sideTop {
+/* Sidebar head: fold button + workspace. The fold button sits at the same x shown or folded. */
+.sideHead {
+  display: flex;
   flex: none;
+  align-items: center;
+  gap: var(--space-1);
   height: var(--toolbar-height);
+  padding: 0 var(--space-2) 0
+    calc((var(--sidebar-rail-width) - var(--control-height)) / 2);
 }
 
 .ws {
   display: flex;
+  flex: 1;
   align-items: center;
   gap: var(--space-2);
-  width: calc(100% - var(--space-4));
+  min-width: 0;
   height: var(--control-height-lg);
-  margin: 0 var(--space-2) var(--space-2);
   padding: 0 var(--space-2);
   border: 0;
   border-radius: var(--radius-md);
@@ -42,7 +54,10 @@
 
 .ws span {
   flex: 1;
+  overflow: hidden;
   text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .ws svg {
@@ -544,9 +559,10 @@ button.item:active {
   line-height: var(--type-caption-line-height);
 }
 
-/* Sidebar hidden: 56px icon rail (H17). Names stay for screen readers. */
+/* Sidebar hidden: 56px icon rail (WC2). Icons line up under the fold button.
+   Names stay for screen readers. */
 .side.rail {
-  width: 56px;
+  width: var(--sidebar-rail-width);
 }
 
 .rail .group,
@@ -555,10 +571,28 @@ button.item:active {
   display: none;
 }
 
+.rail .sideHead {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  height: auto;
+  padding: calc((var(--toolbar-height) - var(--control-height)) / 2) 0
+    var(--space-2) calc((var(--sidebar-rail-width) - var(--control-height)) / 2);
+}
+
+.rail .nav,
+.rail .sideBottom {
+  padding-right: 0;
+  padding-left: calc((var(--sidebar-rail-width) - var(--control-height)) / 2);
+}
+
 .rail .ws,
 .rail .item {
   position: relative;
+  flex: none;
   justify-content: center;
+  width: var(--control-height);
+  height: var(--control-height);
   padding: 0;
 }
 
@@ -576,8 +610,8 @@ button.item:active {
 .rail .item:has(.needed)::after {
   content: "";
   position: absolute;
-  top: 6px;
-  right: 10px;
+  top: 2px;
+  right: 2px;
   width: 8px;
   height: 8px;
   border-radius: var(--radius-full);
@@ -587,7 +621,7 @@ button.item:active {
 /* Minimum window (1024×640). */
 @media (width < 1280px) {
   .side {
-    width: 200px;
+    width: var(--sidebar-width-narrow);
   }
 
   /* Narrow window: only the magnifier (34px) until the field is in use. */

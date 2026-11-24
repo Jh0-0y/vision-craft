@@ -5,17 +5,6 @@
   background: var(--surface);
 }
 
-/* Room for the window buttons; drags the window. */
-.titleBar {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  height: var(--toolbar-height);
-  border-bottom: var(--border-width) solid var(--border);
-  background: var(--material);
-}
-
 .center {
   display: flex;
   flex: 1;

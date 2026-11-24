@@ -1,0 +1,39 @@
+.bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  height: var(--titlebar-height);
+  padding: 0 var(--titlebar-controls-zone);
+  border-bottom: var(--border-width) solid var(--border);
+  background: var(--material);
+  backdrop-filter: saturate(var(--material-saturate)) blur(var(--material-blur));
+  color: var(--text);
+  font-weight: var(--type-body-strong-weight);
+  white-space: nowrap;
+}
+
+/* Tauri drags only when the press lands on the bar itself. */
+.bar > * {
+  pointer-events: none;
+}
+
+.bar span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* H19: inactive window greys the name; a bitmap icon can only fade. */
+:global(:root[data-inactive]) .bar {
+  color: var(--text-muted);
+}
+
+:global(:root[data-inactive]) .bar img {
+  opacity: 0.5;
+}
+
+:global(:root[data-os="win"]) .bar,
+:global(:root[data-chrome="none"]) .bar {
+  display: none;
+}

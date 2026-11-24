@@ -60,3 +60,9 @@ textarea {
   outline: var(--focus-width) solid var(--focus);
   outline-offset: var(--focus-offset);
 }
+
+/* No app-drawn title bar: the settings window (OS title bar) and Mac full screen. */
+:root[data-chrome="none"] {
+  --titlebar-height: 0px;
+  --titlebar-controls-zone: 0px;
+}

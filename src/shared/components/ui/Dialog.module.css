@@ -1,38 +1,68 @@
+/* WC4·WC5: sheets and alerts live below the title bar, all four corners round. */
 .dialog {
   display: flex;
   flex-direction: column;
-  max-height: calc(100% - var(--toolbar-height) - var(--space-8));
+  max-width: calc(100% - var(--space-6) * 2);
+  max-height: calc(
+    100% - var(--titlebar-height) - var(--sheet-offset-top) - var(--space-6)
+  );
   padding: 0;
+  overflow: hidden;
   border: 0;
+  border-radius: var(--radius-xl);
+  outline: var(--border-width) solid var(--border);
   background: var(--surface);
   color: var(--text);
   box-shadow: var(--shadow-lg);
+  animation: fade-in var(--duration-slow) var(--easing-standard);
 }
 
 .dialog:not([open]) {
   display: none;
 }
 
+/* The title bar stays uncovered (the fallback is for a webview without inherited ::backdrop vars). */
 .dialog::backdrop {
+  top: var(--titlebar-height, 28px);
   background: var(--overlay);
+  animation: fade-in var(--duration-slow) var(--easing-standard);
 }
 
+/* Mac sheet: 12px under the title bar, centred on the window, slides down 8px. */
 .sheet {
-  width: 600px;
-  max-width: calc(100% - var(--space-8));
-  margin: var(--toolbar-height) auto auto;
-  border-radius: 0 0 var(--radius-xl) var(--radius-xl);
+  width: var(--sheet-width);
+  margin: calc(var(--titlebar-height) + var(--sheet-offset-top)) auto auto;
+  animation-name: sheet-in;
 }
 
+/* Windows: centred both ways (WC7). */
+:global(:root[data-os="win"]) .sheet {
+  margin: auto;
+}
+
+/* Centred in the area below the title bar. */
 .alert {
-  width: 420px;
-  margin: 180px auto auto;
-  border-radius: var(--radius-xl);
-  outline: var(--border-width) solid var(--border);
+  top: var(--titlebar-height);
+  width: var(--alert-width);
+  margin: auto;
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes sheet-in {
+  from {
+    opacity: 0;
+    transform: translateY(calc(var(--space-2) * -1));
+  }
 }
 
 .head {
   display: flex;
+  flex: none;
   flex-direction: column;
   gap: var(--space-1);
   padding: var(--space-5) var(--space-6) var(--space-3);
@@ -62,7 +92,12 @@
 
 .foot {
   display: flex;
+  flex: none;
   justify-content: flex-end;
   gap: var(--space-2);
-  padding: var(--space-5) var(--space-6);
+  padding: var(--space-3) var(--space-6);
+}
+
+.sheet .foot {
+  border-top: var(--border-width) solid var(--border);
 }

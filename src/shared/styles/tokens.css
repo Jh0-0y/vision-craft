@@ -63,6 +63,14 @@
   --row-height: 28px;
   --list-row-height: 36px;
   --toolbar-height: 48px;
+  --titlebar-height: 28px;
+  --titlebar-controls-zone: 76px;
+  --sidebar-width: 240px;
+  --sidebar-width-narrow: 200px;
+  --sidebar-rail-width: 56px;
+  --sheet-offset-top: 12px;
+  --sheet-width: 600px;
+  --alert-width: 420px;
   --z-sticky: 10;
   --z-popover: 200;
   --z-overlay: 300;
@@ -268,6 +276,8 @@
   --control-height: 32px;
   --control-height-lg: 40px;
   --row-height: 32px;
+  --titlebar-height: 0px;
+  --titlebar-controls-zone: 0px;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -7,6 +7,7 @@ import {
 import ErrorAlert from "@/shared/components/error/ErrorAlert";
 import Button from "@/shared/components/ui/Button";
 import Icon from "@/shared/components/ui/Icon";
+import TitleBar from "@/shared/components/ui/TitleBar";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 import { errorMessage } from "@/utils/errorMessage";
 
@@ -41,9 +42,7 @@ export default function WorkspaceGate({
 
   return (
     <main className={styles.screen}>
-      <div className={styles.titleBar} data-tauri-drag-region>
-        <b>VisionCraft</b>
-      </div>
+      <TitleBar />
       <div className={styles.center}>
         <div className={styles.column}>
           {workspace.kind === "none" ? (

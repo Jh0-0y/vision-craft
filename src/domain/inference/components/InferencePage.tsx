@@ -579,7 +579,7 @@ export default function InferencePage({
                         fontSize={font}
                         className={styles.tag}
                       >
-                        {`${name(b.cls)} ${b.conf.toFixed(2)}`}
+                        {name(b.cls)}
                       </text>
                     </g>
                   );
@@ -680,7 +680,6 @@ export default function InferencePage({
                     style={{ background: color(b.cls) }}
                   />
                   <span className={styles.clsName}>{name(b.cls)}</span>
-                  <span className={sets.num}>{b.conf.toFixed(2)}</span>
                 </div>
               ))}
           </div>

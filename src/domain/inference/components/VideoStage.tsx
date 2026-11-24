@@ -80,7 +80,7 @@ export default function VideoStage({
         tag.setAttribute("y", String(Math.max(font, y1 - font * 0.3)));
         tag.setAttribute("font-size", String(font));
         tag.setAttribute("class", styles.tag);
-        tag.textContent = `${name(b.cls)} ${b.conf.toFixed(2)}`;
+        tag.textContent = name(b.cls);
         one.append(rect, tag);
         return one;
       }),

@@ -43,6 +43,7 @@ import { EmptyState, Toast } from "@/shared/components/ui/Feedback";
 import Button from "@/shared/components/ui/Button";
 import Icon from "@/shared/components/ui/Icon";
 import Segmented from "@/shared/components/ui/Segmented";
+import TitleBar from "@/shared/components/ui/TitleBar";
 import useMenuEvent, { MENU } from "@/shared/hooks/useMenuEvent";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 import type { AppError } from "@/shared/api/common.dto";
@@ -59,7 +60,7 @@ export default function DatasetsScreen({
   // hooks
   const { t } = useI18n();
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [sidebar, setSidebar] = useState(true);
+  const [sidebar, setSidebar] = useSidebar();
   const [adding, setAdding] = useState(false);
   const [page, setPage] = useState<"datasets" | "install">("datasets");
   const [missing, setMissing] = useState<"train" | "data" | null>(null);
@@ -145,7 +146,7 @@ export default function DatasetsScreen({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [setSidebar]);
 
   const workspaceMenu = async () => {
     const menu = await Menu.new({
@@ -174,219 +175,251 @@ export default function DatasetsScreen({
 
   return (
     <div className={styles.window}>
-      {/* Hidden sidebar stays as a 56px icon rail (H17). */}
-      <aside
-        className={`${styles.side} ${sidebar ? "" : styles.rail}`}
-        aria-label={t.datasets.title}
-      >
-        <div className={styles.sideTop} data-tauri-drag-region />
-        <button
-          type="button"
-          className={styles.ws}
-          aria-haspopup="menu"
-          aria-label={t.datasets.workspaceMenu}
-          onClick={() => void workspaceMenu()}
+      <TitleBar />
+      <div className={styles.row}>
+        {/* Hidden sidebar stays as a 56px icon rail (H17); its toggle never moves (WC2). */}
+        <aside
+          className={`${styles.side} ${sidebar ? "" : styles.rail}`}
+          aria-label={t.datasets.title}
         >
-          <Icon name="folder" size="sm" />
-          <span>VisionCraft</span>
-          <Icon name="chevron-down" size="sm" />
-        </button>
-        <DatasetList
-          session={session}
-          datasets={datasets}
-          selectedId={page === "datasets" ? selected?.id : undefined}
-          onSelect={(id) => {
-            setSelectedId(id);
-            setPage("datasets");
-          }}
-          adding={adding}
-          onAdding={(v) => {
-            if (v) setSidebar(true);
-            setAdding(v);
-          }}
-        />
-        <nav className={styles.sideBottom} aria-label={t.install.nav}>
-          <button
-            type="button"
-            className={styles.item}
-            aria-current={page === "install" ? "page" : undefined}
-            onClick={() => setPage("install")}
-          >
-            <Icon name="package" size="sm" />
-            <span className={styles.label}>{t.install.nav}</span>
-            {engine && !engineReady && (
-              <span className={styles.needed}>
-                <Icon name="alert-triangle" size="sm" />
-                {t.install.needed(1)}
-              </span>
-            )}
-          </button>
-        </nav>
-      </aside>
-      <main className={styles.main}>
-        <header className={styles.toolbar} data-tauri-drag-region>
-          <IconButton
-            icon="sidebar"
-            label={`${sidebar ? t.datasets.hideSidebar : t.datasets.showSidebar} (⌃⌘S)`}
-            onClick={() => setSidebar(!sidebar)}
-          />
-          {page === "install" ? (
-            <div className={styles.title} data-tauri-drag-region>
-              <b>{t.install.title}</b>
-              <span>{t.install.cardCount(2)}</span>
-            </div>
-          ) : (
-            <div className={styles.title} data-tauri-drag-region>
-              <b>{selected?.name ?? "VisionCraft"}</b>
-              <span>
-                {selected
-                  ? t.datasets.imageCount(selected.imageCount)
-                  : t.datasets.datasetCount(datasets.length)}
-              </span>
-            </div>
-          )}
-          {page === "datasets" && selected && (
-            <Segmented
-              label={t.trainingSets.tabsLabel}
-              value={tab}
-              options={[
-                { value: "images", label: t.trainingSets.tabs.images },
-                { value: "sets", label: t.trainingSets.tabs.sets },
-                {
-                  value: "train",
-                  label: runProgress?.epoch
-                    ? t.training.tabProgress(
-                        Math.round(
-                          progressOf(runProgress, runProgress.epochs ?? 1)
-                            .share * 100,
-                        ),
-                      )
-                    : t.training.tab,
-                },
-                { value: "infer", label: t.inference.tab },
-              ]}
-              onChange={setTab}
+          <div className={styles.sideHead}>
+            <IconButton
+              icon="sidebar"
+              label={`${sidebar ? t.datasets.hideSidebar : t.datasets.showSidebar} (⌃⌘S)`}
+              aria-expanded={sidebar}
+              onClick={() => setSidebar(!sidebar)}
             />
-          )}
-        </header>
-        <ErrorAlert />
-        {page === "install" ? (
-          <>
-            <SwitchBanner
-              engine={engine}
-              onSwitch={() => engineInstall.install("win-cuda")}
-            />
-            <InstallScreen
-              engine={engine}
-              engineInstall={engineInstall}
-              downloads={downloads}
-              onCopy={copyStatus}
-            />
-          </>
-        ) : (
-          <UpdateBanner engine={engine} onOpen={() => setPage("install")} />
-        )}
-        {page === "install" ? null : selected && tab === "train" ? (
-          <TrainingPage
-            key={selected.id}
+            <button
+              type="button"
+              className={styles.ws}
+              aria-haspopup="menu"
+              aria-label={t.datasets.workspaceMenu}
+              title={sidebar ? undefined : t.datasets.workspaceMenu}
+              onClick={() => void workspaceMenu()}
+            >
+              <Icon name="folder" size="sm" />
+              <span>VisionCraft</span>
+              <Icon name="chevron-down" size="sm" />
+            </button>
+          </div>
+          <DatasetList
+            rail={!sidebar}
             session={session}
-            dataset={selected}
-            progress={runProgress}
-            validation={validation}
-            busy={busy}
-            device={engine?.installed?.device ?? ""}
-            engineReady={engineReady}
-            starting={startingRun}
-            onStarting={setStartingRun}
-            onNeedEngine={() => setMissing("train")}
-            onOpenSets={() => setTab("sets")}
-            onOpenInference={(id) => {
-              inference.set({ modelId: id, shown: null });
-              setTab("infer");
+            datasets={datasets}
+            selectedId={page === "datasets" ? selected?.id : undefined}
+            onSelect={(id) => {
+              setSelectedId(id);
+              setPage("datasets");
+            }}
+            adding={adding}
+            onAdding={(v) => {
+              if (v) setSidebar(true);
+              setAdding(v);
             }}
           />
-        ) : selected && tab === "infer" ? (
-          <InferencePage
-            key={selected.id}
-            session={session}
-            dataset={selected}
-            engineReady={engineReady}
-            inference={inference}
-            busy={busy}
-            onNeedEngine={() => setMissing("train")}
+          <nav className={styles.sideBottom} aria-label={t.install.nav}>
+            <button
+              type="button"
+              className={styles.item}
+              aria-current={page === "install" ? "page" : undefined}
+              title={sidebar ? undefined : t.install.nav}
+              onClick={() => setPage("install")}
+            >
+              <Icon name="package" size="sm" />
+              <span className={styles.label}>{t.install.nav}</span>
+              {engine && !engineReady && (
+                <span className={styles.needed}>
+                  <Icon name="alert-triangle" size="sm" />
+                  {t.install.needed(1)}
+                </span>
+              )}
+            </button>
+          </nav>
+        </aside>
+        <main className={styles.main}>
+          <header className={styles.toolbar}>
+            {page === "install" ? (
+              <div className={styles.title}>
+                <b>{t.install.title}</b>
+                <span>{t.install.cardCount(2)}</span>
+              </div>
+            ) : (
+              <div className={styles.title}>
+                <b>{selected?.name ?? "VisionCraft"}</b>
+                <span>
+                  {selected
+                    ? t.datasets.imageCount(selected.imageCount)
+                    : t.datasets.datasetCount(datasets.length)}
+                </span>
+              </div>
+            )}
+            {page === "datasets" && selected && (
+              <Segmented
+                label={t.trainingSets.tabsLabel}
+                value={tab}
+                options={[
+                  { value: "images", label: t.trainingSets.tabs.images },
+                  { value: "sets", label: t.trainingSets.tabs.sets },
+                  {
+                    value: "train",
+                    label: runProgress?.epoch
+                      ? t.training.tabProgress(
+                          Math.round(
+                            progressOf(runProgress, runProgress.epochs ?? 1)
+                              .share * 100,
+                          ),
+                        )
+                      : t.training.tab,
+                  },
+                  { value: "infer", label: t.inference.tab },
+                ]}
+                onChange={setTab}
+              />
+            )}
+          </header>
+          <ErrorAlert />
+          {page === "install" ? (
+            <>
+              <SwitchBanner
+                engine={engine}
+                onSwitch={() => engineInstall.install("win-cuda")}
+              />
+              <InstallScreen
+                engine={engine}
+                engineInstall={engineInstall}
+                downloads={downloads}
+                onCopy={copyStatus}
+              />
+            </>
+          ) : (
+            <UpdateBanner engine={engine} onOpen={() => setPage("install")} />
+          )}
+          {page === "install" ? null : selected && tab === "train" ? (
+            <TrainingPage
+              key={selected.id}
+              session={session}
+              dataset={selected}
+              progress={runProgress}
+              validation={validation}
+              busy={busy}
+              device={engine?.installed?.device ?? ""}
+              engineReady={engineReady}
+              starting={startingRun}
+              onStarting={setStartingRun}
+              onNeedEngine={() => setMissing("train")}
+              onOpenSets={() => setTab("sets")}
+              onOpenInference={(id) => {
+                inference.set({ modelId: id, shown: null });
+                setTab("infer");
+              }}
+            />
+          ) : selected && tab === "infer" ? (
+            <InferencePage
+              key={selected.id}
+              session={session}
+              dataset={selected}
+              engineReady={engineReady}
+              inference={inference}
+              busy={busy}
+              onNeedEngine={() => setMissing("train")}
+              onOpenInstall={() => setPage("install")}
+              onSeeTraining={() => setTab("train")}
+              onSeeSets={() => setTab("sets")}
+            />
+          ) : selected && tab === "sets" ? (
+            <TrainingSetsPage
+              key={selected.id}
+              session={session}
+              dataset={selected}
+              creating={creatingSet}
+              onCreating={setCreatingSet}
+              engineReady={engineReady}
+              onNeedEngine={() => setMissing("data")}
+              onOpenImages={() => setTab("images")}
+            />
+          ) : selected ? (
+            <ImageGrid
+              key={selected.id}
+              session={session}
+              dataset={selected}
+              overlay={dropOverlay}
+              onImportVideo={() => video.pick(selected.id)}
+            />
+          ) : (
+            <div className={styles.fill}>
+              {dropOverlay}
+              <EmptyState
+                icon="database-plus"
+                title={t.datasets.noDatasetsTitle}
+                text={t.datasets.empty}
+                actions={
+                  <Button
+                    variant="primary"
+                    icon="plus"
+                    onClick={() => {
+                      setSidebar(true);
+                      setAdding(true);
+                    }}
+                  >
+                    {t.datasets.newDataset}
+                  </Button>
+                }
+              />
+            </div>
+          )}
+          {page === "install" && dropOverlay}
+          <ImportBar session={session} datasets={datasets} />
+          <VideoImport
+            video={video}
+            datasets={datasets}
             onOpenInstall={() => setPage("install")}
-            onSeeTraining={() => setTab("train")}
-            onSeeSets={() => setTab("sets")}
           />
-        ) : selected && tab === "sets" ? (
-          <TrainingSetsPage
-            key={selected.id}
-            session={session}
-            dataset={selected}
-            creating={creatingSet}
-            onCreating={setCreatingSet}
-            engineReady={engineReady}
-            onNeedEngine={() => setMissing("data")}
-            onOpenImages={() => setTab("images")}
-          />
-        ) : selected ? (
-          <ImageGrid
-            key={selected.id}
-            session={session}
-            dataset={selected}
-            overlay={dropOverlay}
-            onImportVideo={() => video.pick(selected.id)}
-          />
-        ) : (
-          <div className={styles.fill}>
-            {dropOverlay}
-            <EmptyState
-              icon="database-plus"
-              title={t.datasets.noDatasetsTitle}
-              text={t.datasets.empty}
+          {toast && (
+            <Toast
+              title={toast}
               actions={
-                <Button
-                  variant="primary"
-                  icon="plus"
-                  onClick={() => {
-                    setSidebar(true);
-                    setAdding(true);
-                  }}
-                >
-                  {t.datasets.newDataset}
+                <Button onClick={() => setToast(null)}>
+                  {t.install.close}
                 </Button>
               }
             />
-          </div>
-        )}
-        {page === "install" && dropOverlay}
-        <ImportBar session={session} datasets={datasets} />
-        <VideoImport
-          video={video}
-          datasets={datasets}
-          onOpenInstall={() => setPage("install")}
-        />
-        {toast && (
-          <Toast
-            title={toast}
-            actions={
-              <Button onClick={() => setToast(null)}>{t.install.close}</Button>
-            }
-          />
-        )}
-        {missing && (
-          <EngineMissingDialog
-            reason={missing}
-            onClose={() => setMissing(null)}
-            onOpen={() => {
-              setMissing(null);
-              setPage("install");
-            }}
-          />
-        )}
-      </main>
+          )}
+          {missing && (
+            <EngineMissingDialog
+              reason={missing}
+              onClose={() => setMissing(null)}
+              onOpen={() => {
+                setMissing(null);
+                setPage("install");
+              }}
+            />
+          )}
+        </main>
+      </div>
     </div>
   );
+}
+
+const SIDEBAR_KEY = "vc.sidebar";
+
+/** Sidebar shown or folded, remembered for the next launch (G). A blocked storage just
+ * starts it shown. */
+function useSidebar() {
+  const [shown, setShown] = useState(() => {
+    try {
+      return localStorage.getItem(SIDEBAR_KEY) !== "rail";
+    } catch {
+      return true;
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem(SIDEBAR_KEY, shown ? "shown" : "rail");
+    } catch {
+      // Not saved: it opens shown next time.
+    }
+  }, [shown]);
+  return [shown, setShown] as const;
 }
 
 /** Highlights while files are dragged over the window; imports them into `datasetId` on drop.
