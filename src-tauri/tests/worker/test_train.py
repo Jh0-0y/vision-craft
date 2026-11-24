@@ -39,9 +39,10 @@ SETTINGS = {
     **{k: False for k in ("clearml", "comet", "dvc", "mlflow", "raytune", "tensorboard", "wandb")},
     "vscode_msg": False, "openvino_msg": False,
 }
-DESKTOP_RESULT = {"epochs_done", "stopped_at_epoch", "last", "best", "args_yaml", "stopped", "cleaned"}
+DESKTOP_RESULT = {"epochs_done", "stopped_at_epoch", "last", "best", "args_yaml", "stopped", "cleaned", "final", "files",
+                  "results_csv"}
 PROGRESS_KEYS = {"type", "stage", "epoch", "epochs", "batch", "batches", "batch_secs"}
-EPOCH_END_KEYS = {"type", "epoch_end", "checkpoint", "metrics"}
+EPOCH_END_KEYS = {"type", "epoch_end", "checkpoint", "metrics", "lr", "per_class"}
 
 
 @unittest.skipUnless(torch, "torch not installed")
@@ -50,6 +51,24 @@ class Unit(unittest.TestCase):
         import train
 
         self.train = train
+
+    def test_advanced_checks(self):
+        ok = {"patience": 0, "workers": 16, "optimizer": "MuSGD", "lr0": 1, "lrf": 0, "cos_lr": True,
+              "close_mosaic": 5, "fliplr": 0.5, "flipud": 1.0, "degrees": 180, "scale": 0.5, "mosaic": 0, "mixup": 1}
+        self.assertEqual(len(ok), 13)
+        self.assertEqual(self.train.advanced_problems(ok, 5), [])
+        bad = {"fliplr": 1.5, "optimizer": "Foo", "momentum": 0.9, "lr0": 0, "workers": 17, "patience": -1,
+               "cos_lr": 1, "close_mosaic": 6, "degrees": 181, "mosaic": True}
+        self.assertEqual(sorted(self.train.advanced_problems(bad, 5)), sorted(f"advanced.{k}" for k in bad))
+        self.assertEqual(self.train.advanced_problems([], 5), ["advanced"])
+        for start in ({"advanced": {"fliplr": 1.5}},
+                      {"resume": True, "data": "d", "project": "p", "name": "n", "weights": "w", "device": "cpu",
+                       "advanced": {"patience": 5}}):
+            with self.subTest(start), self.assertRaises(JobFailed) as c:
+                self.train.run({"kind": "train", "max_bytes": CAP, "data": "d", "project": "p", "name": "n",
+                                "weights": "w", "epochs": 5, "imgsz": 64, "batch": 2, "seed": 0, "device": "cpu",
+                                **start}, lambda m: None, threading.Event())
+            self.assertEqual(c.exception.code, "bad_start")
 
     def test_resume_problems(self):
         ok = {"version": "8.4.215", "epoch": 1, "optimizer": {}, "train_args": {"epochs": 5}}
@@ -286,6 +305,33 @@ class EndToEnd(unittest.TestCase):
         (m,) = self.job("e", resume=True, weights=str(self.tmp / "runs/a/weights/last.pt"))
         self.assertEqual((m["code"], m["reason"]), ("cannot_resume", "not_resumable"))
 
+    def test_advanced_and_result_values(self):
+        adv = {"patience": 5, "optimizer": "SGD", "lr0": 0.02, "lrf": 0.1, "cos_lr": True, "close_mosaic": 0,
+               "fliplr": 0.0, "mosaic": 0.0, "workers": 0}
+        msgs = self.new("adv", 2, advanced=adv)
+        r = msgs[-1]["result"]
+        self.assertEqual(msgs[-1]["type"], "done", msgs[-1])
+        args = dict(line.split(": ", 1) for line in Path(r["args_yaml"]).read_text().splitlines() if ": " in line)
+        self.assertEqual({k: args[k] for k in adv}, {k: str(v).lower() if type(v) is bool else str(v) for k, v in adv.items()})
+        ends = [m for m in msgs if "epoch_end" in m]
+        self.assertEqual([m["epoch_end"] for m in ends], [1, 2])
+        self.assertEqual(sorted(ends[0]["lr"]), ["pg0", "pg1", "pg2"])  # SGD: three param groups
+        for m in ends:
+            (pc,) = m["per_class"]  # one class, present in val
+            self.assertEqual((pc["cls"], pc["name"], pc["instances"]), (0, "box", 4))
+            self.assertEqual(set(pc), {"cls", "name", "p", "r", "ap50", "ap", "instances"})
+        f = r["final"]  # best.pt's validation, not an epoch
+        self.assertEqual(set(f), {"metrics", "per_class"})
+        self.assertIn("mAP50-95", f["metrics"])
+        self.assertEqual(f["per_class"][0]["cls"], 0)
+        run = self.tmp / "runs/adv"
+        self.assertEqual(r["files"], sorted(p.name for p in run.iterdir() if p.suffix in (".png", ".jpg")))
+        for name in ("results.png", "confusion_matrix.png", "BoxPR_curve.png", "labels.jpg"):
+            self.assertIn(name, r["files"])
+        self.assertEqual(r["results_csv"], str(run / "results.csv"))
+        header = (run / "results.csv").read_text().splitlines()[0]
+        self.assertIn("lr/pg2", header)
+
     def test_hooked_weights_stop_at_stage_6(self):
         (m,) = self.job("h", weights=str(self.ds / "hooked.pt"), epochs=1, imgsz=64, batch=4, seed=0)
         self.assertEqual((m["code"], m["stage"], m["reason"]), ("checkpoint_rejected", 6, "unsafe"))
@@ -301,6 +347,7 @@ class EndToEnd(unittest.TestCase):
         msgs = self.new("f", 1, stop_at=lambda m: m.get("epoch_end") == 1)
         r = msgs[-1]["result"]
         self.assertEqual((r["stopped"], r["stopped_at_epoch"], r["epochs_done"]), (False, None, 1))
+        self.assertIsNone(r["final"])  # the final validation did not finish
         self.assertFalse((self.tmp / "runs/f/weights/checkpoint.pt").exists())
 
     def test_unexpected_error_becomes_internal_from_main(self):

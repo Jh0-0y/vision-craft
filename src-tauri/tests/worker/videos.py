@@ -36,6 +36,11 @@ GOOD = {
     "h264.mkv": (["-i", "{cfr30}", "-c", "copy", "{o}"], "cfr30 in matroska (no nb_frames)"),
     "rot90.mp4": (["-display_rotation", "90", "-i", "{cfr30}", "-c", "copy", "{o}"],
                   "cfr30 with a 90 degree display matrix (not re-encoded)"),
+    "still.mp4": (["-f", "lavfi", "-i", "color=c=gray:size=320x240:rate=30:duration=1", *X264, "{o}"],
+                  "30 identical frames (similar-frame skipping)"),
+    "dot.mp4": (["-f", "lavfi", "-i", "color=c=gray:size=320x240:rate=10:duration=1", "-f", "lavfi", "-i",
+                 "color=c=white:size=12x12:rate=10:duration=1", "-filter_complex", "[0][1]overlay=x='t*200':y=100",
+                 *X264, "{o}"], "10 frames, a 12 px square moving 20 px a frame on a still background"),
 }
 # Files that must be refused (by ffprobe rules in Rust, or by the worker when opened).
 BAD = {

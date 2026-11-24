@@ -29,6 +29,68 @@ NEW_KEYS = ("data", "project", "name", "weights", "epochs", "imgsz", "batch", "s
 RESUME_KEYS = ("data", "project", "name", "weights", "device")
 # Resume may override these (Ultralytics 8.4.215 check_resume); any other path-type arg must be empty.
 OVERRIDDEN = {"data", "save_dir", "distill_model"}
+# Advanced settings a new run may change (vc-ai v2 design 3.1; defaults in Ultralytics cfg/default.yaml).
+# name -> (type, low, high). The app checks first; this is the second wall. Never sent on resume:
+# Ultralytics reuses the checkpoint's args there.
+ADVANCED = {
+    "patience": (int, 0, None), "workers": (int, 0, 16), "lr0": (float, 0, 1), "lrf": (float, 0, 1),
+    "cos_lr": (bool, None, None), "close_mosaic": (int, 0, None), "fliplr": (float, 0, 1),
+    "flipud": (float, 0, 1), "degrees": (float, 0, 180), "scale": (float, 0, 1), "mosaic": (float, 0, 1),
+    "mixup": (float, 0, 1), "optimizer": (str, None, None),
+}
+OPTIMIZERS = ("auto", "SGD", "AdamW", "Adam", "MuSGD")
+LINE_BUDGET = 900_000  # per_class beyond this is dropped (protocol line limit 1 MiB)
+
+
+def advanced_problems(adv, epochs) -> list[str]:
+    if not isinstance(adv, dict):
+        return ["advanced"]
+    bad = []
+    for k, v in adv.items():
+        t, lo, hi = ADVANCED.get(k, (None, None, None))
+        if t is None:
+            ok = False
+        elif t is bool:
+            ok = type(v) is bool
+        elif t is str:
+            ok = v in OPTIMIZERS
+        elif t is int:
+            ok = type(v) is int and v >= lo and (hi is None or v <= hi)
+        else:
+            ok = type(v) in (int, float) and lo <= v <= hi and not (k == "lr0" and v == 0)
+        if k == "close_mosaic" and ok and type(epochs) is int:
+            ok = v <= epochs
+        if not ok:
+            bad.append(f"advanced.{k}")
+    return bad
+
+
+def per_class(tr) -> list[dict] | None:
+    """Per-class p, r, AP50, AP of the last validation, by `ap_class_index` (classes absent from
+    val are left out). None when this trainer kept no validator metrics."""
+    m = getattr(getattr(tr, "validator", None), "metrics", None)
+    if m is None or not hasattr(m, "ap_class_index"):
+        return None
+    names, nt = m.names, getattr(m, "nt_per_class", None)
+    out = []
+    for i, c in enumerate(m.ap_class_index):
+        p, r, ap50, ap = m.class_result(i)
+        out.append({"cls": int(c), "name": names.get(int(c), str(c)) if isinstance(names, dict) else str(c),
+                    "p": float(p), "r": float(r), "ap50": float(ap50), "ap": float(ap),
+                    "instances": int(nt[int(c)]) if nt is not None else None})
+    return out
+
+
+def with_classes(msg: dict, tr) -> dict:
+    pc = per_class(tr)
+    if pc is not None:
+        msg["per_class"] = pc
+        import json
+
+        if len(json.dumps(msg)) > LINE_BUDGET:
+            del msg["per_class"]
+            msg["per_class_truncated"] = True
+    return msg
 
 
 class Stopped(Exception):
@@ -82,6 +144,11 @@ def run(start: dict, emit, stop) -> dict:
     missing = [k for k in (RESUME_KEYS if resume else NEW_KEYS) if start.get(k) in (None, "")]
     if missing:
         raise JobFailed("bad_start", ", ".join(missing))
+    adv = start.get("advanced")
+    if adv is not None:
+        bad = ["advanced (not on resume)"] if resume else advanced_problems(adv, start.get("epochs"))
+        if bad:
+            raise JobFailed("bad_start", ", ".join(bad))
     max_bytes = start["max_bytes"]
     weights = Path(start["weights"])
     save_dir = Path(start["project"]) / start["name"]
@@ -105,10 +172,10 @@ def run(start: dict, emit, stop) -> dict:
 
     if stop.is_set():  # stopped before any epoch: no epoch to name; scrub what an earlier run left
         scrub_left((last, best, keep))
-        return result(save_dir, done0, None, stopped=True)
+        return result(save_dir, done0, None, stopped=True, final=None)
 
     s = {"epoch": 0, "epochs": 0, "done": done0, "batch": 0, "t": time.monotonic(),
-         "armed": False, "final": False, "saved": False}
+         "armed": False, "final": False, "saved": False, "final_eval": None}
 
     def batch_end(stage: str, batches: int) -> None:
         if stop.is_set():
@@ -139,15 +206,19 @@ def run(start: dict, emit, stop) -> dict:
         s["saved"] = True
 
     def on_fit_epoch_end(tr):
-        # final_eval calls this once more with epoch+1 and no train epoch before it: not an epoch.
+        # final_eval calls this once more with epoch+1 and no train epoch before it: not an epoch,
+        # its best.pt scores go to done.result.final.
         if not s["armed"]:
+            s["final_eval"] = with_classes(
+                {"metrics": {METRICS[k]: float(v) for k, v in (tr.metrics or {}).items() if k in METRICS}}, tr)
             return
         s["armed"] = False
         s["done"] = tr.epoch + 1
         values = {**tr.label_loss_items(tr.tloss, prefix="train"), **(tr.metrics or {})}
-        emit({"type": "progress", "epoch_end": s["done"],
-              "checkpoint": str(keep) if s["saved"] else None,
-              "metrics": {METRICS[k]: float(v) for k, v in values.items() if k in METRICS}})
+        emit(with_classes({
+            "type": "progress", "epoch_end": s["done"], "checkpoint": str(keep) if s["saved"] else None,
+            "metrics": {METRICS[k]: float(v) for k, v in values.items() if k in METRICS},
+            "lr": {k.split("/")[-1]: float(v) for k, v in (getattr(tr, "lr", None) or {}).items()}}, tr))
         if tr.stop:
             s["final"] = True  # the loop ends; what follows is strip_optimizer and the final val
 
@@ -160,7 +231,8 @@ def run(start: dict, emit, stop) -> dict:
         kwargs.update(resume=str(weights), save_dir=str(save_dir))
     else:
         kwargs.update(project=start["project"], name=start["name"], exist_ok=True,
-                      epochs=start["epochs"], imgsz=start["imgsz"], batch=start["batch"], seed=start["seed"])
+                      epochs=start["epochs"], imgsz=start["imgsz"], batch=start["batch"], seed=start["seed"],
+                      **(adv or {}))
     stopped = False
     try:
         model.train(**kwargs)
@@ -177,19 +249,25 @@ def run(start: dict, emit, stop) -> dict:
 
     if stopped:
         scrub_left((last, best, keep))
-        return result(save_dir, s["done"], s["epoch"], stopped=True)
+        return result(save_dir, s["done"], s["epoch"], stopped=True, final=None)
     for p in (last, best):
         if p.exists() and not finish.verify_final(p):
             raise RuntimeError(f"{p.name} was not finalized (epoch != -1 or optimizer kept)")
         if p.exists() and (r := finish.scrub(p, max_bytes)):
             raise RuntimeError(f"scrub {p.name}: {r}")
     keep.unlink(missing_ok=True)  # nothing left to resume; it holds the optimizer
-    return result(save_dir, s["done"], None, stopped=False)
+    return result(save_dir, s["done"], None, stopped=False, final=s["final_eval"])
 
 
-def result(save_dir: Path, done: int, stopped_at: int | None, *, stopped: bool) -> dict:
-    """`done.result`. Every .pt named here has been scrubbed, hence `cleaned`."""
+PLOTS = ("*.png", "*.jpg")
+
+
+def result(save_dir: Path, done: int, stopped_at: int | None, *, stopped: bool, final) -> dict:
+    """`done.result`. Every .pt named here has been scrubbed, hence `cleaned`. `files`: the plots
+    Ultralytics left right under the run folder (curves and confusion matrices only after the
+    final validation), relative to it."""
     exists = lambda p: str(p) if p.exists() else None  # noqa: E731
+    files = sorted({p.name for g in PLOTS for p in save_dir.glob(g) if p.is_file()}) if save_dir.is_dir() else []
     return {
         "epochs_done": done,
         "stopped_at_epoch": stopped_at,
@@ -198,4 +276,7 @@ def result(save_dir: Path, done: int, stopped_at: int | None, *, stopped: bool) 
         "args_yaml": exists(save_dir / "args.yaml"),
         "stopped": stopped,
         "cleaned": True,
+        "final": final,
+        "files": files,
+        "results_csv": exists(save_dir / "results.csv"),
     }

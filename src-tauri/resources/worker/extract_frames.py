@@ -3,6 +3,9 @@
 Opens one app-owned copy of a video with OpenCV (`CAP_FFMPEG`, the reader `yolo predict` uses),
 checks what it reports against the app's ffprobe values before decoding, and saves every
 `every`-th frame as an 8-bit PNG `<out>/<frame:08d>.png`. Frame number = decoding order from 0.
+v2 (ADR-011 decision 8): `range` [start, end) keeps frames start, start+every, ... before end
+(frames before start are grabbed, never sought: seeking can land on a key frame and shift the
+numbers), and `dedup` block-v1 drops a kept frame too like the last saved one.
 Message shapes: vc-ai plans/2026-11-23-p6-video-worker.md. Worker rules and limits:
 vc-security outputs/2026-11-23-p6-video-limits.md section 4. On stop or failure every file this
 job wrote is removed.
@@ -53,12 +56,48 @@ def check_video(start: dict, limit_keys) -> list[str]:
     return bad
 
 
+DEDUP = "block-v1"
+
+
+def check_options(start: dict) -> list[str]:
+    bad = []
+    r = start.get("range")
+    if r is not None and not (isinstance(r, list) and len(r) == 2 and all(type(v) is int for v in r)
+                              and 0 <= r[0] < r[1]):
+        bad.append("range")
+    d = start.get("dedup")
+    if d is not None and not (isinstance(d, dict) and d.get("method") == DEDUP
+                              and type(d.get("diff")) in (int, float) and 0 <= d["diff"] <= 255):
+        bad.append("dedup")
+    return bad
+
+
+class Similar:
+    """block-v1: gray 64x64, 64 blocks of 8x8; a frame is similar when its largest block mean
+    absolute difference from the last saved frame is under `diff` (0-255). A whole-image mean
+    would wash out a small object moving on a still background."""
+
+    def __init__(self, diff: float):
+        self.diff, self.last = diff, None
+
+    def __call__(self, img) -> bool:
+        import cv2
+        import numpy as np
+
+        g = cv2.resize(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), (64, 64), interpolation=cv2.INTER_AREA).astype(np.int16)
+        if self.last is not None and np.abs(g - self.last).reshape(8, 8, 8, 8).mean(axis=(1, 3)).max() < self.diff:
+            return True
+        self.last = g
+        return False
+
+
 def check_start(start: dict) -> tuple[Path, Path, int, dict, dict]:
     bad = check_video(start, LIMITS)
     if not isinstance(start.get("out"), str) or not start["out"]:
         bad.append("out")
     if not positive(start.get("every")):
         bad.append("every")
+    bad += check_options(start)
     if bad:
         raise JobFailed("bad_start", ", ".join(bad))
     out = Path(start["out"])
@@ -115,15 +154,18 @@ def open_video(video: Path, probe: dict, limits: dict):
     return cap, w, h
 
 
-def decode(cap, w: int, h: int, probe: dict, limits: dict, stop, every: int = 1):
+def decode(cap, w: int, h: int, probe: dict, limits: dict, stop, every: int = 1, span=None):
     """Yields (frame number, BGR frame or None when skipped, time in ms or None) in decoding order
-    until the end or `stop`. Raises on too many frames, a frame of another shape, or (at the end)
-    a count off from `probe.frames`."""
+    until the end, `stop` or the end of `span` [start, end). Raises on too many frames, a frame of
+    another shape, or (at the end of the video) a count off from `probe.frames`."""
     import cv2
 
+    a, b = span or (0, None)
     i = 0
     while not stop.is_set():
-        keep = i % every == 0
+        if b is not None and i >= b:
+            return  # stopped before the end of the video: no count check
+        keep = i >= a and (i - a) % every == 0
         ok, img = cap.read() if keep else (cap.grab(), None)
         if not ok:
             break
@@ -145,6 +187,10 @@ def run(start: dict, emit, stop) -> dict:
     video, out, every, probe, limits = check_start(start)
     import cv2
 
+    span = start.get("range")
+    similar = Similar(start["dedup"]["diff"]) if start.get("dedup") else None
+    skipped = 0
+
     written: list[Path] = []
     cap, w, h = open_video(video, probe, limits)
     done = False
@@ -154,7 +200,8 @@ def run(start: dict, emit, stop) -> dict:
         new: list[list] = []
 
         def report(batch_secs: float) -> None:
-            emit({"type": "progress", "done": i, "total": probe["frames"], "saved": len(written),
+            emit({"type": "progress", "done": i, "total": min(probe["frames"], span[1]) if span else probe["frames"],
+                  "saved": len(written), "skipped_similar": skipped,
                   "out_bytes": out_bytes, "batch_secs": round(batch_secs, 4), "frames": new.copy()})
             new.clear()
 
@@ -164,8 +211,10 @@ def run(start: dict, emit, stop) -> dict:
                 raise fail("disk_full", f"{free} bytes free", free_bytes=free)
 
         disk_ok()
-        for n, img, t_ms in decode(cap, w, h, probe, limits, stop, every):
-            if img is not None:
+        for n, img, t_ms in decode(cap, w, h, probe, limits, stop, every, span):
+            if img is not None and similar and similar(img):
+                skipped += 1
+            elif img is not None:
                 dst, tmp = out / f"{n:08d}.png", out / f"{n:08d}.tmp.png"
                 if not cv2.imwrite(str(tmp), img):
                     raise fail("cannot_write", f"{dst}: cannot write", dst=str(dst))
@@ -190,4 +239,5 @@ def run(start: dict, emit, stop) -> dict:
             for f in [*written, *out.glob("*.tmp.png")]:
                 f.unlink(missing_ok=True)
     return {"stopped": False, "cleaned": False, "decoded": i, "saved": len(written), "width": w, "height": h,
-            "every": every, "out_bytes": out_bytes, "timing": {"run_secs": round(time.monotonic() - t0, 4)}}
+            "every": every, "range": span, "dedup": start.get("dedup"), "skipped_similar": skipped,
+            "out_bytes": out_bytes, "timing": {"run_secs": round(time.monotonic() - t0, 4)}}

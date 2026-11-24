@@ -13,6 +13,13 @@ from job import JobFailed
 KEYS = ("weights", "image", "out", "imgsz", "conf", "iou", "max_det", "device")
 
 
+def plain(yolo, imgs: list, imgsz: int, args: dict) -> list:
+    """Plain inference, one Ultralytics call: [(xyxy, conf, cls)] per image. Images of different
+    shapes in one call are padded to a square (Ultralytics LetterBox), so callers pass one shape."""
+    res = yolo.predict(imgs, imgsz=imgsz, batch=len(imgs), verbose=False, **args)
+    return [(r.boxes.xyxy.cpu().numpy(), r.boxes.conf.cpu().numpy(), r.boxes.cls.cpu().numpy()) for r in res]
+
+
 def run(start: dict, emit, stop) -> dict:
     common.need(start, KEYS)
     common.numbers(start, ints=("imgsz", "max_det"), floats=("conf", "iou"))
@@ -29,9 +36,8 @@ def run(start: dict, emit, stop) -> dict:
                 return {"stopped": True, "cleaned": True}
             xyxy, conf, cls, n = out
         else:
-            (r,) = yolo.predict(img, imgsz=start["imgsz"], verbose=False, **args)
-            b = r.boxes
-            xyxy, conf, cls, n = b.xyxy.cpu().numpy(), b.conf.cpu().numpy(), b.cls.cpu().numpy(), 1
+            ((xyxy, conf, cls),) = plain(yolo, [img], start["imgsz"], args)
+            n = 1
     except JobFailed:
         raise
     except Exception as e:  # noqa: BLE001

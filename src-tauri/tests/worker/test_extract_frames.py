@@ -49,13 +49,13 @@ class ExtractFrames(unittest.TestCase):
     def tearDownClass(cls):
         shutil.rmtree(cls.dir)
 
-    def run_job(self, name, every=1, probe=None, limits=None, stop=None, src=None):
+    def run_job(self, name, every=1, probe=None, limits=None, stop=None, src=None, **extra):
         import extract_frames
         from job import JobFailed
 
         out = Path(tempfile.mkdtemp(dir=self.dir))
         start = {"kind": "extract-frames", "video": str(src or self.v[name]), "out": str(out), "every": every,
-                 "probe": probe or self.probe[name][0], "limits": {**LIMITS, **(limits or {})}}
+                 "probe": probe or self.probe[name][0], "limits": {**LIMITS, **(limits or {})}, **extra}
         msgs = []
         try:
             r = extract_frames.run(start, msgs.append, stop or threading.Event())
@@ -192,6 +192,57 @@ class ExtractFrames(unittest.TestCase):
         r, msgs, out = self.run_job("cfr30.mp4", stop=StopAfter(20))
         self.assertEqual(r, {"stopped": True, "cleaned": True})
         self.assertEqual(list(out.iterdir()), [])
+
+    def test_range(self):
+        import cv2
+        import numpy as np
+
+        frames = self.decoded("cfr30.mp4")
+        for span, every, want, decoded in (([10, 45], 7, [10, 17, 24, 31, 38], 45), ([50, 1000], 1, list(range(50, 60)), 60),
+                                           ([0, 60], 1, list(range(60)), 60)):
+            with self.subTest(span=span, every=every):
+                r, msgs, out = self.run_job("cfr30.mp4", every, range=span)
+                self.assertEqual((r["stopped"], r["decoded"], r["saved"], r["range"]), (False, decoded, len(want), span))
+                got = [f for m in msgs for f in m["frames"]]
+                self.assertEqual([i for i, _ in got], want)
+                times = self.probe["cfr30.mp4"][1]
+                for i, t in got:
+                    self.assertAlmostEqual(t, times[i], places=2)
+                self.assertEqual(sorted(p.name for p in out.iterdir()), [f"{i:08d}.png" for i in want])
+                for i in want:
+                    self.assertTrue(np.array_equal(cv2.imread(str(out / f"{i:08d}.png")), frames[i]))
+                # the count a screen shows before extracting (dedup off): len(range(start, min(end, frames), every))
+                self.assertEqual(r["saved"], len(range(span[0], min(span[1], 60), every)))
+
+    def test_dedup_keeps_one_of_identical_frames(self):
+        r, msgs, out = self.run_job("still.mp4", dedup={"method": "block-v1", "diff": 8})
+        self.assertEqual((r["saved"], r["skipped_similar"], r["decoded"]), (1, 29, 30))
+        self.assertEqual(msgs[-1]["skipped_similar"], 29)
+        self.assertEqual([p.name for p in out.iterdir()], ["00000000.png"])
+        r, _, _ = self.run_job("still.mp4")  # off: every frame
+        self.assertEqual((r["saved"], r["skipped_similar"], r["dedup"]), (30, 0, None))
+
+    def test_dedup_block_keeps_a_small_moving_object(self):
+        import cv2
+        import numpy as np
+
+        r, _, _ = self.run_job("dot.mp4", dedup={"method": "block-v1", "diff": 8})
+        self.assertEqual((r["saved"], r["skipped_similar"]), (10, 0))
+        # the toolkit's rule (gray 32x32, 1 - mean diff / 255 >= 0.92 is similar) drops all but the first
+        last, kept = None, 0
+        for img in self.decoded("dot.mp4"):
+            g = cv2.resize(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), (32, 32)).astype(np.float32)
+            if last is not None and 1 - np.abs(g - last).mean() / 255 >= 0.92:
+                continue
+            last, kept = g, kept + 1
+        self.assertEqual(kept, 1)
+
+    def test_bad_options(self):
+        for extra in ({"range": [5, 5]}, {"range": [-1, 5]}, {"range": [0, 5.0]}, {"range": [1]},
+                      {"dedup": {"method": "mean", "diff": 8}}, {"dedup": {"method": "block-v1", "diff": 256}}):
+            with self.subTest(extra):
+                r, _, _ = self.run_job("cfr30.mp4", **extra)
+                self.assertEqual(r["failed"], "bad_start")
 
     def test_bad_start(self):
         r, _, _ = self.run_job("cfr30.mp4", every=0, limits={"max_frames": None})
