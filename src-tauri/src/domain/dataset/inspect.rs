@@ -16,6 +16,8 @@ pub enum Reject {
     UnsupportedFormat,
     TooSmall,
     TooLarge,
+    /// More bytes than `vcmedia` serves whole (`media::FULL_CAP`).
+    FileTooBig,
     /// JPEG that does not end with `FF D9`.
     TruncatedJpeg,
     CmykJpeg,
@@ -88,6 +90,9 @@ pub fn sniff(head: &[u8]) -> Option<Format> {
 pub fn inspect(path: &Path) -> Result<Inspected, Reject> {
     let mut file = std::fs::File::open(path).map_err(|_| Reject::Unreadable)?;
     let bytes = file.metadata().map_err(|_| Reject::Unreadable)?.len();
+    if bytes > crate::domain::media::FULL_CAP {
+        return Err(Reject::FileTooBig);
+    }
     let mut head = [0u8; 12];
     let n = read_up_to(&mut file, &mut head)?;
     let format = sniff(&head[..n]).ok_or(Reject::UnsupportedFormat)?;
@@ -239,6 +244,16 @@ pub(crate) mod tests {
         let p = dir.path().join(name);
         std::fs::write(&p, bytes).unwrap();
         inspect(&p)
+    }
+
+    #[test]
+    fn byte_cap_is_the_media_full_cap() {
+        let cap = crate::domain::media::FULL_CAP;
+        let mut at_cap = encode(Format::Png, 16, 12);
+        at_cap.resize(cap as usize, 0); // trailing bytes after IEND are ignored by the decoder
+        assert_eq!(check(&at_cap, "a.png").unwrap().bytes, cap);
+        at_cap.push(0);
+        assert_eq!(check(&at_cap, "a.png"), Err(Reject::FileTooBig));
     }
 
     #[test]

@@ -18,8 +18,8 @@ use std::path::{Path, PathBuf};
 pub const PROBE_DIR: &str = "probe";
 /// Probe images kept; older ones go when a new one comes in.
 const KEEP: usize = 20;
-/// Larger files can't be served whole by `vcmedia` either (its 256 MiB cap).
-const MAX_BYTES: u64 = 256 << 20;
+/// Larger files can't be served whole by `vcmedia`.
+const MAX_BYTES: u64 = crate::domain::media::FULL_CAP;
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -37,9 +37,8 @@ pub enum Picked {
     Image {
         image: ProbeImage,
     },
-    /// Dataset import's codes (`UNSUPPORTED_FORMAT`, `TOO_SMALL`, `TOO_LARGE`, `TRUNCATED_JPEG`,
-    /// `CMYK_JPEG`, `CORRUPT`, `UNREADABLE`) plus `SYMLINK` and `NOT_FILE`. `TOO_LARGE` is also
-    /// a file over 256 MiB.
+    /// Dataset import's codes (`UNSUPPORTED_FORMAT`, `TOO_SMALL`, `TOO_LARGE`, `FILE_TOO_BIG`,
+    /// `TRUNCATED_JPEG`, `CMYK_JPEG`, `CORRUPT`, `UNREADABLE`) plus `SYMLINK` and `NOT_FILE`.
     Rejected {
         reason: String,
     },
@@ -49,7 +48,7 @@ fn rejected(r: &str) -> Picked {
     Picked::Rejected { reason: r.into() }
 }
 
-/// Copies `src` in as a probe image: no links, at most 256 MiB, then the dataset image checks.
+/// Copies `src` in as a probe image: no links, at most `MAX_BYTES`, then the dataset image checks.
 pub fn add_probe(conn: &Connection, root: &Path, src: &Path, id: &str) -> AppResult<Picked> {
     let dir = root.join(MEDIA_DIR).join(PROBE_DIR);
     std::fs::create_dir_all(&dir)?;
@@ -58,7 +57,7 @@ pub fn add_probe(conn: &Connection, root: &Path, src: &Path, id: &str) -> AppRes
         Ok(_) => {}
         Err(Refused::Link) => return Ok(rejected("SYMLINK")),
         Err(Refused::NotFile) => return Ok(rejected("NOT_FILE")),
-        Err(Refused::TooLarge) => return Ok(rejected("TOO_LARGE")),
+        Err(Refused::TooLarge) => return Ok(rejected("FILE_TOO_BIG")),
         Err(Refused::Io(_)) => return Ok(rejected("UNREADABLE")),
     }
     let info = match inspect::inspect(part.path()) {
@@ -320,6 +319,23 @@ mod tests {
             add_probe(&c, &root, &out, "p1").unwrap(),
             rejected("NOT_FILE")
         );
+        let big = out.join("big.png");
+        let mut bytes = png(40, 30);
+        bytes.resize(crate::domain::media::FULL_CAP as usize + 1, 0);
+        std::fs::write(&big, &bytes).unwrap();
+        assert_eq!(
+            add_probe(&c, &root, &big, "p1").unwrap(),
+            rejected("FILE_TOO_BIG")
+        );
+        bytes.pop();
+        let at_cap = out.join("at_cap.png");
+        std::fs::write(&at_cap, &bytes).unwrap();
+        let Picked::Image { .. } = add_probe(&c, &root, &at_cap, "p1").unwrap() else {
+            panic!("an image of exactly FULL_CAP bytes goes in")
+        };
+        c.execute("DELETE FROM probe_images WHERE id = 'p1'", [])
+            .unwrap();
+        std::fs::remove_file(root.join("media/probe/p1.png")).unwrap();
         let left = |c: &Connection| {
             let mut v: Vec<String> = std::fs::read_dir(root.join("media/probe"))
                 .unwrap()

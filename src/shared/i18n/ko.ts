@@ -139,6 +139,7 @@ export const ko: Dict = {
       UNSUPPORTED_FORMAT: "JPEG, PNG, BMP, WebP 이미지가 아님",
       TOO_SMALL: "한 변이 10픽셀보다 작음",
       TOO_LARGE: "8,900만 화소보다 큼",
+      FILE_TOO_BIG: "64MB보다 큼",
       TRUNCATED_JPEG: "끝이 잘린 JPEG",
       CMYK_JPEG: "CMYK JPEG",
       CORRUPT: "손상된 이미지",

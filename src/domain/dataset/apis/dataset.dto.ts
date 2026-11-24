@@ -31,6 +31,7 @@ export type RejectCode =
   | "UNSUPPORTED_FORMAT"
   | "TOO_SMALL"
   | "TOO_LARGE"
+  | "FILE_TOO_BIG"
   | "TRUNCATED_JPEG"
   | "CMYK_JPEG"
   | "CORRUPT"

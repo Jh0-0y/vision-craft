@@ -145,6 +145,7 @@ export const en = {
       UNSUPPORTED_FORMAT: "Not a JPEG, PNG, BMP or WebP image",
       TOO_SMALL: "Smaller than 10 pixels on a side",
       TOO_LARGE: "Larger than 89 megapixels",
+      FILE_TOO_BIG: "Larger than 64 MB",
       TRUNCATED_JPEG: "Incomplete JPEG",
       CMYK_JPEG: "CMYK JPEG",
       CORRUPT: "Damaged image",

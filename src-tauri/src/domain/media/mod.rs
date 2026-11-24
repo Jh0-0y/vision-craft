@@ -24,7 +24,8 @@ pub const SCHEME: &str = "vcmedia";
 const RANGE_CAP: u64 = 8 << 20;
 /// Larger files without a Range header get only the first `RANGE_CAP` bytes (as 206).
 /// Only `<img>` asks without a Range, so this is the largest image that shows; 32 at once ≤ 2 GB.
-const FULL_CAP: u64 = 64 << 20;
+/// Image imports refuse bigger files so every stored image shows whole.
+pub const FULL_CAP: u64 = 64 << 20;
 const MAX_ACTIVE: usize = 32;
 
 /// The app's own origin, for canvas pixel reads (`crossOrigin="anonymous"`). Never `*`.
