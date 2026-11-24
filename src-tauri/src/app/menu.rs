@@ -1,8 +1,8 @@
 //! App menu. macOS: the default menu plus Settings (Cmd+,) in the app submenu, import items in
-//! File, sidebar and zoom in View, and a Label menu. Windows: a menu bar in the main window with
+//! File, inspector and zoom in View, and a Label menu. Windows: a menu bar in the main window with
 //! File, View and Label only (see `build`).
 //!
-//! Keys the page already handles (zoom, sidebar, tools, classes, ⌘D, ⇧N) get no accelerator, so the menu does not
+//! Keys the page already handles (zoom, tools, classes, ⌘D, ⇧N) get no accelerator, so the menu does not
 //! take them from the page; their labels show the key instead.
 
 use crate::app::{i18n, window};
@@ -14,7 +14,6 @@ pub const MARK_NEGATIVE: &str = "menu://mark-negative";
 pub const IMPORT_IMAGES: &str = "menu://import-images";
 pub const IMPORT_YOLO: &str = "menu://import-yolo";
 pub const IMPORT_VIDEO: &str = "menu://import-video";
-pub const TOGGLE_SIDEBAR: &str = "menu://toggle-sidebar";
 /// Payload `"in"`, `"out"` or `"fit"`.
 pub const ZOOM: &str = "menu://zoom";
 /// Other commands; payload is the menu item id (`new_dataset`, `tool_box`, `class_3`, …).
@@ -58,12 +57,6 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         "import_video",
         l.import_video.into(),
         Some("CmdOrCtrl+Shift+I"),
-    )?;
-    // The page's sidebar key is ⌃⌘S, a Mac convention with no Windows counterpart.
-    let sidebar = item(
-        "toggle_sidebar",
-        with_key(l.toggle_sidebar, "⌃⌘S", ""),
-        None,
     )?;
     let zoom_in = item("zoom_in", with_key(l.zoom_in, "⌘+", "Ctrl++"), None)?;
     let zoom_out = item("zoom_out", with_key(l.zoom_out, "⌘−", "Ctrl+−"), None)?;
@@ -168,15 +161,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
             ])?;
         }
         if let Some(MenuItemKind::Submenu(view)) = items.get(3) {
-            view.prepend_items(&[
-                &sidebar,
-                &inspector,
-                &sep()?,
-                &zoom_in,
-                &zoom_out,
-                &zoom_fit,
-                &sep()?,
-            ])?;
+            view.prepend_items(&[&inspector, &sep()?, &zoom_in, &zoom_out, &zoom_fit, &sep()?])?;
         }
         if let Some(MenuItemKind::Submenu(help)) = items.last() {
             help.append(&copy_engine)?;
@@ -209,14 +194,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
             app,
             l.view_menu,
             true,
-            &[
-                &sidebar,
-                &inspector,
-                &sep()?,
-                &zoom_in,
-                &zoom_out,
-                &zoom_fit,
-            ],
+            &[&inspector, &sep()?, &zoom_in, &zoom_out, &zoom_fit],
         )?;
         let help = Submenu::with_items(app, l.help_menu, true, &[&copy_engine])?;
         Menu::with_items(app, &[&file, &view, &label, &train, &help])
@@ -238,7 +216,6 @@ pub fn on_event(app: &AppHandle, event: MenuEvent) {
         "import_images" => send(IMPORT_IMAGES, ""),
         "import_yolo" => send(IMPORT_YOLO, ""),
         "import_video" => send(IMPORT_VIDEO, ""),
-        "toggle_sidebar" => send(TOGGLE_SIDEBAR, ""),
         "zoom_in" => send(ZOOM, "in"),
         "zoom_out" => send(ZOOM, "out"),
         "zoom_fit" => send(ZOOM, "fit"),

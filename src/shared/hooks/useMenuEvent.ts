@@ -8,7 +8,6 @@ export const MENU = {
   importImages: "menu://import-images",
   importYolo: "menu://import-yolo",
   importVideo: "menu://import-video",
-  toggleSidebar: "menu://toggle-sidebar",
   /** Payload `"in"`, `"out"` or `"fit"`. */
   zoom: "menu://zoom",
   /** Payload is the item id: `new_dataset`, `tool_box`, `class_3`, … (`COMMANDS` in menu.rs). */

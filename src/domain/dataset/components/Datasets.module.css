@@ -22,15 +22,14 @@
   border-right: var(--border-width) solid var(--border);
 }
 
-/* Sidebar head: fold button + workspace. The fold button sits at the same x shown or folded. */
+/* Sidebar head: workspace. */
 .sideHead {
   display: flex;
   flex: none;
   align-items: center;
   gap: var(--space-1);
   height: var(--toolbar-height);
-  padding: 0 var(--space-2) 0
-    calc((var(--sidebar-rail-width) - var(--control-height)) / 2);
+  padding: 0 var(--space-2);
 }
 
 .ws {
@@ -715,65 +714,6 @@ button.item:active {
   background: var(--accent-soft);
   opacity: 0.6;
   pointer-events: none;
-}
-
-/* Sidebar hidden: 56px icon rail (WC2). Icons line up under the fold button.
-   Names stay for screen readers. */
-.side.rail {
-  width: var(--sidebar-rail-width);
-}
-
-.rail .group,
-.rail .ws > svg:last-child,
-.rail .ws span {
-  display: none;
-}
-
-.rail .sideHead {
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-2);
-  height: auto;
-  padding: calc((var(--toolbar-height) - var(--control-height)) / 2) 0
-    var(--space-2) calc((var(--sidebar-rail-width) - var(--control-height)) / 2);
-}
-
-.rail .nav,
-.rail .sideBottom {
-  padding-right: 0;
-  padding-left: calc((var(--sidebar-rail-width) - var(--control-height)) / 2);
-}
-
-.rail .ws,
-.rail .item {
-  position: relative;
-  flex: none;
-  justify-content: center;
-  width: var(--control-height);
-  height: var(--control-height);
-  padding: 0;
-}
-
-.rail .label,
-.rail .count,
-.rail .needed {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
-.rail .item:has(.needed)::after {
-  content: "";
-  position: absolute;
-  top: 2px;
-  right: 2px;
-  width: 8px;
-  height: 8px;
-  border-radius: var(--radius-full);
-  background: var(--warning);
 }
 
 /* Minimum window (1024×640). */

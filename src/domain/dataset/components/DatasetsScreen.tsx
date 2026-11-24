@@ -39,7 +39,6 @@ import {
 } from "@/domain/engine/queries/engine";
 import { usePickWorkspace } from "@/domain/workspace/queries/workspace";
 import ErrorAlert from "@/shared/components/error/ErrorAlert";
-import { IconButton } from "@/shared/components/ui/Button";
 import { EmptyState, Toast } from "@/shared/components/ui/Feedback";
 import Button from "@/shared/components/ui/Button";
 import Icon from "@/shared/components/ui/Icon";
@@ -61,7 +60,6 @@ export default function DatasetsScreen({
   // hooks
   const { t } = useI18n();
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [sidebar, setSidebar] = useSidebar();
   const [adding, setAdding] = useState(false);
   const [page, setPage] = useState<"datasets" | "install">("datasets");
   const [missing, setMissing] = useState<"train" | "data" | null>(null);
@@ -124,11 +122,9 @@ export default function DatasetsScreen({
       (e: AppError) => setToast(errorMessage(e, t.errors)),
     );
 
-  useMenuEvent(MENU.toggleSidebar, () => setSidebar((v) => !v));
   useMenuEvent(MENU.importVideo, () => selected && video.pick(selected.id));
   useMenuEvent(MENU.command, (c) => {
     if (c === "new_dataset") {
-      setSidebar(true);
       setAdding(true);
     } else if (c === "change_workspace") {
       pick();
@@ -147,17 +143,6 @@ export default function DatasetsScreen({
       }
     }
   });
-  // ⌃⌘S shows or hides the sidebar (Finder, Mail).
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.metaKey && e.ctrlKey && e.key.toLowerCase() === "s") {
-        e.preventDefault();
-        setSidebar((v) => !v);
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [setSidebar]);
 
   const workspaceMenu = async () => {
     const menu = await Menu.new({
@@ -188,24 +173,13 @@ export default function DatasetsScreen({
     <div className={styles.window}>
       <TitleBar />
       <div className={styles.row}>
-        {/* Hidden sidebar stays as a 56px icon rail (H17); its toggle never moves (WC2). */}
-        <aside
-          className={`${styles.side} ${sidebar ? "" : styles.rail}`}
-          aria-label={t.datasets.title}
-        >
+        <aside className={styles.side} aria-label={t.datasets.title}>
           <div className={styles.sideHead}>
-            <IconButton
-              icon="sidebar"
-              label={`${sidebar ? t.datasets.hideSidebar : t.datasets.showSidebar} (⌃⌘S)`}
-              aria-expanded={sidebar}
-              onClick={() => setSidebar(!sidebar)}
-            />
             <button
               type="button"
               className={styles.ws}
               aria-haspopup="menu"
               aria-label={t.datasets.workspaceMenu}
-              title={sidebar ? undefined : t.datasets.workspaceMenu}
               onClick={() => void workspaceMenu()}
             >
               <Icon name="folder" size="sm" />
@@ -214,7 +188,6 @@ export default function DatasetsScreen({
             </button>
           </div>
           <DatasetList
-            rail={!sidebar}
             session={session}
             datasets={datasets}
             selectedId={page === "datasets" ? selected?.id : undefined}
@@ -223,17 +196,13 @@ export default function DatasetsScreen({
               setPage("datasets");
             }}
             adding={adding}
-            onAdding={(v) => {
-              if (v) setSidebar(true);
-              setAdding(v);
-            }}
+            onAdding={setAdding}
           />
           <nav className={styles.sideBottom} aria-label={t.install.nav}>
             <button
               type="button"
               className={styles.item}
               aria-current={page === "install" ? "page" : undefined}
-              title={sidebar ? undefined : t.install.nav}
               onClick={() => setPage("install")}
             >
               <Icon name="package" size="sm" />
@@ -372,7 +341,6 @@ export default function DatasetsScreen({
                     variant="primary"
                     icon="plus"
                     onClick={() => {
-                      setSidebar(true);
                       setAdding(true);
                     }}
                   >
@@ -418,28 +386,6 @@ export default function DatasetsScreen({
       </div>
     </div>
   );
-}
-
-const SIDEBAR_KEY = "vc.sidebar";
-
-/** Sidebar shown or folded, remembered for the next launch (G). A blocked storage just
- * starts it shown. */
-function useSidebar() {
-  const [shown, setShown] = useState(() => {
-    try {
-      return localStorage.getItem(SIDEBAR_KEY) !== "rail";
-    } catch {
-      return true;
-    }
-  });
-  useEffect(() => {
-    try {
-      localStorage.setItem(SIDEBAR_KEY, shown ? "shown" : "rail");
-    } catch {
-      // Not saved: it opens shown next time.
-    }
-  }, [shown]);
-  return [shown, setShown] as const;
 }
 
 /** Highlights while files are dragged over the window; imports them into `datasetId` on drop.

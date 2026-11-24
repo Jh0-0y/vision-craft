@@ -69,7 +69,24 @@ export type IconName =
   | "repeat"
   | "scan-eye"
   | "stop"
-  | "weight";
+  | "weight"
+  | "arrow-down"
+  | "arrow-up"
+  | "bell"
+  | "chart-bar"
+  | "circle-dot"
+  | "clipboard-check"
+  | "eye-off"
+  | "file"
+  | "file-text"
+  | "gauge"
+  | "history"
+  | "list-checks"
+  | "maximize"
+  | "settings"
+  | "square"
+  | "stop-circle"
+  | "tag-plus";
 
 /** Decorative line icon; color follows the text. Sizes are the token steps (16, 20, 24, 32). */
 export default function Icon({

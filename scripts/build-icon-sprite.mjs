@@ -78,8 +78,27 @@ const ADDED = [
 ];
 
 // Taken straight from the tootti canvas (source/svg) where the design has no copy yet:
-// pause for the S16 play button while playing.
-const SOURCE = ["pause"];
+// pause for the S16 play button while playing, the rest for the v13 screens (publish-v2 icons.json).
+const SOURCE = [
+  "pause",
+  "arrow-down",
+  "arrow-up",
+  "bell",
+  "chart-bar",
+  "circle-dot",
+  "clipboard-check",
+  "eye-off",
+  "file",
+  "file-text",
+  "gauge",
+  "history",
+  "list-checks",
+  "maximize",
+  "settings",
+  "square",
+  "stop-circle",
+  "tag-plus",
+];
 
 const PAINT =
   'fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"';

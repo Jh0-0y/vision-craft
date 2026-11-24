@@ -14,7 +14,6 @@ import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 import { Menu } from "@tauri-apps/api/menu";
 
 export default function DatasetList({
-  rail,
   session,
   datasets,
   selectedId,
@@ -22,8 +21,6 @@ export default function DatasetList({
   adding,
   onAdding,
 }: Readonly<{
-  /** Sidebar folded to icons: names come back as tooltips. */
-  rail: boolean;
   session: string;
   datasets: Dataset[];
   selectedId: string | undefined;
@@ -83,7 +80,6 @@ export default function DatasetList({
               type="button"
               className={styles.item}
               aria-current={d.id === selectedId ? "page" : undefined}
-              title={rail ? d.name : undefined}
               onClick={() => onSelect(d.id)}
               onDoubleClick={() => setEditing(d.id)}
               onContextMenu={(e) => {
@@ -117,7 +113,6 @@ export default function DatasetList({
           <button
             type="button"
             className={`${styles.item} ${styles.add}`}
-            title={rail ? t.datasets.newDataset : undefined}
             onClick={() => onAdding(true)}
           >
             <Icon name="plus" size="sm" />
@@ -127,7 +122,6 @@ export default function DatasetList({
         <button
           type="button"
           className={`${styles.item} ${styles.add}`}
-          title={rail ? t.datasets.yolo.fromFolder : undefined}
           disabled={isReading}
           onClick={pickYolo}
         >

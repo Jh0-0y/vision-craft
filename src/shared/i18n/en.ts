@@ -46,8 +46,6 @@ export const en = {
     datasetCount: (n: number) => (n === 1 ? "1 dataset" : `${n} datasets`),
     workspaceMenu: "Workspace menu",
     changeWorkspace: "Change Workspace Folder…",
-    hideSidebar: "Hide Sidebar",
-    showSidebar: "Show Sidebar",
     importMenu: "Add",
     listTools: "Image list tools",
     stateFilter: "Filter by label state",

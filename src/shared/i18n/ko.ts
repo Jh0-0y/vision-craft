@@ -47,8 +47,6 @@ export const ko: Dict = {
     datasetCount: (n: number) => `데이터셋 ${n}개`,
     workspaceMenu: "작업 폴더 메뉴",
     changeWorkspace: "작업 폴더 바꾸기…",
-    hideSidebar: "사이드바 숨기기",
-    showSidebar: "사이드바 보기",
     importMenu: "넣기",
     listTools: "이미지 목록 도구",
     stateFilter: "라벨 상태로 거르기",
