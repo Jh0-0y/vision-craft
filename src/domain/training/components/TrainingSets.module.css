@@ -445,3 +445,10 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* Second line under a checkbox label. */
+.checkSub {
+  display: block;
+  color: var(--text-muted);
+  font-size: var(--type-caption-size);
+}

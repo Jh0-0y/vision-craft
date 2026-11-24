@@ -66,6 +66,8 @@ export async function importYolo(args: {
   targets: ClassTarget[];
   negativeWhenMissing: boolean;
   replaceLabels: boolean;
+  /** "Take as reviewed data" (ADR-011 decision 1). */
+  reviewed: boolean;
   /** `datasetId` was made for this import: Rust deletes it again if the import fails. */
   newDataset: boolean;
 }) {

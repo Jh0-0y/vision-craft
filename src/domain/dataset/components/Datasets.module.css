@@ -287,6 +287,7 @@ button.item:active {
 
 /* Thumbnails: 6 columns at 1280 wide, 4 at the minimum window. */
 .grid {
+  position: relative;
   display: grid;
   flex: 1;
   min-height: 0;
@@ -320,6 +321,7 @@ button.item:active {
 }
 
 .pic {
+  position: relative;
   overflow: hidden;
   aspect-ratio: 16 / 10;
   border-radius: var(--radius-md);
@@ -557,6 +559,162 @@ button.item:active {
 .checkRow {
   font-size: var(--type-caption-size);
   line-height: var(--type-caption-line-height);
+}
+
+.checkRow .muted {
+  display: block;
+}
+
+/* v2 B6: selection bar under the list tools (prototype .selbar). */
+.selBar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 40px;
+  padding: 0 var(--space-4);
+  border-bottom: var(--border-width) solid var(--border);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: var(--type-caption-size);
+}
+
+.selBar.quiet {
+  background: none;
+  color: var(--text-muted);
+}
+
+.selBar kbd {
+  font-family: var(--font-mono);
+}
+
+.selHint {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* List and info panel side by side. */
+.body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.body > .listArea {
+  flex: 1;
+  min-width: 0;
+}
+
+.info {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: 248px;
+  padding: var(--space-4);
+  overflow-y: auto;
+  border-left: var(--border-width) solid var(--border);
+  background: var(--surface-sunken);
+  font-size: var(--type-caption-size);
+}
+
+.infoTitle {
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--type-body-size);
+  font-weight: var(--type-label-weight);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.infoRows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.infoRows > div {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.infoRows dt {
+  flex: none;
+  width: 64px;
+  color: var(--text-muted);
+}
+
+.infoRows dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.reviewCard {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+.reviewCard p {
+  margin: 0;
+}
+
+/* Review mark on a thumbnail (design system v8 "작업 상태와 검수 표시"). */
+.pill {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: var(--radius-full);
+  font-size: var(--type-caption-size);
+  font-weight: var(--type-label-weight);
+  white-space: nowrap;
+}
+
+.ok {
+  background: var(--success-bg);
+  color: var(--success);
+}
+
+.warnPill {
+  background: var(--warning-bg);
+  color: var(--warning);
+}
+
+.nameRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.srcDot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text-disabled);
+}
+
+.marquee {
+  position: absolute;
+  border: var(--border-width) solid var(--accent);
+  background: var(--accent-soft);
+  opacity: 0.6;
+  pointer-events: none;
 }
 
 /* Sidebar hidden: 56px icon rail (WC2). Icons line up under the fold button.

@@ -13,6 +13,7 @@ import {
   useClasses,
   useLabels,
   useSaveLabels,
+  useSetReviewed,
 } from "@/domain/labeling/queries/labeling";
 import Button, { IconButton } from "@/shared/components/ui/Button";
 import { EmptyState, Note } from "@/shared/components/ui/Feedback";
@@ -29,6 +30,7 @@ import {
   stepIndex,
   zoomStep,
 } from "@/utils/labelEdit";
+import { reviewState } from "@/utils/imageFilter";
 import { mediaUrl } from "@/utils/media";
 
 // Windows webviews only load custom protocols through the http://<scheme>.localhost form.
@@ -66,6 +68,10 @@ export default function LabelingScreen({
   const [tool, setTool] = useState<Tool>("box");
   const [classId, setClassId] = useState<string>();
   const [notice, setNotice] = useState(false);
+  /** After ⌘↵: "reviewed, N left" or "all reviewed", shown in the status line for a moment. */
+  const [reviewMsg, setReviewMsg] = useState<string | null>(null);
+  /** Editor version when the image was marked unreviewed here; later edits review it again. */
+  const [since, setSince] = useState(0);
   const [broken, setBroken] = useState(false);
   const [view, setView] = useState<View>(FIT_VIEW);
   const [fit, setFit] = useState(1);
@@ -87,6 +93,7 @@ export default function LabelingScreen({
   const { labels, isError, refetch } = useLabels(session, imageId);
   const { classes } = useClasses(session, dataset.id);
   const { flush, isSaving, error, reset } = useAutosave(session);
+  const { setReviewed } = useSetReviewed(session);
 
   const index = images.findIndex((i) => i.id === imageId);
   const image = images[index];
@@ -117,6 +124,15 @@ export default function LabelingScreen({
   }, [labels, imageId, editor.imageId, openLabels]);
 
   useEffect(() => {
+    if (!reviewMsg) {
+      return;
+    }
+    const timer = setTimeout(() => setReviewMsg(null), NOTICE_MS);
+
+    return () => clearTimeout(timer);
+  }, [reviewMsg]);
+
+  useEffect(() => {
     if (!notice) {
       return;
     }
@@ -138,6 +154,7 @@ export default function LabelingScreen({
     if (id && id !== imageId && (await flush())) {
       setBroken(false);
       setView(FIT_VIEW);
+      setSince(0);
       reset();
       onOpen(id);
     }
@@ -155,6 +172,53 @@ export default function LabelingScreen({
     if (await flush()) {
       closeLabels();
       onClose();
+    }
+  };
+
+  // A person's edit since opening (or since "mark unreviewed") reviews the image once saved.
+  const labeled = doc.negative || doc.shapes.length > 0;
+  const review: "none" | "unreviewed" | "reviewed" = !ready
+    ? image
+      ? reviewState(image)
+      : "none"
+    : !labeled
+      ? "none"
+      : image?.reviewed || editor.version > since
+        ? "reviewed"
+        : "unreviewed";
+
+  /** ⌘↵: marks this image reviewed and goes to the next unreviewed one in the list. */
+  const reviewAndNext = async () => {
+    if (!image || review === "none" || !(await flush())) {
+      return;
+    }
+    if (!image.reviewed) {
+      setReviewed({
+        datasetId: dataset.id,
+        imageIds: [image.id],
+        reviewed: true,
+      });
+    }
+    const rest = images.filter(
+      (img) => img.id !== image.id && reviewState(img) === "unreviewed",
+    );
+    const next = rest.find((img) => images.indexOf(img) > index) ?? rest.at(0);
+    const r = t.labeling.review;
+    setReviewMsg(
+      next
+        ? `${r.done} · ${r.remaining(rest.length)}`
+        : `${r.allDone} · ${r.allDoneText}`,
+    );
+    void go(next?.id);
+  };
+  const markUnreviewed = async () => {
+    if (image && (await flush())) {
+      setReviewed({
+        datasetId: dataset.id,
+        imageIds: [image.id],
+        reviewed: false,
+      });
+      setSince(useStore.getState().editor.version);
     }
   };
 
@@ -225,6 +289,11 @@ export default function LabelingScreen({
         } else {
           undo();
         }
+        return;
+      }
+      if (mod && e.key === "Enter") {
+        e.preventDefault();
+        void reviewAndNext();
         return;
       }
       if (e.ctrlKey && key === "y") {
@@ -363,7 +432,14 @@ export default function LabelingScreen({
       {l.saved}
     </span>
   );
-  if (notice) {
+  if (reviewMsg) {
+    status = (
+      <span className={styles.saved} role="status">
+        <Icon name="check" size="sm" />
+        {reviewMsg}
+      </span>
+    );
+  } else if (notice) {
     status = (
       <span className={styles.saved} role="status">
         {l.negativeCleared}
@@ -573,6 +649,7 @@ export default function LabelingScreen({
                     })
                   }
                   onImageError={() => setBroken(true)}
+                  dashed={review === "unreviewed"}
                 />
               </>
             )
@@ -593,6 +670,41 @@ export default function LabelingScreen({
 
         {inspector && canEdit && (
           <aside className={styles.inspector}>
+            <section className={styles.section}>
+              {review === "unreviewed" ? (
+                <>
+                  <span className={`${styles.pill} ${styles.warnPill}`}>
+                    {t.datasets.review.unreviewed}
+                  </span>
+                  <p className={styles.muted}>
+                    {l.review.unreviewedText(doc.shapes.length)}
+                  </p>
+                  <Button
+                    variant="primary"
+                    title="⌘↵"
+                    onClick={() => void reviewAndNext()}
+                  >
+                    {l.review.reviewAndNext} ⌘↵
+                  </Button>
+                </>
+              ) : review === "reviewed" ? (
+                <>
+                  <span className={`${styles.pill} ${styles.okPill}`}>
+                    <Icon name="check" size="sm" />
+                    {t.datasets.review.reviewed}
+                  </span>
+                  <p className={styles.muted}>{l.review.reviewedText}</p>
+                  <Button variant="plain" onClick={() => void markUnreviewed()}>
+                    {l.review.revert}
+                  </Button>
+                </>
+              ) : (
+                <p className={styles.muted}>{l.review.noneText}</p>
+              )}
+              <p className={styles.muted}>
+                <kbd>⌘↵</kbd> {l.review.shortcut}
+              </p>
+            </section>
             <ClassPanel
               classes={classes}
               current={current?.id}

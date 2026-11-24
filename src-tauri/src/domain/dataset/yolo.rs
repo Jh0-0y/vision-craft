@@ -357,6 +357,8 @@ pub struct Options {
     pub negative_when_missing: bool,
     /// Replace an image's labels that differ from the folder's.
     pub replace: bool,
+    /// "Take as reviewed data" (ADR-011 decision 1).
+    pub reviewed: bool,
 }
 
 fn incoming(
@@ -411,8 +413,9 @@ pub fn import(
         &mut |c, i, id, existing| {
             let labels = incoming(c, &scan.items[i], class_ids, id, opts)?;
             let new = labels.as_ref().map(|(s, n)| (s.as_slice(), *n));
-            let write = |x| labeling::import_labels(c, id, x, &import_id);
+            let write = |x| labeling::import_labels(c, id, x, &import_id, opts.reviewed);
             if !existing {
+                repository::set_image_import(c, id, &import_id)?;
                 if let Some(x) = new {
                     write(x)?;
                 }
@@ -656,6 +659,7 @@ mod tests {
         let opts = Options {
             negative_when_missing: true,
             replace: false,
+            reviewed: true,
         };
         let p = import(
             &ws,
@@ -739,6 +743,7 @@ mod tests {
         let opts = Options {
             negative_when_missing: false,
             replace,
+            reviewed: true,
         };
         let cancel = AtomicBool::new(false);
         import(&w.ws, &mut w.conn, &w.ds, &s, &ids, opts, &cancel, |_| ()).unwrap()
@@ -808,6 +813,28 @@ mod tests {
             .query_row("SELECT folder FROM imports", [], |r| r.get(0))
             .unwrap();
         assert_eq!(Path::new(&folder), w.src);
+        // Every new image knows its folder, c without labels too; labels came in reviewed.
+        let list = super::super::images(&w.conn, &w.ds, "").unwrap();
+        let got: Vec<_> = list
+            .iter()
+            .map(|i| {
+                (
+                    i.reviewed,
+                    i.human,
+                    i.source.as_str(),
+                    i.source_name.as_deref(),
+                )
+            })
+            .collect();
+        let f = Some(folder.as_str());
+        assert_eq!(
+            got,
+            [
+                (true, true, "yolo", f),
+                (true, true, "yolo", f),
+                (false, false, "yolo", f)
+            ]
+        );
 
         // Nothing written: no import record (PM piece 4-1).
         let p = yolo_in(&mut w, false);
@@ -963,6 +990,7 @@ mod tests {
             let opts = Options {
                 negative_when_missing: false,
                 replace: false,
+                reviewed: true,
             };
             let cancel = AtomicBool::new(false);
             let ids = ["no-such-class".to_string()];

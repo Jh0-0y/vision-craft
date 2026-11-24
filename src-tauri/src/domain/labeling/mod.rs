@@ -7,7 +7,9 @@ pub mod commands;
 mod model;
 mod repository;
 
-pub use model::{Class, ClassTarget, Geom, LabelState, Labels, NegativeResult, Shape};
+pub use model::{
+    Class, ClassTarget, Geom, LabelState, Labels, NegativeResult, ReviewResult, Shape,
+};
 
 use crate::domain::dataset::{self, new_id, now_ms};
 use crate::shared::error::{AppError, AppResult};
@@ -79,7 +81,15 @@ pub fn save(
         }
         check_geom(&s.geom, img.width, img.height)?;
     }
-    let rev = write_revision(&tx, image_id, &img, shapes, negative, REASON_EDIT)?;
+    let rev = write_revision(
+        &tx,
+        image_id,
+        &img,
+        shapes,
+        negative,
+        REASON_EDIT,
+        Some(true),
+    )?;
     tx.commit()?;
     Ok(rev)
 }
@@ -104,8 +114,9 @@ fn check_geom(g: &Geom, width: f64, height: f64) -> AppResult<()> {
     Ok(())
 }
 
-/// Adds the next revision and makes it current. Callers check the input and own the
-/// transaction.
+/// Adds the next revision and makes it current. `reviewed`: the new review mark, `None` keeps
+/// the image's (ADR-011 decision 1); an image left without labels is never reviewed. Callers
+/// check the input and own the transaction.
 fn write_revision(
     conn: &Connection,
     image_id: &str,
@@ -113,6 +124,7 @@ fn write_revision(
     shapes: &[Shape],
     negative: bool,
     reason: &str,
+    reviewed: Option<bool>,
 ) -> AppResult<i64> {
     let rev = img.current_rev.unwrap_or(0) + 1;
     repository::insert_revision(conn, image_id, rev, negative, reason, now_ms())?;
@@ -127,7 +139,8 @@ fn write_revision(
         LabelState::Labeled
     };
     let classes: HashSet<&str> = shapes.iter().map(|s| s.class_id.as_str()).collect();
-    repository::set_current(conn, image_id, rev, state, &classes)?;
+    let reviewed = state != LabelState::None && reviewed.unwrap_or(img.reviewed);
+    repository::set_current(conn, image_id, rev, state, reviewed, &classes)?;
     dataset::bump_change_no(conn, &img.dataset_id)?;
     Ok(rev)
 }
@@ -157,11 +170,29 @@ pub fn set_negative(
             res.refused += 1;
             continue;
         }
-        write_revision(&tx, id, &img, &[], negative, REASON_NEGATIVE)?;
+        write_revision(&tx, id, &img, &[], negative, REASON_NEGATIVE, Some(true))?;
         res.changed += 1;
     }
     tx.commit()?;
     Ok(res)
+}
+
+/// Marks labeled images reviewed or not without a new revision (ADR-011 decision 1, PM: a bulk
+/// review does not make machine labels human). Images without labels are skipped and counted.
+pub fn set_reviewed(
+    conn: &mut Connection,
+    dataset_id: &str,
+    image_ids: &[String],
+    reviewed: bool,
+) -> AppResult<ReviewResult> {
+    let tx = conn.transaction()?;
+    let (changed, unlabeled) = repository::set_reviewed(&tx, dataset_id, image_ids, reviewed)?;
+    if changed > 0 {
+        // Training sets compare against this to tell they are out of date.
+        dataset::bump_change_no(&tx, dataset_id)?;
+    }
+    tx.commit()?;
+    Ok(ReviewResult { changed, unlabeled })
 }
 
 pub fn classes(conn: &Connection, dataset_id: &str) -> AppResult<Vec<Class>> {
@@ -346,16 +377,26 @@ fn same_shapes(a: &[Shape], b: &[Shape]) -> bool {
             .all(|(p, q)| p.0 == q.0 && p.1.iter().zip(q.1).all(|(u, v)| (u - v).abs() <= EPS))
 }
 
-/// Writes imported labels as an `import` revision tied to `import_id` (ADR-011 decision 1 reads
-/// it). Shapes must already fit the image. The caller owns the transaction.
+/// Writes imported labels as an `import` revision tied to `import_id`, reviewed when the user
+/// took them as reviewed (ADR-011 decision 1). Shapes must already fit the image. The caller
+/// owns the transaction.
 pub fn import_labels(
     conn: &Connection,
     image_id: &str,
     (shapes, negative): Incoming,
     import_id: &str,
+    reviewed: bool,
 ) -> AppResult<()> {
     let img = image(conn, image_id)?;
-    let rev = write_revision(conn, image_id, &img, shapes, negative, REASON_IMPORT)?;
+    let rev = write_revision(
+        conn,
+        image_id,
+        &img,
+        shapes,
+        negative,
+        REASON_IMPORT,
+        Some(reviewed),
+    )?;
     repository::set_revision_import(conn, image_id, rev, import_id)
 }
 
@@ -383,7 +424,7 @@ fn rewrite_class(
                 Some(s)
             })
             .collect();
-        write_revision(conn, id, &img, &shapes, false, reason)?;
+        write_revision(conn, id, &img, &shapes, false, reason, None)?;
     }
     Ok(ids.len())
 }
@@ -436,6 +477,63 @@ mod tests {
             r.get(0)
         })
         .unwrap()
+    }
+
+    fn reviewed(conn: &Connection, id: &str) -> bool {
+        conn.query_row("SELECT reviewed FROM images WHERE id = ?1", [id], |r| {
+            r.get(0)
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn review_mark_follows_saves_and_bulk_changes() {
+        let mut e = env();
+        let car = vec![bx(&e.cls, 0.0, 0.0, 5.0, 5.0)];
+        // A person's save is a review (ADR-011 decision 1).
+        save(&mut e.conn, "a", None, &car, false).unwrap();
+        assert!(reviewed(&e.conn, "a"));
+        set_negative(&mut e.conn, &e.ds, &["b".into()], true).unwrap();
+        assert!(reviewed(&e.conn, "b"));
+
+        // Bulk: unlabeled c is skipped and counted; no new revision is written.
+        let ids: Vec<String> = ["a", "b", "c"].map(String::from).into();
+        let before = change_no(&e.conn);
+        let r = set_reviewed(&mut e.conn, &e.ds, &ids, false).unwrap();
+        assert_eq!((r.changed, r.unlabeled), (2, 1));
+        assert!(!reviewed(&e.conn, "a") && !reviewed(&e.conn, "b") && !reviewed(&e.conn, "c"));
+        assert_eq!(revs(&e.conn, "a"), ["edit"]);
+        assert_eq!(change_no(&e.conn), before + 1);
+        // Nothing to change: no bump.
+        let r = set_reviewed(&mut e.conn, &e.ds, &ids, false).unwrap();
+        assert_eq!((r.changed, r.unlabeled), (0, 1));
+        assert_eq!(change_no(&e.conn), before + 1);
+        // Another dataset's id is ignored.
+        let other = dataset::create(&e.conn, "o").unwrap().id;
+        assert_eq!(
+            set_reviewed(&mut e.conn, &other, &ids, true)
+                .unwrap()
+                .changed,
+            0
+        );
+
+        // A class rewrite keeps the mark; a rewrite that empties the image clears it.
+        let person = create_class(&e.conn, &e.ds, "person").unwrap().id;
+        let both = vec![
+            bx(&e.cls, 0.0, 0.0, 5.0, 5.0),
+            bx(&person, 1.0, 1.0, 5.0, 5.0),
+        ];
+        save(&mut e.conn, "c", None, &both, false).unwrap();
+        delete_class(&mut e.conn, &person).unwrap();
+        assert!(reviewed(&e.conn, "c"));
+        assert!(!reviewed(&e.conn, "a"));
+        delete_class(&mut e.conn, &e.cls).unwrap();
+        assert_eq!(state(&e.conn, "c"), "none");
+        assert!(!reviewed(&e.conn, "c"));
+
+        // Saving no boxes (not negative) leaves it unreviewed (PM 12:59).
+        save(&mut e.conn, "a", Some(2), &[], false).unwrap();
+        assert!(!reviewed(&e.conn, "a"));
     }
 
     fn image_classes(conn: &Connection, id: &str) -> Vec<String> {
@@ -824,9 +922,15 @@ mod tests {
             "a",
             (&[bx(&ids[1], 0.0, 0.0, 5.0, 5.0)], false),
             "imp",
+            true,
         )
         .unwrap();
-        import_labels(&e.conn, "b", (&[], true), "imp").unwrap();
+        import_labels(&e.conn, "b", (&[], true), "imp", false).unwrap();
+        // "Take as reviewed data" on for a, off for b (ADR-011 decision 1).
+        assert_eq!(
+            (reviewed(&e.conn, "a"), reviewed(&e.conn, "b")),
+            (true, false)
+        );
         assert_eq!(revs(&e.conn, "a"), ["import"]);
         assert_eq!(state(&e.conn, "a"), "labeled");
         assert_eq!(state(&e.conn, "b"), "negative");

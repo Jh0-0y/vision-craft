@@ -699,6 +699,7 @@ mod tests {
                         val_pct: 20,
                         tile: None,
                         bg_warn_pct: 50,
+                        reviewed_only: true,
                     };
                     note(
                         "training::create",

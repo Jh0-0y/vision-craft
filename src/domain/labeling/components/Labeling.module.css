@@ -164,6 +164,11 @@
   cursor: move;
 }
 
+/* Unreviewed: 2px dashes 6 4 in screen pixels (PM 12:59, prototype). */
+.dashed .box {
+  stroke-dasharray: 6 4;
+}
+
 .selectedBox .box {
   fill: color-mix(in srgb, var(--c) 12%, transparent);
 }
@@ -283,6 +288,33 @@
 .sectionHead kbd {
   font-family: var(--font-mono);
   font-size: var(--type-caption-size);
+}
+
+/* Review mark (design system v8 "작업 상태와 검수 표시"). */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 2px;
+  height: 20px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-full);
+  font-size: var(--type-caption-size);
+  font-weight: var(--type-label-weight);
+}
+
+.okPill {
+  background: var(--success-bg);
+  color: var(--success);
+}
+
+.warnPill {
+  background: var(--warning-bg);
+  color: var(--warning);
+}
+
+.muted kbd {
+  font-family: var(--font-mono);
 }
 
 .muted {

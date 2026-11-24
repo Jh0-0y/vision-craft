@@ -24,6 +24,13 @@ export interface LabelClass {
   boxCount: number;
 }
 
+/** Mirrors `labeling::ReviewResult`. */
+export interface ReviewResult {
+  changed: number;
+  /** Images without labels have nothing to review. */
+  unlabeled: number;
+}
+
 export interface NegativeResult {
   changed: number;
   /** Images with boxes cannot be marked negative. */

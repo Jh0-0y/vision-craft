@@ -146,6 +146,9 @@ export const en = {
       skippedLines: (n: number) => `Skipped label lines: ${n}`,
       otherShapes: (n: number) =>
         `Skipped lines with other shapes (polygons, keypoints): ${n}`,
+      reviewed: "Take as reviewed data",
+      reviewedHint:
+        "Keep this on for labels people made. Off, they come in unreviewed and need another look.",
       missingAsNegative: (n: number) =>
         `Also import the ${n === 1 ? "image" : `${n} images`} without a label file as negative`,
       import: (n: number) =>
@@ -154,7 +157,64 @@ export const en = {
           : `Import ${n.toLocaleString("en-US")} images`,
       cancel: "Cancel",
     },
+    sort: {
+      label: "Sort",
+      imported: "Import order",
+      newest: "Newest first",
+      name: "Name",
+      boxes: "Most boxes",
+    },
+    select: {
+      count: (n: number) => `${n.toLocaleString("en-US")} selected`,
+      allFiltered: (n: number) =>
+        `Select all filtered (${n.toLocaleString("en-US")})`,
+      shown: (n: number) => `${n.toLocaleString("en-US")} images`,
+      filtered: (n: number) => `${n.toLocaleString("en-US")} filtered`,
+      selectAll: "Select All",
+      hint: "Click to select · Shift for a range · ⌘ for one more · Drag for many",
+      clear: "Deselect (Esc)",
+    },
+    review: {
+      reviewed: "Reviewed",
+      unreviewed: "Unreviewed",
+      markReviewed: "Mark Reviewed",
+      markUnreviewed: "Mark Unreviewed",
+      markedReviewed: (n: number) =>
+        `Marked ${n.toLocaleString("en-US")} reviewed`,
+      markedUnreviewed: (n: number) =>
+        `Marked ${n.toLocaleString("en-US")} unreviewed`,
+      skippedUnlabeled: (n: number) =>
+        `Left ${n.toLocaleString("en-US")} without labels as they were.`,
+    },
+    source: {
+      label: "Source",
+      video: (name: string, time: string, frame: number) =>
+        `${name} · ${time} · frame ${frame}`,
+      yolo: (name: string) => `YOLO folder ${name}`,
+      files: "Added directly",
+    },
+    info: {
+      review: "Review",
+      unreviewedHuman: "Unreviewed (human labels)",
+      unreviewedAuto: "Unreviewed (auto-labeled)",
+      size: "Size",
+      boxes: "Boxes",
+      selected: (n: number) => `${n.toLocaleString("en-US")} selected`,
+      selectHint:
+        "Shift selects a range, ⌘ adds one at a time, and dragging over empty space selects many.",
+      thisDataset: "This dataset",
+      unreviewedCard: (n: number) => `${n.toLocaleString("en-US")} unreviewed`,
+      unreviewedCardText:
+        "Auto-labeled images go into training data after review.",
+      startReview: "Start Review",
+    },
+    noUnreviewed:
+      "No unreviewed images. After auto-labeling, the results come in here as unreviewed.",
     filter: {
+      unreviewed: "Unreviewed",
+      unreviewedHint: "Has labels nobody has reviewed yet",
+      reviewed: "Reviewed",
+      reviewedHint: "Every object is drawn and a person checked it",
       all: "All",
       labeled: "Labeled",
       labeledHint: "Every object in the image is drawn",
@@ -187,6 +247,20 @@ export const en = {
     },
   },
   labeling: {
+    review: {
+      unreviewedText: (n: number) =>
+        `${n.toLocaleString("en-US")} boxes are not reviewed. Draw what is missing, fix or delete what is wrong, then mark it reviewed.`,
+      reviewAndNext: "Mark Reviewed and Next",
+      reviewedText: "Changes save right away and it stays reviewed.",
+      revert: "Mark Unreviewed",
+      noneText:
+        "Drag over the photo to draw a box. Drawing saves it as reviewed.",
+      done: "Reviewed",
+      remaining: (n: number) => `${n.toLocaleString("en-US")} unreviewed left`,
+      allDone: "Every unreviewed image is reviewed",
+      allDoneText: "You can make training data now.",
+      shortcut: "Mark reviewed and go to the next unreviewed",
+    },
     list: "List",
     positionShort: (i: number, n: number) =>
       `${i.toLocaleString()} / ${n.toLocaleString()}`,
@@ -414,6 +488,12 @@ export const en = {
     doneComponent: (name: string) => `${name} downloaded`,
   },
   trainingSets: {
+    reviewedOnly: "Reviewed images only",
+    reviewedOnlySub: (reviewed: number, unreviewed: number) =>
+      `${reviewed.toLocaleString("en-US")} reviewed. Off, ${unreviewed.toLocaleString("en-US")} unreviewed go in too.`,
+    noReviewed:
+      'No reviewed images. Review some first or turn off "Reviewed images only".',
+    withUnreviewed: "Includes unreviewed",
     tabs: { images: "Images", sets: "Training Data" },
     tabsLabel: "Dataset views",
     title: "Training Data",

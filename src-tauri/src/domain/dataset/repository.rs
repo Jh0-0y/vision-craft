@@ -25,7 +25,8 @@ pub fn list_datasets(conn: &Connection) -> AppResult<Vec<Dataset>> {
     let mut st = conn.prepare(
         "SELECT d.id, d.name, d.created_at, COUNT(i.id),
                 COUNT(i.id) FILTER (WHERE i.label_state = 'labeled'),
-                COUNT(i.id) FILTER (WHERE i.label_state = 'negative')
+                COUNT(i.id) FILTER (WHERE i.label_state = 'negative'),
+                COUNT(i.id) FILTER (WHERE i.reviewed = 1)
          FROM datasets d LEFT JOIN images i ON i.dataset_id = d.id AND i.hidden_at IS NULL
          GROUP BY d.id ORDER BY d.created_at, d.rowid",
     )?;
@@ -37,6 +38,7 @@ pub fn list_datasets(conn: &Connection) -> AppResult<Vec<Dataset>> {
             image_count: r.get(3)?,
             labeled_count: r.get(4)?,
             negative_count: r.get(5)?,
+            reviewed_count: r.get(6)?,
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
@@ -135,11 +137,19 @@ pub fn insert_import(conn: &Connection, id: &str, dataset_id: &str, folder: &str
     Ok(())
 }
 
-/// Drops an import row no label revision points at.
+/// Records the YOLO folder a new image came in from (its source in the list).
+pub fn set_image_import(conn: &Connection, image_id: &str, import_id: &str) -> AppResult<()> {
+    conn.prepare_cached("UPDATE images SET import_id = ?2 WHERE id = ?1")?
+        .execute(params![image_id, import_id])?;
+    Ok(())
+}
+
+/// Drops an import row no label revision or image points at.
 pub fn delete_import_if_unused(conn: &Connection, id: &str) -> AppResult<()> {
     conn.execute(
         "DELETE FROM imports WHERE id = ?1
-           AND NOT EXISTS (SELECT 1 FROM label_revisions WHERE import_id = ?1)",
+           AND NOT EXISTS (SELECT 1 FROM label_revisions WHERE import_id = ?1)
+           AND NOT EXISTS (SELECT 1 FROM images WHERE import_id = ?1)",
         [id],
     )?;
     Ok(())
@@ -181,7 +191,13 @@ pub fn list_images(
     let mut st = conn.prepare_cached(
         "SELECT id, original_name, width, height, imported_at, label_state,
                 (SELECT group_concat(class_id) FROM image_classes WHERE image_id = images.id),
-                (SELECT COUNT(*) FROM annotations WHERE image_id = images.id AND rev = images.current_rev)
+                (SELECT COUNT(*) FROM annotations WHERE image_id = images.id AND rev = images.current_rev),
+                reviewed,
+                EXISTS (SELECT 1 FROM label_revisions WHERE image_id = images.id AND reason <> 'auto'),
+                source,
+                COALESCE((SELECT original_name FROM videos WHERE id = images.video_id),
+                         (SELECT folder FROM imports WHERE id = images.import_id)),
+                frame_no, time_ms
          FROM images
          WHERE dataset_id = ?1 AND hidden_at IS NULL
            AND (?2 IS NULL OR instr(lower(original_name), lower(?2)) > 0)
@@ -201,6 +217,12 @@ pub fn list_images(
                 .map(|s| s.split(',').map(str::to_owned).collect())
                 .unwrap_or_default(),
             shape_count: r.get(7)?,
+            reviewed: r.get(8)?,
+            human: r.get(9)?,
+            source: r.get(10)?,
+            source_name: r.get(11)?,
+            frame_no: r.get(12)?,
+            time_ms: r.get(13)?,
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)

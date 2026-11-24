@@ -56,6 +56,7 @@ export default function LabelCanvas({
   onAdd,
   onChange,
   onImageError,
+  dashed = false,
 }: Readonly<{
   src: string;
   alt: string;
@@ -75,6 +76,8 @@ export default function LabelCanvas({
   onAdd: (r: Rect) => void;
   onChange: (i: number, r: Rect) => void;
   onImageError: () => void;
+  /** Unreviewed labels: dashed boxes (design system v8 "작업 상태와 검수 표시"). */
+  dashed?: boolean;
 }>) {
   // hooks
   const stageRef = useRef<HTMLDivElement>(null);
@@ -180,6 +183,7 @@ export default function LabelCanvas({
         <img src={src} alt={alt} draggable={false} onError={onImageError} />
         <svg
           ref={svgRef}
+          className={dashed ? styles.dashed : undefined}
           viewBox={`0 0 ${width} ${height}`}
           onPointerDown={(e) => {
             if (e.button !== 0 && e.button !== 1) {

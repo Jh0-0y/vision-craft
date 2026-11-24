@@ -1,6 +1,6 @@
 //! Thin Tauri adapters over the labeling domain API.
 
-use super::{Class, Labels, NegativeResult, Shape};
+use super::{Class, Labels, NegativeResult, ReviewResult, Shape};
 use crate::app::state::AppState;
 use crate::domain::workspace::{with_conn, with_conn_mut};
 use crate::shared::error::AppResult;
@@ -33,6 +33,18 @@ pub fn set_negative(
 ) -> AppResult<NegativeResult> {
     with_conn_mut(&state.workspace, |_, c| {
         super::set_negative(c, &dataset_id, &image_ids, negative)
+    })
+}
+
+#[tauri::command]
+pub fn set_reviewed(
+    state: State<AppState>,
+    dataset_id: String,
+    image_ids: Vec<String>,
+    reviewed: bool,
+) -> AppResult<ReviewResult> {
+    with_conn_mut(&state.workspace, |_, c| {
+        super::set_reviewed(c, &dataset_id, &image_ids, reviewed)
     })
 }
 

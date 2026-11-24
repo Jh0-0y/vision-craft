@@ -10,11 +10,13 @@ import {
   saveLabels,
   setClassColor,
   setNegative,
+  setReviewed,
 } from "@/domain/labeling/apis/labeling";
 import type {
   LabelClass,
   Labels,
   NegativeResult,
+  ReviewResult,
   Shape,
 } from "@/domain/labeling/apis/labeling.dto";
 import type { AppError } from "@/shared/api/common.dto";
@@ -89,6 +91,22 @@ export function useSetNegative(session: string) {
   });
 
   return { setNegative: mutate };
+}
+
+export function useSetReviewed(session: string) {
+  const invalidate = useInvalidateLabels(session);
+
+  const { mutate, isPending } = useMutation<
+    ReviewResult,
+    AppError,
+    { datasetId: string; imageIds: string[]; reviewed: boolean }
+  >({
+    mutationKey: ["labeling", "setReviewed"],
+    mutationFn: setReviewed,
+    onSuccess: invalidate,
+  });
+
+  return { setReviewed: mutate, isSettingReviewed: isPending };
 }
 
 export function useCreateClass(session: string) {

@@ -367,15 +367,20 @@ pub fn import_yolo(
     targets: Vec<ClassTarget>,
     negative_when_missing: bool,
     replace_labels: bool,
+    reviewed: bool,
     new_dataset: bool,
 ) -> AppResult<String> {
+    let opts = yolo::Options {
+        negative_when_missing,
+        replace: replace_labels,
+        reviewed,
+    };
     let started = start_yolo(
         &app,
         &window,
         dataset_id.clone(),
         targets,
-        negative_when_missing,
-        replace_labels,
+        opts,
         new_dataset,
     );
     if started.is_err() && new_dataset {
@@ -398,8 +403,7 @@ fn start_yolo(
     window: &Window,
     dataset_id: String,
     targets: Vec<ClassTarget>,
-    negative_when_missing: bool,
-    replace_labels: bool,
+    opts: yolo::Options,
     new_dataset: bool,
 ) -> AppResult<String> {
     let pending = &app.state::<Imports>().yolo;
@@ -422,10 +426,6 @@ fn start_yolo(
                 let ids = labeling::resolve_targets(&tx, &ds, &targets)?;
                 tx.commit()?;
                 ids
-            };
-            let opts = yolo::Options {
-                negative_when_missing,
-                replace: replace_labels,
             };
             yolo::import(root, conn, &ds, &scan, &class_ids, opts, cancel, progress)
         };

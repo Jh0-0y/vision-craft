@@ -12,12 +12,13 @@ pub struct ImageRow {
     pub height: f64,
     pub current_rev: Option<i64>,
     pub state: String,
+    pub reviewed: bool,
 }
 
 pub fn image(conn: &Connection, image_id: &str) -> AppResult<Option<ImageRow>> {
     Ok(conn
         .prepare_cached(
-            "SELECT dataset_id, width, height, current_rev, label_state FROM images WHERE id = ?1",
+            "SELECT dataset_id, width, height, current_rev, label_state, reviewed FROM images WHERE id = ?1",
         )?
         .query_row([image_id], |r| {
             Ok(ImageRow {
@@ -26,6 +27,7 @@ pub fn image(conn: &Connection, image_id: &str) -> AppResult<Option<ImageRow>> {
                 height: r.get(2)?,
                 current_rev: r.get(3)?,
                 state: r.get(4)?,
+                reviewed: r.get(5)?,
             })
         })
         .optional()?)
@@ -90,10 +92,13 @@ pub fn set_current(
     image_id: &str,
     rev: i64,
     state: LabelState,
+    reviewed: bool,
     class_ids: &HashSet<&str>,
 ) -> AppResult<()> {
-    conn.prepare_cached("UPDATE images SET current_rev = ?2, label_state = ?3 WHERE id = ?1")?
-        .execute(params![image_id, rev, state.as_str()])?;
+    conn.prepare_cached(
+        "UPDATE images SET current_rev = ?2, label_state = ?3, reviewed = ?4 WHERE id = ?1",
+    )?
+    .execute(params![image_id, rev, state.as_str(), reviewed])?;
     conn.prepare_cached("DELETE FROM image_classes WHERE image_id = ?1")?
         .execute([image_id])?;
     let mut ins =
@@ -234,4 +239,26 @@ pub fn images_with_class(conn: &Connection, class_id: &str) -> AppResult<Vec<Str
         conn.prepare_cached("SELECT image_id FROM image_classes WHERE class_id = ?1 ORDER BY 1")?;
     let rows = st.query_map([class_id], |r| r.get(0))?;
     Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// Sets the review mark of labeled images in `dataset_id`. Returns (changed, without labels).
+pub fn set_reviewed(
+    conn: &Connection,
+    dataset_id: &str,
+    image_ids: &[String],
+    reviewed: bool,
+) -> AppResult<(usize, usize)> {
+    let mut set = conn.prepare_cached(
+        "UPDATE images SET reviewed = ?3
+         WHERE id = ?2 AND dataset_id = ?1 AND label_state <> 'none' AND reviewed <> ?3",
+    )?;
+    let mut unlabeled = conn.prepare_cached(
+        "SELECT COUNT(*) FROM images WHERE id = ?2 AND dataset_id = ?1 AND label_state = 'none'",
+    )?;
+    let (mut changed, mut skipped) = (0, 0);
+    for id in image_ids {
+        changed += set.execute(params![dataset_id, id, reviewed])?;
+        skipped += unlabeled.query_row(params![dataset_id, id], |r| r.get::<_, i64>(0))? as usize;
+    }
+    Ok((changed, skipped))
 }

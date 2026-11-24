@@ -253,6 +253,7 @@ fn registered_frames_are_read_only_and_split_by_video() {
             val_pct: 20,
             tile: None,
             bg_warn_pct: 50,
+            reviewed_only: true,
         },
     )
     .unwrap();

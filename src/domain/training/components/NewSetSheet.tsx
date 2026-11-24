@@ -8,7 +8,7 @@ import type {
 } from "@/domain/training/apis/training.dto";
 import Button from "@/shared/components/ui/Button";
 import Dialog from "@/shared/components/ui/Dialog";
-import { Field, TextInput } from "@/shared/components/ui/Field";
+import { Checkbox, Field, TextInput } from "@/shared/components/ui/Field";
 import Segmented from "@/shared/components/ui/Segmented";
 import { Note } from "@/shared/components/ui/Feedback";
 import type { AppError } from "@/shared/api/common.dto";
@@ -54,6 +54,7 @@ export default function NewSetSheet({
     emptyTargetPct: defaults.emptyTargetPct,
     bgWarnPct: defaults.bgWarnPct,
   });
+  const [reviewedOnly, setReviewedOnly] = useState(true);
   const [tried, setTried] = useState(false);
   const [open, setOpen] = useState(false);
   const problems = formProblems(f);
@@ -110,8 +111,10 @@ export default function NewSetSheet({
       <span>%</span>
     </span>
   );
-  const included = dataset.labeledCount + dataset.negativeCount;
-  const unlabeled = dataset.imageCount - included;
+  const labeled = dataset.labeledCount + dataset.negativeCount;
+  const unreviewed = labeled - dataset.reviewedCount;
+  const included = reviewedOnly ? dataset.reviewedCount : labeled;
+  const unlabeled = dataset.imageCount - labeled;
 
   const submit = () => {
     setTried(true);
@@ -123,6 +126,7 @@ export default function NewSetSheet({
       valPct: f.valPct,
       tile: tileSettings(f),
       bgWarnPct: f.bgWarnPct,
+      reviewedOnly,
     });
   };
 
@@ -137,7 +141,7 @@ export default function NewSetSheet({
           <Button onClick={onClose}>{ts.cancel}</Button>
           <Button
             variant="primary"
-            disabled={pending || advancedBad}
+            disabled={pending || advancedBad || included === 0}
             onClick={submit}
           >
             {ts.create}
@@ -295,12 +299,29 @@ export default function NewSetSheet({
           </AdvField>
         </div>
       )}
+      <Checkbox
+        label={
+          <>
+            {ts.reviewedOnly}
+            <span className={styles.checkSub}>
+              {ts.reviewedOnlySub(dataset.reviewedCount, unreviewed)}
+            </span>
+          </>
+        }
+        checked={reviewedOnly}
+        onChange={(e) => setReviewedOnly(e.target.checked)}
+      />
+      {included === 0 && reviewedOnly && labeled > 0 && (
+        <Note tone="warning">{ts.noReviewed}</Note>
+      )}
       <div className={styles.est}>
         <div>
           <b className={styles.num}>{ts.estImages(included)}</b>
-          <span>
-            {ts.estImagesSub(dataset.labeledCount, dataset.negativeCount)}
-          </span>
+          {!reviewedOnly && (
+            <span>
+              {ts.estImagesSub(dataset.labeledCount, dataset.negativeCount)}
+            </span>
+          )}
         </div>
       </div>
       <p className={styles.hint}>

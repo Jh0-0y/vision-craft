@@ -985,6 +985,7 @@ mod tests {
             val_pct: 50,
             tile: None,
             bg_warn_pct: 50,
+            reviewed_only: true,
         };
         let b = training::create(&mut t.e.db.lock().unwrap(), &new_set)
             .unwrap()
@@ -1777,6 +1778,7 @@ mod tests {
                 val_pct: 50,
                 tile: None,
                 bg_warn_pct: 50,
+                reviewed_only: true,
             };
             training::create(&mut c, &new).unwrap().id
         };

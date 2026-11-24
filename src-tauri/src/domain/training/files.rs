@@ -539,6 +539,7 @@ pub(crate) mod tests {
             val_pct: 20,
             tile,
             bg_warn_pct: 50,
+            reviewed_only: true,
         };
         super::super::create(&mut e.db.lock().unwrap(), &new)
             .unwrap()

@@ -6,6 +6,8 @@ export interface Dataset {
   imageCount: number;
   labeledCount: number;
   negativeCount: number;
+  /** Labeled or negative images marked reviewed (ADR-011 decision 1). */
+  reviewedCount: number;
   createdAt: number;
 }
 
@@ -21,6 +23,16 @@ export interface ImageItem {
   classIds: string[];
   /** Shapes in the current labels. */
   shapeCount: number;
+  /** ADR-011 decision 1. Never true without labels. */
+  reviewed: boolean;
+  /** A person saved or imported labels at least once (a revision other than `auto`). */
+  human: boolean;
+  source: "files" | "yolo" | "video";
+  /** Video file name, or the YOLO folder path the image first came in from. */
+  sourceName: string | null;
+  /** Video frames only. */
+  frameNo: number | null;
+  timeMs: number | null;
 }
 
 /** Mirrors `labeling::LabelState`. */

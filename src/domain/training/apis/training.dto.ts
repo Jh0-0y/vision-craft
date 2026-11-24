@@ -19,6 +19,8 @@ export interface NewTrainingSet {
   valPct: number;
   tile: TileSettings | null;
   bgWarnPct: number;
+  /** Reviewed images only (ADR-011 decision 3). */
+  reviewedOnly: boolean;
 }
 
 export interface ClassNo {
@@ -42,6 +44,7 @@ export interface TrainingSet {
   bgWarnPct: number;
   classes: ClassNo[];
   excludedUnlabeled: number;
+  reviewedOnly: boolean;
   files: FilesState;
   createdAt: number;
 }

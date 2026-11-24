@@ -59,6 +59,8 @@ export default function YoloImport({
   const [choices, setChoices] = useState(initial);
   const [missingAsNegative, setMissingAsNegative] = useState(false);
   const [replaceLabels, setReplaceLabels] = useState(false);
+  // People made these labels, so they come in reviewed by default (ADR-011 decision 1).
+  const [reviewed, setReviewed] = useState(true);
   const [name, setName] = useState(preview.folderName);
 
   // queries
@@ -104,6 +106,7 @@ export default function YoloImport({
         targets: targets(),
         negativeWhenMissing: missingAsNegative,
         replaceLabels,
+        reviewed,
         newDataset: datasetId === null,
       },
       { onSuccess: close },
@@ -215,6 +218,17 @@ export default function YoloImport({
           onChange={(e) => setMissingAsNegative(e.target.checked)}
         />
       )}
+      <Checkbox
+        className={styles.checkRow}
+        label={
+          <>
+            {y.reviewed}
+            <span className={styles.muted}>{y.reviewedHint}</span>
+          </>
+        }
+        checked={reviewed}
+        onChange={(e) => setReviewed(e.target.checked)}
+      />
       {a && (
         <section className={styles.section}>
           <h3>{y.againstHeading}</h3>

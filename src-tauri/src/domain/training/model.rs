@@ -48,6 +48,8 @@ pub struct NewTrainingSet {
     pub val_pct: u32,
     pub tile: Option<TileSettings>,
     pub bg_warn_pct: u32,
+    /// Take reviewed images only (ADR-011 decision 3).
+    pub reviewed_only: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -72,6 +74,7 @@ pub struct TrainingSet {
     pub bg_warn_pct: u32,
     pub classes: Vec<ClassNo>,
     pub excluded_unlabeled: u32,
+    pub reviewed_only: bool,
     pub files: String,
     pub created_at: i64,
 }

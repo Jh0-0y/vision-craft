@@ -75,6 +75,14 @@ pub struct NegativeResult {
     pub refused: usize,
 }
 
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewResult {
+    pub changed: usize,
+    /// Images without labels: they have nothing to review.
+    pub unlabeled: usize,
+}
+
 /// Where an imported class goes: a class already in the dataset or a new one.
 #[derive(Debug, Clone, Deserialize, PartialEq)]
 #[serde(tag = "kind", rename_all = "lowercase")]

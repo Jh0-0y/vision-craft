@@ -142,12 +142,71 @@ export const ko: Dict = {
       skippedLines: (n: number) => `건너뛴 라벨 줄 ${n}개`,
       otherShapes: (n: number) =>
         `다른 모양(다각형, 키포인트)이라 건너뛴 줄 ${n}개`,
+      reviewed: "검수된 데이터로 받기",
+      reviewedHint:
+        "사람이 만든 라벨이면 켜 두세요. 끄면 미검수로 들어와 다시 봐야 합니다.",
       missingAsNegative: (n: number) =>
         `라벨 파일이 없는 이미지 ${n}장도 네거티브로 넣기`,
       import: (n: number) => `${n.toLocaleString("ko-KR")}장 넣기`,
       cancel: "취소",
     },
+    sort: {
+      label: "정렬",
+      imported: "넣은 순",
+      newest: "최근 넣은 것 먼저",
+      name: "이름",
+      boxes: "박스 많은 순",
+    },
+    select: {
+      count: (n: number) => `${n.toLocaleString("ko-KR")}장 선택`,
+      allFiltered: (n: number) =>
+        `거른 것 전부 선택 (${n.toLocaleString("ko-KR")}장)`,
+      shown: (n: number) => `${n.toLocaleString("ko-KR")}장`,
+      filtered: (n: number) => `${n.toLocaleString("ko-KR")}장 거름`,
+      selectAll: "모두 고르기",
+      hint: "눌러 고르기 · Shift 범위 · ⌘ 하나씩 · 끌어서 여러 장",
+      clear: "선택 해제 (Esc)",
+    },
+    review: {
+      reviewed: "검수됨",
+      unreviewed: "미검수",
+      markReviewed: "검수 완료로",
+      markUnreviewed: "미검수로",
+      markedReviewed: (n: number) =>
+        `${n.toLocaleString("ko-KR")}장을 검수 완료로 표시했습니다`,
+      markedUnreviewed: (n: number) =>
+        `${n.toLocaleString("ko-KR")}장을 미검수로 되돌렸습니다`,
+      skippedUnlabeled: (n: number) =>
+        `라벨 없는 ${n.toLocaleString("ko-KR")}장은 그대로 두었습니다.`,
+    },
+    source: {
+      label: "출처",
+      video: (name: string, time: string, frame: number) =>
+        `${name} · ${time} · 프레임 ${frame}`,
+      yolo: (name: string) => `YOLO 폴더 ${name}`,
+      files: "직접 넣음",
+    },
+    info: {
+      review: "검수",
+      unreviewedHuman: "미검수 (사람 라벨)",
+      unreviewedAuto: "미검수 (오토라벨)",
+      size: "크기",
+      boxes: "박스",
+      selected: (n: number) => `${n.toLocaleString("ko-KR")}장 선택`,
+      selectHint:
+        "Shift로 범위, ⌘로 하나씩 더하고, 빈 곳을 끌어 여러 장을 고릅니다.",
+      thisDataset: "이 데이터셋",
+      unreviewedCard: (n: number) => `미검수 ${n.toLocaleString("ko-KR")}장`,
+      unreviewedCardText: "오토라벨 결과는 검수해야 학습 데이터에 들어갑니다.",
+      startReview: "검수 시작",
+    },
+    noUnreviewed:
+      "미검수 이미지가 없습니다. 오토라벨을 돌리면 결과가 여기에 미검수로 들어옵니다.",
     filter: {
+      unreviewed: "미검수",
+      unreviewedHint: "라벨이 있지만 아직 사람이 확인하지 않음",
+      reviewed: "검수됨",
+      reviewedHint: "객체를 모두 그렸고 사람이 확인함",
       all: "전체",
       labeled: "라벨 있음",
       labeledHint: "이미지의 객체를 모두 그림",
@@ -177,6 +236,20 @@ export const ko: Dict = {
     },
   },
   labeling: {
+    review: {
+      unreviewedText: (n: number) =>
+        `검수하지 않은 박스 ${n.toLocaleString("ko-KR")}개입니다. 빠진 것은 그리고, 틀린 것은 고치거나 지운 뒤 검수 완료를 누르세요.`,
+      reviewAndNext: "검수 완료하고 다음",
+      reviewedText: "고치면 바로 저장되고 검수됨으로 남습니다.",
+      revert: "미검수로 되돌리기",
+      noneText:
+        "사진 위를 끌어 박스를 그리세요. 그리면 저장되고 검수됨이 됩니다.",
+      done: "검수 완료",
+      remaining: (n: number) => `남은 미검수 ${n.toLocaleString("ko-KR")}장`,
+      allDone: "미검수를 모두 검수했습니다",
+      allDoneText: "이제 학습 데이터를 만들 수 있습니다.",
+      shortcut: "검수 완료하고 다음 미검수로",
+    },
     list: "목록",
     positionShort: (i: number, n: number) =>
       `${i.toLocaleString()} / ${n.toLocaleString()}`,
@@ -396,6 +469,12 @@ export const ko: Dict = {
     doneComponent: (name: string) => `${name}을(를) 받았습니다`,
   },
   trainingSets: {
+    reviewedOnly: "검수된 이미지만",
+    reviewedOnlySub: (reviewed: number, unreviewed: number) =>
+      `검수됨 ${reviewed.toLocaleString("ko-KR")}장. 끄면 미검수 ${unreviewed.toLocaleString("ko-KR")}장도 들어갑니다.`,
+    noReviewed:
+      '검수된 이미지가 없습니다. 먼저 검수하거나 "검수된 이미지만"을 끄세요.',
+    withUnreviewed: "미검수 포함",
     tabs: { images: "이미지", sets: "학습 데이터" },
     tabsLabel: "데이터셋 화면",
     title: "학습 데이터",

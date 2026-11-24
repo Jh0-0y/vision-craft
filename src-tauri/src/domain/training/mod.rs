@@ -98,7 +98,8 @@ fn check(new: &NewTrainingSet) -> AppResult<()> {
 }
 
 /// Records a training set: snapshot of the visible labeled and negative images at their current
-/// revision, split, and class numbers. Unlabeled images are left out and counted. Files come later.
+/// revision, split, and class numbers. Unlabeled images are left out and counted; unreviewed ones
+/// are left out when `reviewed_only` (ADR-011 decision 3). Files come later.
 pub fn create(conn: &mut Connection, new: &NewTrainingSet) -> AppResult<TrainingSet> {
     check(new)?;
     let tx = conn.transaction()?;
@@ -108,6 +109,10 @@ pub fn create(conn: &mut Connection, new: &NewTrainingSet) -> AppResult<Training
     let (unlabeled, taken): (Vec<_>, Vec<_>) = images
         .into_iter()
         .partition(|i| i.label_state == "none" || i.rev.is_none());
+    let taken: Vec<_> = taken
+        .into_iter()
+        .filter(|i| i.reviewed || !new.reviewed_only)
+        .collect();
     if taken.is_empty() {
         return Err(bad("no labeled or negative images"));
     }
@@ -368,6 +373,7 @@ mod tests {
             val_pct: 20,
             tile: None,
             bg_warn_pct: 50,
+            reviewed_only: true,
         }
     }
 
@@ -400,6 +406,7 @@ mod tests {
             video: Some(video.into()),
             time_ms: Some(t),
             video_ms: Some(video_ms),
+            reviewed: true,
         }
     }
 
@@ -517,6 +524,38 @@ mod tests {
         assert_eq!(ids, ["a", "b"]);
         assert_eq!(set.excluded_unlabeled, 1); // c; d is hidden, not unlabeled
         assert_eq!(summary(&e.conn, &set.id).unwrap().excluded_unlabeled, 1);
+    }
+
+    #[test]
+    fn reviewed_only_leaves_unreviewed_images_out() {
+        let mut e = env();
+        let car = e.car.clone();
+        for id in ["a", "b", "c"] {
+            add_image(&e, id);
+            label(&mut e, id, &[&car]);
+        }
+        labeling::set_reviewed(&mut e.conn, &e.ds, &["b".into()], false).unwrap();
+        let set = create(&mut e.conn, &new(&e.ds, 0)).unwrap();
+        let ids: Vec<String> = splits(&e.conn, &set.id)
+            .into_iter()
+            .map(|(i, _)| i)
+            .collect();
+        assert_eq!(ids, ["a", "c"]);
+        assert!(set.reviewed_only);
+        assert_eq!(set.excluded_unlabeled, 0);
+
+        let all = NewTrainingSet {
+            reviewed_only: false,
+            ..new(&e.ds, 0)
+        };
+        let set = create(&mut e.conn, &all).unwrap();
+        assert_eq!(splits(&e.conn, &set.id).len(), 3);
+        assert!(!set.reviewed_only);
+
+        // Nothing reviewed: refused, like a dataset without labels.
+        let ids: Vec<String> = ["a", "c"].map(String::from).into();
+        labeling::set_reviewed(&mut e.conn, &e.ds, &ids, false).unwrap();
+        assert!(create(&mut e.conn, &new(&e.ds, 0)).is_err());
     }
 
     #[test]

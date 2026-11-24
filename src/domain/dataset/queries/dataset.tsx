@@ -139,6 +139,7 @@ export function useImportYolo() {
       targets: ClassTarget[];
       negativeWhenMissing: boolean;
       replaceLabels: boolean;
+      reviewed: boolean;
       newDataset: boolean;
     }
   >({

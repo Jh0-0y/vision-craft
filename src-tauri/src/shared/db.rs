@@ -21,6 +21,7 @@ pub const WORKSPACE: &[&str] = &[
     include_str!("migrations/workspace/0006_videos.sql"),
     include_str!("migrations/workspace/0007_probe_videos.sql"),
     include_str!("migrations/workspace/0008_import_dedup.sql"),
+    include_str!("migrations/workspace/0009_review.sql"),
 ];
 
 pub fn open(path: &Path, migrations: &[&str]) -> AppResult<Connection> {
@@ -130,5 +131,56 @@ mod tests {
             open(&path, WORKSPACE).unwrap_err(),
             AppError::SchemaTooNew { found: 99, .. }
         ));
+    }
+
+    /// ADR-011 decision 1: a workspace from before review marks opens with every labeled or
+    /// negative image reviewed and YOLO images knowing their folder.
+    #[test]
+    fn review_migration_marks_existing_labels_reviewed() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("visioncraft.db");
+        let before = &WORKSPACE[..8];
+        let conn = open(&path, before).unwrap();
+        conn.execute_batch(
+            "INSERT INTO datasets (id, name, created_at) VALUES ('d', 'd', 0);
+             INSERT INTO imports (id, dataset_id, folder, created_at) VALUES ('i', 'd', '/y', 0);
+             INSERT INTO images (id, dataset_id, file, original_name, format, width, height,
+                                 bytes, imported_at, source, current_rev, label_state)
+             VALUES ('saved', 'd', 'f', 'n', 'png', 1, 1, 1, 0, 'files', 1, 'labeled'),
+                    ('imported', 'd', 'f', 'n', 'png', 1, 1, 1, 0, 'yolo', 2, 'labeled'),
+                    ('negative', 'd', 'f', 'n', 'png', 1, 1, 1, 0, 'files', 1, 'negative'),
+                    ('emptied', 'd', 'f', 'n', 'png', 1, 1, 1, 0, 'files', 2, 'none'),
+                    ('new', 'd', 'f', 'n', 'png', 1, 1, 1, 0, 'files', NULL, 'none');
+             INSERT INTO label_revisions (image_id, rev, negative, reason, created_at, import_id)
+             VALUES ('saved', 1, 0, 'edit', 0, NULL),
+                    ('imported', 1, 0, 'import', 0, 'i'),
+                    ('imported', 2, 0, 'edit', 0, NULL),
+                    ('negative', 1, 1, 'negative', 0, NULL),
+                    ('emptied', 1, 0, 'import', 0, 'i'),
+                    ('emptied', 2, 0, 'edit', 0, NULL);",
+        )
+        .unwrap();
+        drop(conn);
+
+        let conn = open(&path, WORKSPACE).unwrap();
+        let rows: Vec<(String, bool, Option<String>)> = conn
+            .prepare("SELECT id, reviewed, import_id FROM images ORDER BY rowid")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        let want = [
+            ("saved", true, None),
+            ("imported", true, Some("i")),
+            ("negative", true, None),
+            ("emptied", false, Some("i")),
+            ("new", false, None),
+        ];
+        let got: Vec<_> = rows
+            .iter()
+            .map(|(id, r, i)| (id.as_str(), *r, i.as_deref()))
+            .collect();
+        assert_eq!(got, want);
     }
 }

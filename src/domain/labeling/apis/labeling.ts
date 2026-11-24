@@ -2,6 +2,7 @@ import type {
   LabelClass,
   Labels,
   NegativeResult,
+  ReviewResult,
   Shape,
 } from "@/domain/labeling/apis/labeling.dto";
 import call from "@/shared/api";
@@ -26,6 +27,14 @@ export async function setNegative(args: {
   negative: boolean;
 }) {
   return call<NegativeResult>("set_negative", args);
+}
+
+export async function setReviewed(args: {
+  datasetId: string;
+  imageIds: string[];
+  reviewed: boolean;
+}) {
+  return call<ReviewResult>("set_reviewed", args);
 }
 
 export async function listClasses(datasetId: string) {

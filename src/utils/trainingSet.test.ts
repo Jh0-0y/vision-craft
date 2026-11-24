@@ -29,6 +29,7 @@ const item = (over: Partial<SetItem> = {}, files = "ready"): SetItem => ({
     bgWarnPct: 50,
     classes: [],
     excludedUnlabeled: 0,
+    reviewedOnly: true,
     files: files as SetItem["set"]["files"],
     createdAt: 0,
   },

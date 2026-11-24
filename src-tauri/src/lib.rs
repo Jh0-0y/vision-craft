@@ -100,6 +100,7 @@ pub fn run() {
             labeling::commands::get_labels,
             labeling::commands::save_labels,
             labeling::commands::set_negative,
+            labeling::commands::set_reviewed,
             labeling::commands::list_classes,
             labeling::commands::create_class,
             labeling::commands::rename_class,

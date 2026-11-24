@@ -18,12 +18,13 @@ pub struct SnapshotRow {
     pub video: Option<String>,
     pub time_ms: Option<f64>,
     pub video_ms: Option<f64>,
+    pub reviewed: bool,
 }
 
 pub fn visible_images(conn: &Connection, dataset_id: &str) -> AppResult<Vec<SnapshotRow>> {
     let mut stmt = conn.prepare(
         "SELECT i.id, i.current_rev, i.label_state, i.width, i.height, i.video_id, i.time_ms,
-                v.duration * 1000.0
+                v.duration * 1000.0, i.reviewed
          FROM images i LEFT JOIN videos v ON v.id = i.video_id
          WHERE i.dataset_id = ?1 AND i.hidden_at IS NULL ORDER BY i.id",
     )?;
@@ -37,6 +38,7 @@ pub fn visible_images(conn: &Connection, dataset_id: &str) -> AppResult<Vec<Snap
             video: r.get(5)?,
             time_ms: r.get(6)?,
             video_ms: r.get(7)?,
+            reviewed: r.get(8)?,
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
@@ -81,8 +83,8 @@ pub fn insert_set(
     conn.execute(
         "INSERT INTO training_sets (id, name, dataset_id, dataset_change_no, seed, val_pct,
            tile_size, tile_stride, tile_rule, keep_pct, empty_tiles, empty_target_pct,
-           bg_warn_pct, classes, excluded_unlabeled, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
+           bg_warn_pct, classes, excluded_unlabeled, created_at, reviewed_only)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
         params![
             id,
             new.name.trim(),
@@ -100,6 +102,7 @@ pub fn insert_set(
             serde_json::to_string(classes).expect("plain data"),
             excluded_unlabeled,
             now,
+            new.reviewed_only,
         ],
     )?;
     Ok(())
@@ -126,7 +129,7 @@ pub fn get(conn: &Connection, id: &str) -> AppResult<Option<TrainingSet>> {
         .query_row(
             "SELECT id, name, dataset_id, dataset_change_no, seed, val_pct, tile_size, tile_stride,
                tile_rule, keep_pct, empty_tiles, empty_target_pct, bg_warn_pct, classes,
-               excluded_unlabeled, files, created_at
+               excluded_unlabeled, files, created_at, reviewed_only
              FROM training_sets WHERE id = ?1",
             [id],
             |r| {
@@ -161,6 +164,7 @@ pub fn get(conn: &Connection, id: &str) -> AppResult<Option<TrainingSet>> {
                     excluded_unlabeled: r.get(14)?,
                     files: r.get(15)?,
                     created_at: r.get(16)?,
+                    reviewed_only: r.get(17)?,
                 })
             },
         )

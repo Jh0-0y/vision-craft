@@ -235,6 +235,8 @@ export default function SetDetail({
                   summary.excludedUnlabeled,
                 )}
               </dd>
+              <dt>{t.datasets.info.review}</dt>
+              <dd>{set.reviewedOnly ? ts.reviewedOnly : ts.withUnreviewed}</dd>
               <dt>{ts.recSplit}</dt>
               <dd className={styles.num}>
                 {ts.recSplitValue(set.valPct, set.seed)}
