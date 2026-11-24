@@ -1,0 +1,198 @@
+/* C1–C3 autolabel sheet and run banner (prototype #autolabel, #autorun). */
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.group legend {
+  margin-bottom: var(--space-2);
+  padding: 0;
+  font-size: var(--type-label-size);
+  line-height: var(--type-label-line-height);
+  font-weight: var(--type-label-weight);
+}
+
+.legendRow {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+}
+
+.radios3,
+.radios2,
+.cols3,
+.cols2 {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.radios3,
+.cols3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.radios2,
+.cols2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.radio {
+  display: flex;
+  gap: var(--space-2);
+  align-items: flex-start;
+  padding: var(--space-2) var(--space-3);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-md);
+  cursor: default;
+}
+
+.radio:has(input:checked) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.radio[aria-disabled] {
+  color: var(--text-disabled);
+}
+
+.radio > span {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.radio b {
+  font-weight: var(--type-body-strong-weight);
+}
+
+.hint {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line-height);
+}
+
+.model {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+}
+
+.modelHead {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.pill {
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-full);
+  background: var(--neutral);
+  color: var(--text-muted);
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line-height);
+}
+
+.sp {
+  flex: 1;
+}
+
+.unit {
+  display: flex;
+  gap: var(--space-1);
+  align-items: center;
+}
+
+.classes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  max-height: 168px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.classes li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1.4fr);
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.cname {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.more {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-text);
+  font: inherit;
+  cursor: default;
+}
+
+.more::before {
+  display: inline-block;
+  margin-right: var(--space-1);
+  content: "▸";
+  transition: transform var(--duration-fast) var(--easing-standard);
+}
+
+.more[aria-expanded="true"]::before {
+  transform: rotate(90deg);
+}
+
+.summary {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-muted);
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line-height);
+}
+
+/* Run banner above the image list (prototype .banner.acc). */
+.banner {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  margin: var(--space-3) var(--space-4) 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--accent-soft);
+}
+
+.banner .bar {
+  flex: none;
+  width: 180px;
+}
+
+.banner .text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .more::before {
+    transition: none;
+  }
+}

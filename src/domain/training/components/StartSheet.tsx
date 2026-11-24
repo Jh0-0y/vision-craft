@@ -18,6 +18,7 @@ import Icon from "@/shared/components/ui/Icon";
 import { Field, Select, TextInput } from "@/shared/components/ui/Field";
 import { Note } from "@/shared/components/ui/Feedback";
 import { shortName } from "@/utils/scores";
+import { byFamily } from "@/utils/weights";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 
 const BATCHES = [-1, 4, 8, 16, 32, 64];
@@ -183,20 +184,25 @@ export default function StartSheet({
               )}
             </option>
           )}
-          <optgroup label={t.models.group.pretrained}>
-            {weights.map((c) => (
-              <option
-                key={c.name}
-                // Weight components are named after their file (components.json).
-                value={`pretrained:${c.name}.pt`}
-                disabled={c.installed !== "yes"}
-              >
-                {c.installed === "yes"
-                  ? tr.pretrained(c.name)
-                  : tr.notDownloaded(c.name)}
-              </option>
-            ))}
-          </optgroup>
+          {byFamily(weights).map(([family, ws]) => (
+            <optgroup
+              key={family}
+              label={`${t.models.group.pretrained} · ${family}`}
+            >
+              {ws.map((c) => (
+                <option
+                  key={c.name}
+                  // Weight components are named after their file (components.json).
+                  value={`pretrained:${c.name}.pt`}
+                  disabled={c.installed !== "yes"}
+                >
+                  {c.installed === "yes"
+                    ? tr.pretrained(c.name)
+                    : tr.notDownloaded(c.name)}
+                </option>
+              ))}
+            </optgroup>
+          ))}
           <optgroup label={t.models.group.mine}>
             {models.map(
               (m) =>

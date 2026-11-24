@@ -22,7 +22,7 @@ description: Python 작업자를 띄우고 말을 주고받고 멈추는 규칙.
 - 크기 상한은 Rust `engine::job_spec`이 `safeload.json`에서 읽어 모든 시작 메시지에 `max_bytes`로 넣는다. 작업자는 이 값이 양의 정수가 아니면 `failed bad_start`로 끝내고, 값을 짐작해서 채우지 않는다.
 - 작업 종류는 `main.py`의 `JOBS`(kind → 같은 폴더의 모듈)로 나눈다. 모듈은 `run(start, emit, stop) -> dict`를 둔다(`job.py`). `emit`은 `progress`만 보내고, 돌려준 dict가 `done.result`가 된다. 예상한 실패는 `JobFailed(code, message, **fields)`를 던진다. 시험용 가짜 모듈은 `src-tauri/tests/worker/fake_jobs/`에 있다.
 - 작업 종류: `train`, `tile`, `val`, `predict-image`, `inspect-model`, `extract-frames`, `predict-video`, `autolabel`. 종류마다 시작 메시지·`progress`·`done.result` 모양은 `docs/heygent/engineering/vc-ai/ai-spec.md`에 있다. 모양을 바꾸면 그 문서를 함께 고친다. 이미 쓰이는 필드는 바꾸지 않고 더하기만 한다(`PROTOCOL` 그대로).
-- `autolabel`은 결과를 메시지가 아니라 시작 메시지의 `out` 파일(JSON Lines, 이미지 하나당 한 줄)에 쓴다. 묶음마다 flush + fsync하고, 멈추거나 죽어도 끝난 묶음의 줄은 남는다. Rust는 끝나거나 멈춘 뒤 이 파일을 읽고, JSON이 아닌 마지막 줄은 버린다.
+- `autolabel`은 결과를 메시지가 아니라 시작 메시지의 `out` 파일(JSON Lines, 이미지 하나당 한 줄)에 쓴다. 묶음마다 flush + fsync하고, 멈추거나 죽어도 끝난 묶음의 줄은 남는다. Rust는 `stage: "write"` 진행이 올 때마다 마지막 줄바꿈까지 읽어 바로 리비전으로 쓰고(읽은 자리를 기억해 같은 줄을 두 번 쓰지 않는다), 끝나거나 멈춘 뒤 한 번 더 읽는다. 줄바꿈 없는 마지막 줄은 버린다. `out`은 Rust가 작업 폴더 `jobs/` 안에 만들고 끝나면 지운다.
 - `train`의 `epoch_end`에는 `metrics`(숫자만) 옆에 `lr`·`per_class`가 붙는다. best.pt로 한 마지막 검증은 `epoch_end`가 아니라 `done.result.final`로 온다.
 
 ## 왜

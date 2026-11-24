@@ -4,6 +4,7 @@ import { useIsMutating } from "@tanstack/react-query";
 
 import DatasetList from "@/domain/dataset/components/DatasetList";
 import styles from "@/domain/dataset/components/Datasets.module.css";
+import { useAutolabel } from "@/domain/autolabel/queries/autolabel";
 import ImageGrid from "@/domain/dataset/components/ImageGrid";
 import InferencePage from "@/domain/inference/components/InferencePage";
 import TrainingPage from "@/domain/training/components/TrainingPage";
@@ -75,6 +76,7 @@ export default function DatasetsScreen({
   // Same for a prediction: its progress, stop button and result (P5 review).
   const inference = useInference(session);
   const video = useVideoImport(session);
+  const autolabel = useAutolabel(session);
   const [creatingSet, setCreatingSet] = useState(false);
 
   // queries
@@ -90,6 +92,7 @@ export default function DatasetsScreen({
     validating: !!validation.live && !validation.live.end,
     predicting: useIsMutating({ mutationKey: PREDICT_KEY }) > 0,
     importing: useIsMutating({ mutationKey: IMPORT_KEY }) > 0,
+    autolabeling: autolabel.running,
   });
   const { engine } = useEngineStatus();
   // Live here, not in the Setup page, so progress survives leaving it (H23 toast too).
@@ -343,6 +346,8 @@ export default function DatasetsScreen({
               session={session}
               dataset={selected}
               overlay={dropOverlay}
+              autolabel={autolabel}
+              busy={busy !== null}
               onImportVideo={() => video.pick(selected.id)}
             />
           ) : (

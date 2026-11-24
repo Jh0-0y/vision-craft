@@ -401,10 +401,21 @@ fn unpack_and_check(release: &Release, zips: &[PathBuf], new: &Path) -> AppResul
         }
     }
     fs::remove_dir_all(&unpack)?;
-    if let Some(team) = release.team {
-        for p in PROGRAMS {
-            signed_by(&exe(new, p), team)?;
+    // macOS checks every build, whatever the source (V8 review 2); unit tests install unsigned
+    // fake builds, so only they may skip it.
+    let must_sign = cfg!(target_os = "macos") && !cfg!(test);
+    match release.team {
+        Some(team) => {
+            for p in PROGRAMS {
+                signed_by(&exe(new, p), team)?;
+            }
         }
+        None if must_sign => {
+            return Err(broken(
+                "no Developer ID team to check the signature against",
+            ));
+        }
+        None => {}
     }
     check_runs(&exe(new, "ffmpeg"), &exe(new, "ffprobe"))
 }

@@ -565,6 +565,23 @@ mod tests {
     use crate::domain::dataset::inspect::tests::encode;
     use std::sync::atomic::AtomicBool;
 
+    /// The NFC fallback itself, which APFS never reaches (it finds NFD and NFC names alike).
+    #[test]
+    fn dirs_find_falls_back_to_the_nfc_name() {
+        let dir = PathBuf::from("/no/such/labels");
+        let real = dir.join("\u{c548}\u{c804}.txt"); // NFC (Windows)
+        let mut d = Dirs::default();
+        d.0.insert(
+            dir.clone(),
+            HashMap::from([(crate::shared::nfc_name(&real), real.clone())]),
+        );
+        let nfd = dir.join("\u{110b}\u{1161}\u{11ab}\u{110c}\u{1165}\u{11ab}.txt"); // NFD (macOS)
+        assert_ne!(nfd, real);
+        assert_eq!(d.find(nfd), real);
+        let other = dir.join("x.txt");
+        assert_eq!(d.find(other.clone()), other);
+    }
+
     fn put(root: &Path, rel: &str, bytes: &[u8]) {
         let p = root.join(rel);
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();

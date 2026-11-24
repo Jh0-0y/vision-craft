@@ -24,6 +24,8 @@ pub const REASON_NEGATIVE: &str = "negative";
 pub const REASON_CLASS_DELETE: &str = "class_delete";
 pub const REASON_CLASS_MERGE: &str = "class_merge";
 pub const REASON_IMPORT: &str = "import";
+/// Autolabel: the only machine reason; every other one makes a human label (ADR-011 4).
+pub const REASON_AUTO: &str = "auto";
 
 fn bad(msg: impl Into<String>) -> AppError {
     AppError::InvalidInput(msg.into())
@@ -398,6 +400,94 @@ pub fn import_labels(
         Some(reviewed),
     )?;
     repository::set_revision_import(conn, image_id, rev, import_id)
+}
+
+/// What [`write_auto`] did with one image's machine boxes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AutoWrite {
+    /// A new `auto` revision, unreviewed.
+    Written,
+    /// The labels moved on since the job started; left alone.
+    Stale,
+    /// Nothing would change (no boxes for an image without boxes, nothing new to add,
+    /// or a negative image under "Add"); nothing written.
+    Unchanged,
+}
+
+/// Same-class overlap at which an added machine box counts as already drawn (ai report V2).
+const ADD_IOU: f64 = 0.5;
+
+fn iou(a: &Geom, b: &Geom) -> f64 {
+    let (
+        Geom::Box { x, y, w, h },
+        Geom::Box {
+            x: u,
+            y: v,
+            w: p,
+            h: q,
+        },
+    ) = (a, b);
+    let iw = ((x + w).min(u + p) - x.max(*u)).max(0.0);
+    let ih = ((y + h).min(v + q) - y.max(*v)).max(0.0);
+    let inter = iw * ih;
+    let union = w * h + p * q - inter;
+    if union > 0.0 { inter / union } else { 0.0 }
+}
+
+/// Writes autolabel boxes as an `auto` revision, unreviewed (ADR-011 decision 4). `base_rev` is
+/// the image's revision when the job started; `add` keeps the current boxes and adds only the
+/// new ones that overlap no same-class box. Boxes outside the image are dropped, never fail the
+/// image. Zero boxes never make an image negative. The caller owns the transaction.
+pub fn write_auto(
+    conn: &Connection,
+    image_id: &str,
+    base_rev: Option<i64>,
+    boxes: Vec<Shape>,
+    add: bool,
+) -> AppResult<AutoWrite> {
+    let img = image(conn, image_id)?;
+    if img.current_rev != base_rev {
+        return Ok(AutoWrite::Stale);
+    }
+    let current = match img.current_rev {
+        Some(rev) => repository::shapes(conn, image_id, rev)?,
+        None => Vec::new(),
+    };
+    let negative = img.state == LabelState::Negative.as_str();
+    let fresh = boxes
+        .into_iter()
+        .filter(|s| check_geom(&s.geom, img.width, img.height).is_ok());
+    let shapes: Vec<Shape> = if add {
+        if negative {
+            return Ok(AutoWrite::Unchanged);
+        }
+        let mut all = current.clone();
+        for s in fresh {
+            let seen = current
+                .iter()
+                .any(|c| c.class_id == s.class_id && iou(&c.geom, &s.geom) >= ADD_IOU);
+            if !seen {
+                all.push(s);
+            }
+        }
+        all
+    } else {
+        fresh.collect()
+    };
+    let shapes = &shapes[..shapes.len().min(MAX_SHAPES)];
+    if shapes.len() == current.len() && (add || shapes.is_empty()) {
+        return Ok(AutoWrite::Unchanged);
+    }
+    write_revision(
+        conn,
+        image_id,
+        &img,
+        shapes,
+        false,
+        REASON_AUTO,
+        Some(false),
+    )?;
+    Ok(AutoWrite::Written)
 }
 
 /// Writes a new revision for each image using `class_id`, with its shapes moved to
@@ -1010,5 +1100,54 @@ mod tests {
         .unwrap();
         assert_eq!(s, bx("c", 1.0, 2.0, 3.0, 4.0));
         assert_eq!(serde_json::to_value(&s).unwrap()["kind"], "box");
+    }
+
+    #[test]
+    fn auto_boxes_write_unreviewed_and_add_keeps_human_boxes() {
+        let mut e = env();
+        let car = |x: f64| bx(&e.cls, x, 0.0, 10.0, 10.0);
+        // a: unlabeled -> auto revision, unreviewed.
+        assert_eq!(
+            write_auto(&e.conn, "a", None, vec![car(0.0)], false).unwrap(),
+            AutoWrite::Written
+        );
+        assert_eq!(revs(&e.conn, "a"), ["auto"]);
+        assert!(!reviewed(&e.conn, "a"));
+        // Same base again: stale (a line read twice never writes twice).
+        assert_eq!(
+            write_auto(&e.conn, "a", None, vec![car(0.0)], false).unwrap(),
+            AutoWrite::Stale
+        );
+        // b: no boxes on an image without boxes -> nothing written, not negative.
+        assert_eq!(
+            write_auto(&e.conn, "b", None, vec![], false).unwrap(),
+            AutoWrite::Unchanged
+        );
+        assert_eq!(state(&e.conn, "b"), "none");
+        // c: a person's box; Add keeps it, drops the overlapping one, adds the far one.
+        let rev = save(&mut e.conn, "c", None, &[car(0.0)], false).unwrap();
+        let out = bx(&e.cls, 95.0, 45.0, 10.0, 10.0); // outside the 100x50 image
+        let w = write_auto(
+            &e.conn,
+            "c",
+            Some(rev),
+            vec![car(1.0), car(50.0), out],
+            true,
+        )
+        .unwrap();
+        assert_eq!(w, AutoWrite::Written);
+        let l = get(&e.conn, "c").unwrap();
+        assert_eq!(l.shapes, vec![car(0.0), car(50.0)]);
+        assert!(!reviewed(&e.conn, "c"));
+        // Nothing new to add -> unchanged.
+        let w = write_auto(&e.conn, "c", l.rev, vec![car(0.5)], true).unwrap();
+        assert_eq!(w, AutoWrite::Unchanged);
+        // A negative image is never given boxes by Add.
+        set_negative(&mut e.conn, &e.ds, &["b".into()], true).unwrap();
+        let rb = get(&e.conn, "b").unwrap().rev;
+        assert_eq!(
+            write_auto(&e.conn, "b", rb, vec![car(0.0)], true).unwrap(),
+            AutoWrite::Unchanged
+        );
     }
 }

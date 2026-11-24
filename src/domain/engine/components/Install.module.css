@@ -179,6 +179,16 @@
   padding-left: 0;
 }
 
+.table .family {
+  height: 32px;
+  padding: var(--space-3) 0 0;
+  color: var(--text-muted);
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line-height);
+  font-weight: var(--type-label-weight);
+  text-align: left;
+}
+
 .table .r {
   padding-right: 0;
   text-align: right;

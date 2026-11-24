@@ -19,6 +19,7 @@ import Icon from "@/shared/components/ui/Icon";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 import { formatBytes } from "@/utils/bytes";
 import { errorMessage } from "@/utils/errorMessage";
+import { byFamily } from "@/utils/weights";
 
 type Downloads = ReturnType<typeof useDownloads>;
 type EngineInstall = ReturnType<typeof useEngineInstall>;
@@ -64,11 +65,18 @@ export default function InstallScreen({
         </div>
         <div className={styles.wide}>
           <table className={styles.table} aria-label={t.install.weights}>
-            <tbody>
-              {weights.map((w) => (
-                <WeightRow key={w.name} weight={w} downloads={downloads} />
-              ))}
-            </tbody>
+            {byFamily(weights).map(([family, ws]) => (
+              <tbody key={family}>
+                <tr>
+                  <th colSpan={3} scope="rowgroup" className={styles.family}>
+                    {family}
+                  </th>
+                </tr>
+                {ws.map((w) => (
+                  <WeightRow key={w.name} weight={w} downloads={downloads} />
+                ))}
+              </tbody>
+            ))}
           </table>
         </div>
       </section>

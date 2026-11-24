@@ -939,6 +939,115 @@ export const ko: Dict = {
     framesValue: (done: number, total: number) =>
       `${done.toLocaleString()} / ${total.toLocaleString()}`,
   },
+  autolabel: {
+    open: "Auto-label",
+    openSelected: "Auto-label Selected",
+    openMenu: "Auto-label…",
+    title: "Auto-label",
+    desc: "모델이 박스를 붙이고, 결과는 미검수로 들어옵니다. 사람이 검수해야 학습에 쓰입니다.",
+    target: "Target Images",
+    selected: (n: number) => `Selected (${n.toLocaleString()})`,
+    selectFirst: "목록에서 먼저 고르세요.",
+    unlabeled: (n: number) => `Unlabeled Only (${n.toLocaleString()})`,
+    all: (n: number) => `All (${n.toLocaleString()})`,
+    human: (n: number) => `Human Labels (${n.toLocaleString()})`,
+    skipDefault: "Skip (Default)",
+    keepHuman: "Keep Human Labels",
+    add: "Add",
+    addHint: "겹치지 않는 박스만 더하고 미검수로",
+    humanNote: (mixed: number) =>
+      `사람이 한 번이라도 라벨을 저장하거나 가져온 이미지입니다. 검수 상태와 관계없고, 오토라벨에 사람이 박스를 더한 것도 들어갑니다${mixed > 0 ? `(${mixed.toLocaleString()}장)` : ""}. 사람이 그린 박스를 덮어쓰지는 않습니다.`,
+    autoUnrev: (n: number) => `Auto-label, Unreviewed (${n.toLocaleString()})`,
+    autoUnrevNote:
+      "새 오토라벨로 바꿉니다(새 리비전이라 되돌릴 수 있음). 결과는 미검수입니다.",
+    autoRev: (n: number) => `Auto-label, Reviewed (${n.toLocaleString()})`,
+    keepReviewed: "Keep Reviewed Labels",
+    redo: "Redo Reviewed",
+    redoHint: "새 오토라벨로 바꾸고 미검수로",
+    revNote:
+      "사람이 검수해 확정한 이미지입니다. 다시 하면 검수를 다시 해야 학습에 쓰입니다.",
+    models: (n: number) => `Models (${n})`,
+    addModel: "+ Add Model",
+    official: "Official",
+    trained: "Trained",
+    imported: "Imported",
+    modelOption: (name: string, kind: string) => `${name} (${kind})`,
+    mode: "Inference Mode",
+    full: "Full",
+    tile: "Tile",
+    remove: "Remove",
+    tileSize: "Tile Size",
+    overlap: "Overlap",
+    mergeIou: "Merge IoU",
+    tileNote:
+      "Tile은 작은 물체를 더 잘 찾지만 4배쯤 느립니다. Tile 경계에서 잘린 박스는 정해진 합치기 규칙(merge-v1)대로 처리합니다.",
+    classesUnmatched: (n: number) =>
+      `이 모델의 클래스 중 데이터셋에 없는 이름 ${n}개 — 기본은 버림`,
+    classesMatched: (n: number) => `클래스 ${n}개가 이름으로 모두 맞습니다`,
+    discard: "Discard",
+    existing: (name: string) => `Existing '${name}'`,
+    newClass: "New Class",
+    noClasses: "모델마다 남길 클래스를 하나 이상 고르세요.",
+    loadingClasses: "모델의 클래스를 읽는 중…",
+    wbfNote: (n: number) =>
+      `Models (${n})의 박스는 클래스 이름으로 맞춘 뒤 WBF로 합칩니다(겹친 박스의 좌표를 평균).`,
+    advanced: "Advanced",
+    conf: "Min Confidence",
+    confNote:
+      "이보다 낮은 박스는 버립니다. 박스에 Confidence는 남기지 않습니다.",
+    wbfIou: "Model Merge IoU",
+    wbfOnlyMany: "모델이 2개 이상일 때만 씁니다.",
+    perClass: "Max Boxes per Class",
+    noLimit: "No limit",
+    batch: "Batch",
+    batchAuto: "Auto (Fit Memory)",
+    batchN: (n: number) => `${n}장씩`,
+    batchNote:
+      "한 번에 GPU에 올리는 이미지 수. 메모리가 모자라다는 오류가 나면 줄이세요. Tile이면 Tile 수로 셉니다.",
+    total: (n: number) => `${n.toLocaleString()}장`,
+    partNone: (n: number) => `라벨 없음 ${n.toLocaleString()}`,
+    partAuto: (n: number) => `오토라벨 바꿈 ${n.toLocaleString()}`,
+    partRedo: (n: number) => `검수한 것 다시 ${n.toLocaleString()}`,
+    partSkipRev: (n: number) => `검수한 ${n.toLocaleString()}장 건너뜀`,
+    partAdd: (n: number) => `사람 라벨에 더함 ${n.toLocaleString()}`,
+    partSkipHuman: (n: number) => `Human Labels (${n.toLocaleString()}) 건너뜀`,
+    eta: (m: number) => `예상 약 ${m}분`,
+    cancel: "Cancel",
+    start: (n: number) => `Auto-label ${n.toLocaleString()}`,
+    busy: "다른 작업이 돌고 있습니다. 작업은 한 번에 하나만 돌 수 있어, 끝난 뒤에 시작할 수 있습니다.",
+    running: "Auto-labeling",
+    progress: (d: number, total: number) =>
+      `${d.toLocaleString()}/${total.toLocaleString()} images`,
+    bannerText: (models: string) =>
+      `${models} · 끝난 이미지는 바로 미검수로 바뀝니다`,
+    tileSuffix: " Tile",
+    stop: "Stop",
+    stopTitle: "Auto-label을 멈출까요?",
+    stopText: (done: number, rest: number) =>
+      `지금까지 끝난 ${done.toLocaleString()}장의 박스는 남습니다. 나머지 ${rest.toLocaleString()}장은 그대로입니다.`,
+    continue: "Continue",
+    stoppedTitle: "Auto-label을 멈췄습니다",
+    stoppedText: (n: number) =>
+      `${n.toLocaleString()}장에 박스를 붙였습니다. 미검수로 들어갔습니다.`,
+    doneTitle: (n: number, boxes: number) =>
+      `${n.toLocaleString()}장에 박스 ${boxes.toLocaleString()}개를 붙였습니다`,
+    doneText: "모두 미검수입니다. 검수하면 학습 데이터에 들어갑니다.",
+    startReview: "Start Review",
+    skipped: (stale: number, errors: number) =>
+      [
+        stale > 0 &&
+          `도는 사이 라벨이 바뀐 ${stale.toLocaleString()}장은 건드리지 않았습니다.`,
+        errors > 0 && `${errors.toLocaleString()}장은 읽지 못했습니다.`,
+      ]
+        .filter(Boolean)
+        .join(" "),
+    failedTitle: "Auto-label이 실패했습니다",
+    oom: "GPU 메모리가 모자랍니다. 모델 수나 Batch를 줄이세요.",
+    rejected:
+      "모델이 안전 검사를 통과하지 못해 아무 이미지도 라벨하지 않았습니다.",
+    failed: "Auto-label이 오류로 멈췄습니다. 끝난 이미지의 박스는 남습니다.",
+    close: "Close",
+  },
   quit: {
     title: "학습을 중지하고 끝낼까요?",
     withCheckpoint: (current: number, next: number) =>

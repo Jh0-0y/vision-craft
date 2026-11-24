@@ -1,5 +1,6 @@
 //! Business domains. Each mirrors `src/domain/<name>` on the frontend.
 
+pub mod autolabel;
 pub mod components;
 pub mod dataset;
 pub mod engine;

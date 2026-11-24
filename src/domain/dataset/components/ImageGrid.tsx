@@ -6,6 +6,16 @@ import {
   useState,
 } from "react";
 
+import type { ModelRef, Scope } from "@/domain/autolabel/apis/autolabel.dto";
+import {
+  AutolabelBanner,
+  AutolabelEnd,
+} from "@/domain/autolabel/components/AutolabelRun";
+import AutolabelSheet from "@/domain/autolabel/components/AutolabelSheet";
+import type { useAutolabel } from "@/domain/autolabel/queries/autolabel";
+import { useComponents } from "@/domain/components/queries/components";
+import { useModels } from "@/domain/training/queries/run";
+import { useTrainingSets } from "@/domain/training/queries/training";
 import type {
   Dataset,
   ImageItem,
@@ -89,10 +99,16 @@ export default function ImageGrid({
   session,
   dataset,
   overlay,
+  autolabel,
+  busy,
   onImportVideo,
 }: Readonly<{
   session: string;
   dataset: Dataset;
+  /** The autolabel run lives above the tabs so it outlives this list. */
+  autolabel: ReturnType<typeof useAutolabel>;
+  /** Another job holds the runner (one job at a time). */
+  busy: boolean;
   /** Starts S04 for this dataset; the flow lives above the grid. */
   onImportVideo: () => void;
   /** Drop highlight (H03), laid over the list area below the list tools. */
@@ -114,6 +130,11 @@ export default function ImageGrid({
     null,
   );
   const searchRef = useRef<HTMLInputElement>(null);
+  /** Open autolabel sheet: its first scope and the images picked for "Selected". */
+  const [labelSheet, setLabelSheet] = useState<{
+    scope: Scope;
+    ids: string[];
+  } | null>(null);
   /** Open image, and the list it was opened from (kept while labels change the filter result). */
   const [opened, setOpened] = useState<{ id: string; ids: string[] } | null>(
     null,
@@ -131,6 +152,9 @@ export default function ImageGrid({
   const { setNegative } = useSetNegative(session);
   const { setReviewed, isSettingReviewed } = useSetReviewed(session);
   const { pickYoloFolder, isReading } = usePickYoloFolder();
+  const models = useModels(session);
+  const { components } = useComponents();
+  const { sets: datasetSets } = useTrainingSets(session, dataset.id);
 
   const pickYolo = () =>
     pickYoloFolder(dataset.id, {
@@ -160,6 +184,34 @@ export default function ImageGrid({
       setOpened({ id: ids[0], ids });
     }
   };
+
+  const run = autolabel.live?.datasetId === dataset.id ? autolabel.live : null;
+  const installedWeights = components.filter(
+    (c) => c.kind === "weight" && c.installed === "yes",
+  );
+  /** Prototype default: the newest model trained on this dataset, else the first weight. */
+  const firstModel = ((): ModelRef | null => {
+    const mine = new Set(datasetSets.map((i) => i.set.id));
+    const trained = models
+      .filter((m) => m.kind === "best" && m.setId && mine.has(m.setId))
+      .sort((a, b) => b.createdAt - a.createdAt)[0];
+    if (trained) return { kind: "model", id: trained.id };
+    const w = installedWeights[0];
+    return w ? { kind: "pretrained", file: `${w.name}.pt` } : null;
+  })();
+  const openAutolabel = (scope: Scope, ids: string[]) => {
+    autolabel.reset();
+    setLabelSheet({ scope, ids });
+  };
+
+  // A finished run shows its unreviewed images (prototype #autorun).
+  // Adjusted while rendering (once per run), not in an effect.
+  const [filteredRun, setFilteredRun] = useState<string | null>(null);
+  if (run?.end && run.tally.written > 0 && filteredRun !== run.id) {
+    setFilteredRun(run.id);
+    setFilter({ ...NO_FILTER, state: "unreviewed" });
+    setSel(NO_SELECTION);
+  }
 
   const markReviewed = (targets: ImageItem[], reviewed: boolean) => {
     if (targets.length === 0) {
@@ -248,6 +300,16 @@ export default function ImageGrid({
     const menu = await Menu.new({
       items: [
         { id: "open", text: t.datasets.openImage, action: () => open(img.id) },
+        {
+          id: "autolabel",
+          text: t.autolabel.openMenu,
+          enabled: !autolabel.running,
+          action: () =>
+            openAutolabel(
+              "selected",
+              targets.map((i) => i.id),
+            ),
+        },
         {
           id: "reviewed",
           text: t.datasets.review.markReviewed,
@@ -464,6 +526,22 @@ export default function ImageGrid({
             {!search && <kbd>⌘F</kbd>}
           </label>
           <Button
+            icon="sparkles"
+            disabled={autolabel.running}
+            onClick={() =>
+              openAutolabel(
+                visibleSelected.length > 0
+                  ? "selected"
+                  : counts.none > 0
+                    ? "unlabeled"
+                    : "all",
+                visibleSelected.map((i) => i.id),
+              )
+            }
+          >
+            {t.autolabel.open}
+          </Button>
+          <Button
             variant="primary"
             icon="plus"
             aria-haspopup="menu"
@@ -506,6 +584,18 @@ export default function ImageGrid({
                 </Button>
               )}
               <Button
+                icon="sparkles"
+                disabled={autolabel.running}
+                onClick={() =>
+                  openAutolabel(
+                    "selected",
+                    visibleSelected.map((i) => i.id),
+                  )
+                }
+              >
+                {t.autolabel.openSelected}
+              </Button>
+              <Button
                 icon="check"
                 disabled={isSettingReviewed || shownCounts.unreviewed === 0}
                 onClick={() => markReviewed(visibleSelected, true)}
@@ -542,6 +632,9 @@ export default function ImageGrid({
       )}
       <div className={styles.body}>
         <div className={styles.listArea}>
+          {run && !run.end && (
+            <AutolabelBanner live={run} onStop={() => void autolabel.stop()} />
+          )}
           {reviewNotice && (
             <div className={styles.notice}>
               <Note>
@@ -713,6 +806,41 @@ export default function ImageGrid({
           </aside>
         )}
       </div>
+      {labelSheet && (
+        <AutolabelSheet
+          session={session}
+          datasetId={dataset.id}
+          scope={labelSheet.scope}
+          selectedIds={labelSheet.ids}
+          unlabeledCount={counts.none}
+          allCount={images.length}
+          models={models}
+          weights={installedWeights}
+          classes={classes}
+          firstModel={firstModel}
+          busy={busy || autolabel.running}
+          pending={autolabel.isPending}
+          error={autolabel.error}
+          onStart={(n, label) =>
+            void autolabel.start(n, label).then(
+              () => setLabelSheet(null),
+              // Shown in the sheet from the mutation's error.
+              () => {},
+            )
+          }
+          onClose={() => setLabelSheet(null)}
+        />
+      )}
+      {run?.end && (
+        <AutolabelEnd
+          live={run}
+          onReview={() => {
+            autolabel.clear();
+            startReview();
+          }}
+          onClose={autolabel.clear}
+        />
+      )}
       {yolo && (
         <YoloImport
           key={yolo.n}
