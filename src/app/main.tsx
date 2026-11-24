@@ -49,7 +49,7 @@ window.addEventListener("blur", focus);
 // Seed theme and language before the first paint so there is no flash of the wrong ones.
 const [theme, locale] = await Promise.all([
   getTheme().catch(() => "system" as const),
-  getLocale().catch(() => "system" as const),
+  getLocale().catch(() => "ko" as const),
 ]);
 queryClient.setQueryData(THEME_QUERY_KEY, theme);
 queryClient.setQueryData(LOCALE_QUERY_KEY, locale);

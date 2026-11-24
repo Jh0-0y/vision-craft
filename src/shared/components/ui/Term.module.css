@@ -1,0 +1,12 @@
+.name {
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+  cursor: help;
+}
+
+/* Explanations are sentences: let them wrap instead of one long line. */
+.tip {
+  width: max-content;
+  max-width: 280px;
+  white-space: normal;
+}

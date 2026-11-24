@@ -1164,6 +1164,58 @@ export const en = {
     UNKNOWN: "Something went wrong.",
     dismiss: "Dismiss",
   },
+  /**
+   * Technical value names stay in English in every locale; `tip` explains them (<Term>).
+   * `words` are the screen words for core ideas. Change them here only.
+   */
+  terms: {
+    imageSize: {
+      name: "Image Size",
+      tip: "Images are resized to this many pixels on the long side before the model sees them.",
+    },
+    tileSize: {
+      name: "Tile Size",
+      tip: "Large images are cut into square tiles of this many pixels.",
+    },
+    overlap: {
+      name: "Overlap",
+      tip: "How much neighbouring tiles share, so objects on a tile edge aren't cut in half.",
+    },
+    seed: {
+      name: "Seed",
+      tip: "The same seed splits and shuffles the same way every time.",
+    },
+    epochs: {
+      name: "Epochs",
+      tip: "How many times training goes through all training images.",
+    },
+    batch: {
+      name: "Batch",
+      tip: "How many images are learned at once. Larger needs more memory.",
+    },
+    confidence: {
+      name: "Confidence",
+      tip: "How sure the model is about a box, from 0 to 1. Boxes below the minimum are dropped.",
+    },
+    iou: {
+      name: "IoU",
+      tip: "How much two boxes overlap, from 0 (apart) to 1 (the same box).",
+    },
+    map50: {
+      name: "mAP50",
+      tip: "Detection accuracy when a box counts as right at IoU 0.5 or more. Higher is better.",
+    },
+    map5095: {
+      name: "mAP50-95",
+      tip: "Detection accuracy averaged over stricter IoU thresholds from 0.5 to 0.95. Higher is better.",
+    },
+    words: {
+      trainingSet: "Training Set",
+      reviewed: "Reviewed",
+      empty: "Empty",
+      class: "Class",
+    },
+  },
 };
 
 export type Dict = typeof en;

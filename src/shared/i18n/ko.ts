@@ -1121,4 +1121,53 @@ export const ko: Dict = {
     UNKNOWN: "문제가 발생했습니다.",
     dismiss: "닫기",
   },
+  // 값 이름은 영어 그대로, 설명만 한국어(Q33). words는 화면 낱말(Q32), 바꾸려면 여기만.
+  terms: {
+    imageSize: {
+      name: "Image Size",
+      tip: "모델에 넣기 전에 이미지의 긴 변을 이 픽셀 수로 맞춥니다.",
+    },
+    tileSize: {
+      name: "Tile Size",
+      tip: "큰 이미지를 이 픽셀 크기의 정사각형 타일로 자릅니다.",
+    },
+    overlap: {
+      name: "Overlap",
+      tip: "이웃한 타일이 겹치는 정도입니다. 타일 경계에 걸린 물체가 반으로 잘리지 않게 합니다.",
+    },
+    seed: {
+      name: "Seed",
+      tip: "같은 Seed면 나누기와 섞기가 매번 똑같이 됩니다.",
+    },
+    epochs: {
+      name: "Epochs",
+      tip: "학습 이미지 전체를 몇 번 돌며 배울지입니다.",
+    },
+    batch: {
+      name: "Batch",
+      tip: "한 번에 배우는 이미지 수입니다. 클수록 메모리를 많이 씁니다.",
+    },
+    confidence: {
+      name: "Confidence",
+      tip: "모델이 박스를 얼마나 확신하는지 0~1로 나타냅니다. 최솟값보다 낮은 박스는 버립니다.",
+    },
+    iou: {
+      name: "IoU",
+      tip: "두 박스가 겹치는 정도입니다. 0이면 떨어져 있고 1이면 같은 박스입니다.",
+    },
+    map50: {
+      name: "mAP50",
+      tip: "IoU 0.5 이상이면 맞은 것으로 볼 때의 검출 정확도입니다. 높을수록 좋습니다.",
+    },
+    map5095: {
+      name: "mAP50-95",
+      tip: "IoU 기준을 0.5에서 0.95까지 엄격하게 올리며 낸 검출 정확도의 평균입니다. 높을수록 좋습니다.",
+    },
+    words: {
+      trainingSet: "학습 데이터",
+      reviewed: "검수",
+      empty: "비어 있음",
+      class: "클래스",
+    },
+  },
 };

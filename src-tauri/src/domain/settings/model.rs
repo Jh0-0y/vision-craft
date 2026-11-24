@@ -37,6 +37,9 @@ pub enum LocalePref {
 }
 
 impl LocalePref {
+    /// No stored choice: the app opens in Korean (vc-pm 2026-11-25). `System` stays selectable.
+    pub const DEFAULT: LocalePref = LocalePref::Ko;
+
     pub fn parse(s: &str) -> Option<LocalePref> {
         match s {
             "system" => Some(LocalePref::System),

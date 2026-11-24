@@ -17,6 +17,7 @@ import Dialog from "@/shared/components/ui/Dialog";
 import Icon from "@/shared/components/ui/Icon";
 import { Field, Select, TextInput } from "@/shared/components/ui/Field";
 import { Note } from "@/shared/components/ui/Feedback";
+import Term from "@/shared/components/ui/Term";
 import { shortName } from "@/utils/scores";
 import { byFamily } from "@/utils/weights";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
@@ -243,7 +244,7 @@ export default function StartSheet({
         </div>
       )}
       <div className={sets.f2col}>
-        <Field label={tr.epochs}>
+        <Field label={<Term id="epochs" />}>
           <TextInput
             type="number"
             min={1}
@@ -252,7 +253,7 @@ export default function StartSheet({
           />
           {bad("epochs")}
         </Field>
-        <Field label={tr.batch}>
+        <Field label={<Term id="batch" />}>
           <Select
             value={batch}
             onChange={(e) => setBatch(Number(e.target.value))}
@@ -280,7 +281,7 @@ export default function StartSheet({
           </span>
           {bad("imgsz")}
         </Field>
-        <Field label={tr.seed}>
+        <Field label={<Term id="seed" />}>
           <TextInput
             type="number"
             min={0}

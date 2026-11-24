@@ -151,7 +151,7 @@ pub fn current(app: &AppHandle) -> Labels {
     let pref = app
         .try_state::<AppState>()
         .and_then(|state| settings::locale(&state.db.lock().unwrap()).ok())
-        .unwrap_or(LocalePref::System);
+        .unwrap_or(LocalePref::DEFAULT);
     labels(resolve(pref))
 }
 
@@ -164,6 +164,11 @@ mod tests {
     fn explicit_pref_wins_over_os() {
         assert_eq!(resolve(LocalePref::Ko), "ko");
         assert_eq!(resolve(LocalePref::En), "en");
+    }
+
+    #[test]
+    fn new_user_menus_are_korean() {
+        assert_eq!(labels(resolve(LocalePref::DEFAULT)).settings, "설정");
     }
 
     #[test]

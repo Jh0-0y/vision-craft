@@ -34,7 +34,7 @@ pub fn locale(conn: &Connection) -> AppResult<LocalePref> {
     Ok(repository::get(conn, "locale")?
         .as_deref()
         .and_then(LocalePref::parse)
-        .unwrap_or(LocalePref::System))
+        .unwrap_or(LocalePref::DEFAULT))
 }
 
 pub fn set_locale(conn: &Connection, raw: &str) -> AppResult<LocalePref> {
@@ -87,16 +87,16 @@ mod tests {
     }
 
     #[test]
-    fn locale_defaults_to_system() {
+    fn new_user_gets_korean() {
         let conn = db::open_in_memory().unwrap();
-        assert_eq!(locale(&conn).unwrap(), LocalePref::System);
+        assert_eq!(locale(&conn).unwrap(), LocalePref::Ko);
     }
 
     #[test]
-    fn locale_falls_back_to_system_for_unknown_value() {
+    fn locale_falls_back_to_korean_for_unknown_value() {
         let conn = db::open_in_memory().unwrap();
         repository::set(&conn, "locale", "fr").unwrap();
-        assert_eq!(locale(&conn).unwrap(), LocalePref::System);
+        assert_eq!(locale(&conn).unwrap(), LocalePref::Ko);
     }
 
     #[test]

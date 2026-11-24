@@ -16,7 +16,7 @@ interface I18n {
   t: Dict;
 }
 
-const I18nContext = createContext<I18n>({ locale: "en", t: dicts.en });
+const I18nContext = createContext<I18n>({ locale: "ko", t: dicts.ko });
 
 export function useI18n() {
   return useContext(I18nContext);
