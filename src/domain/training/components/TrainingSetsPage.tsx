@@ -409,13 +409,7 @@ export default function TrainingSetsPage({
         />
       )}
       {toast && (
-        <Toast
-          icon="alert-triangle"
-          title={toast}
-          actions={
-            <Button onClick={() => setToast(null)}>{t.install.close}</Button>
-          }
-        />
+        <Toast tone="err" title={toast} onClose={() => setToast(null)} />
       )}
     </div>
   );

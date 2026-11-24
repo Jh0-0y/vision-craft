@@ -1,52 +1,238 @@
+/* components.html 3–6절: .field2, .inp, .num2, .sel2, .cb, .radio, .switch */
 .field {
+  display: grid;
+  grid-template-columns: 148px 1fr;
+  gap: var(--space-3);
+  align-items: start;
+}
+
+.field > .label {
+  padding-top: var(--space-1h);
+  color: var(--text);
+  font-weight: var(--fw-medium);
+  text-align: right;
+}
+
+.stacked {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
 }
 
-.label {
+.stacked > .label {
   color: var(--text-muted);
   font-size: var(--type-caption-size);
   line-height: var(--type-caption-line-height);
 }
 
+.ctl {
+  display: grid;
+  gap: var(--space-1h);
+  min-width: 0;
+}
+
+/* Segmented and other self-sized controls keep their width. */
+.ctl > * {
+  justify-self: start;
+}
+
+.ctl > .input,
+.ctl > .select,
+.ctl > input {
+  justify-self: stretch;
+}
+
+.help,
+.error,
+.warning {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-1h);
+  font-size: var(--type-caption-size);
+}
+
+.help {
+  color: var(--text-muted);
+  line-height: var(--type-caption-line-height);
+}
+
+.error {
+  color: var(--danger);
+}
+
+.warning {
+  color: var(--warning);
+}
+
+.help svg,
+.error svg,
+.warning svg {
+  width: 14px;
+  height: 14px;
+  margin-top: 1px;
+}
+
 .input,
-.select select {
+.select select,
+.num {
   height: var(--control-height);
-  box-sizing: border-box;
-  padding: 0 var(--space-2);
+  min-width: 0;
   border: var(--border-width) solid var(--border-strong);
   border-radius: var(--radius-md);
   background: var(--surface);
+  font-size: var(--type-body-size);
+}
+
+.input,
+.select select {
+  padding: 0 var(--space-2);
 }
 
 .input:disabled,
-.select select:disabled {
-  background: var(--surface-sunken);
-  color: var(--text-disabled);
+.select:has(select:disabled),
+.box:has(input:disabled),
+.off {
+  opacity: 0.45;
+  pointer-events: none;
 }
 
 .input[aria-invalid="true"],
-.select select[aria-invalid="true"] {
+.box:has(input[aria-invalid="true"]),
+.select select[aria-invalid="true"],
+.invalid {
   border-color: var(--danger);
+  box-shadow: 0 0 0 1px var(--danger);
+}
+
+/* Icon or spinner: the border is on the wrapper, the input fills it. */
+.box {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.box:has(input:focus-visible) {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+.box > svg {
+  color: var(--text-muted);
+}
+
+.box input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+}
+
+.busy input {
+  color: var(--text-muted);
+}
+
+.busy::after {
+  content: "";
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--text-muted);
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .busy::after {
+    animation: none;
+  }
+}
+
+.num {
+  display: inline-flex;
+  align-items: stretch;
+  overflow: hidden;
+}
+
+.num:has(input:focus-visible) {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+.num input {
+  width: 56px;
+  min-width: 56px;
+  padding: 0 var(--space-2);
+  border: 0;
+  outline: 0;
+  background: none;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  appearance: textfield;
+}
+
+.num input::-webkit-inner-spin-button,
+.num input::-webkit-outer-spin-button {
+  margin: 0;
+  appearance: none;
+}
+
+.num button {
+  width: 24px;
+  padding: 0;
+  border: 0;
+  border-left: var(--border-width) solid var(--border);
+  background: none;
+  color: var(--text-muted);
+}
+
+.num button:hover {
+  background: var(--surface-hover);
+}
+
+.num button:disabled {
+  color: var(--text-disabled);
+  background: none;
 }
 
 .select {
   position: relative;
   display: inline-flex;
   align-items: center;
+  min-width: 0;
+}
+
+/* The wrapper fades a disabled select; Chrome's own 0.7 would fade it twice. */
+.select select:disabled {
+  opacity: 1;
 }
 
 .select select {
   width: 100%;
   padding-right: calc(var(--space-2) * 2 + var(--icon-sm));
+  overflow: hidden;
   appearance: none;
   box-shadow: var(--shadow-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.select select:hover:enabled {
+  background: var(--surface-hover);
 }
 
 .select svg {
   position: absolute;
-  right: var(--space-2);
+  right: var(--space-1h);
   color: var(--text-muted);
   pointer-events: none;
 }
@@ -57,10 +243,110 @@
   gap: var(--space-2);
 }
 
-.check input {
+/* Lines a 16px box up with the first line of its label. */
+.box16 {
+  position: relative;
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  height: var(--type-body-line-height);
+}
+
+.cb,
+.radio {
   width: 16px;
   height: 16px;
+  margin: 0;
+  border: var(--border-strong-width) solid var(--border-strong);
+  background: var(--surface);
+  appearance: none;
+}
+
+.cb {
+  border-radius: var(--radius-sm);
+}
+
+.radio {
+  border-radius: 50%;
+}
+
+.cb:hover,
+.radio:hover {
+  border-color: var(--text-muted);
+}
+
+.cb:checked {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.radio:checked {
+  border: 5px solid var(--accent);
+  background: transparent;
+}
+
+/* The check mark sits on the box; the box takes the clicks. */
+.box16 > svg {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  color: var(--on-accent);
+  stroke-width: 3;
+  pointer-events: none;
+  visibility: hidden;
+}
+
+.cb:checked + svg {
+  visibility: visible;
+}
+
+.cb:disabled,
+.radio:disabled,
+.cb:disabled + svg,
+.switch:disabled {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+.switch {
+  position: relative;
   flex: none;
-  margin: 1px 0 0;
-  accent-color: var(--accent);
+  width: 32px;
+  height: 18px;
+  margin-top: calc((var(--type-body-line-height) - 18px) / 2);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--border-strong);
+}
+
+.switch::after {
+  content: "";
+  position: absolute;
+  top: var(--space-0h);
+  left: var(--space-0h);
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--on-accent);
+  box-shadow: var(--shadow-sm);
+  transition: left var(--duration-fast) var(--easing-standard);
+}
+
+.switch:hover:enabled {
+  background: var(--text-muted);
+}
+
+.switch[aria-checked="true"] {
+  background: var(--accent);
+}
+
+.switch[aria-checked="true"]::after {
+  left: var(--space-4);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .switch::after {
+    transition: none;
+  }
 }

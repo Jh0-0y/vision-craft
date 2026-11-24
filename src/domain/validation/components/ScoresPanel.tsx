@@ -181,7 +181,7 @@ export default function ScoresPanel({
   return (
     <div className={styles.panel}>
       {!fixedSetId && (
-        <Field label={ts.set}>
+        <Field stacked label={ts.set}>
           <Select value={setId} onChange={(e) => setPicked(e.target.value)}>
             {candidates.map((s) => (
               <option key={s.set.id} value={s.set.id}>
@@ -197,7 +197,7 @@ export default function ScoresPanel({
       </div>
       {tiled && (
         <div className={sets.f2col}>
-          <Field label={ts.match}>
+          <Field stacked label={ts.match}>
             <Select
               value={match}
               onChange={(e) => setMatch(e.target.value as Match)}
@@ -206,7 +206,7 @@ export default function ScoresPanel({
               <option value="iou">IoU</option>
             </Select>
           </Field>
-          <Field label={ts.threshold}>
+          <Field stacked label={ts.threshold}>
             <TextInput
               type="number"
               min={0.1}

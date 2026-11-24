@@ -7,34 +7,45 @@ import Tooltip from "@/shared/components/ui/Tooltip";
 type Props = ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: "default" | "primary" | "plain" | "danger" | "destructive";
   icon?: IconName;
+  /** Loading: keeps its width, shows a spinner, ignores clicks. */
+  busy?: boolean;
 };
 
 /** Push button. `type` defaults to "button" so it never submits by accident. */
 export default function Button({
   variant = "default",
   icon,
+  busy,
   className,
   children,
   type = "button",
+  onClick,
   ...rest
 }: Readonly<Props>) {
   return (
     <button
       type={type}
-      className={`${styles.btn} ${styles[variant] ?? ""} ${className ?? ""}`}
+      className={`${styles.btn} ${styles[variant] ?? ""} ${busy ? styles.busy : ""} ${className ?? ""}`}
+      aria-busy={busy || undefined}
+      // pointer-events stops the mouse; this stops Enter and Space.
+      onClick={busy ? undefined : onClick}
       {...rest}
     >
       {icon && <Icon name={icon} size="sm" />}
       {children}
+      {busy && <span className={styles.spin} aria-hidden="true" />}
     </button>
   );
 }
 
-/** Icon-only button. `label` is its accessible name and tooltip. */
+/** Icon-only button. `label` is its accessible name and tooltip.
+ * `bar` is the borderless top-bar look (.tbtn); `dot` marks something new. */
 export function IconButton({
   icon,
   label,
   pressed,
+  variant = "default",
+  dot,
   className,
   type = "button",
   ...rest
@@ -43,18 +54,22 @@ export function IconButton({
     icon: IconName;
     label: string;
     pressed?: boolean;
+    variant?: "default" | "bar";
+    dot?: boolean;
   }
 >) {
+  const look = variant === "bar" ? styles.bar : `${styles.btn} ${styles.ico}`;
   return (
     <Tooltip label={label}>
       <button
         type={type}
         aria-label={label}
         aria-pressed={pressed}
-        className={`${styles.ibtn} ${className ?? ""}`}
+        className={`${look} ${className ?? ""}`}
         {...rest}
       >
-        <Icon name={icon} />
+        <Icon name={icon} size="sm" />
+        {dot && <span className={styles.dot} aria-hidden="true" />}
       </button>
     </Tooltip>
   );

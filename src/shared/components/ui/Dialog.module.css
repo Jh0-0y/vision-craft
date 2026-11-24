@@ -35,15 +35,16 @@
   animation-name: sheet-in;
 }
 
-/* Windows: centred both ways (WC7). */
-:global(:root[data-os="win"]) .sheet {
-  margin: auto;
+/* Alert: same place as a sheet (components.html .overlay.center > .alert). */
+.alert {
+  width: var(--alert-width);
+  margin: calc(var(--titlebar-height) + var(--sheet-offset-top)) auto auto;
+  animation-name: sheet-in;
 }
 
-/* Centred in the area below the title bar. */
-.alert {
-  top: var(--titlebar-height);
-  width: var(--alert-width);
+/* Windows: centred both ways (WC7). */
+:global(:root[data-os="win"]) .sheet,
+:global(:root[data-os="win"]) .alert {
   margin: auto;
 }
 
@@ -86,7 +87,7 @@
   flex-direction: column;
   gap: var(--space-4);
   min-height: 0;
-  padding: 0 var(--space-6);
+  padding: var(--space-2) var(--space-6) var(--space-5);
   overflow-y: auto;
 }
 
@@ -100,4 +101,40 @@
 
 .sheet .foot {
   border-top: var(--border-width) solid var(--border);
+}
+
+/* Alert (components.html 13절 .alert): one padded column, app icon 40 on top. */
+.alert {
+  gap: var(--space-3);
+  padding: var(--space-5);
+}
+
+.alert .head,
+.alert .body,
+.alert .foot {
+  padding: 0;
+}
+
+.alert .head {
+  gap: var(--space-3);
+}
+
+.alert .head h2 {
+  font-size: var(--type-subheading-size);
+  line-height: var(--type-body-line-height);
+  font-weight: var(--fw-semibold);
+}
+
+.alert .head p {
+  line-height: var(--type-body-line-height);
+}
+
+.alert .foot {
+  margin-top: var(--space-2);
+}
+
+.icon {
+  flex: none;
+  width: 40px;
+  height: 40px;
 }

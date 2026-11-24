@@ -362,16 +362,7 @@ export default function DatasetsScreen({
             onOpenInstall={() => setPage("install")}
             onAutolabel={askAutolabel}
           />
-          {toast && (
-            <Toast
-              title={toast}
-              actions={
-                <Button onClick={() => setToast(null)}>
-                  {t.install.close}
-                </Button>
-              }
-            />
-          )}
+          {toast && <Toast title={toast} onClose={() => setToast(null)} />}
           {missing && (
             <EngineMissingDialog
               reason={missing}

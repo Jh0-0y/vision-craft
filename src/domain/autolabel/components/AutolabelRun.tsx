@@ -90,18 +90,16 @@ export function AutolabelEnd({
 
   return (
     <Toast
-      icon={failed ? "alert-triangle" : "check-circle"}
+      tone={failed ? "err" : "ok"}
       title={title}
       text={skipped ? `${text} ${skipped}` : text}
+      onClose={onClose}
       actions={
-        <>
-          {written > 0 && (
-            <Button variant="primary" onClick={onReview}>
-              {al.startReview}
-            </Button>
-          )}
-          <Button onClick={onClose}>{al.close}</Button>
-        </>
+        written > 0 && (
+          <Button variant="primary" onClick={onReview}>
+            {al.startReview}
+          </Button>
+        )
       }
     />
   );

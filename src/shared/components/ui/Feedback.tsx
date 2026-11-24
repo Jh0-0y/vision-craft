@@ -1,18 +1,20 @@
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 
 import styles from "@/shared/components/ui/Feedback.module.css";
 import Icon, { type IconName } from "@/shared/components/ui/Icon";
+import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 
-/** Thin determinate bar. `max` 0 shows an empty track. */
+/** Thin determinate bar. `max` 0 shows an empty track. `done` turns it green; failure never colours it. */
 export function ProgressBar({
   value,
   max,
   label,
-}: Readonly<{ value: number; max: number; label: string }>) {
+  done,
+}: Readonly<{ value: number; max: number; label: string; done?: boolean }>) {
   const pct = max > 0 ? Math.min(100, (value / max) * 100) : 0;
   return (
     <div
-      className={styles.track}
+      className={`${styles.track} ${done ? styles.done : ""}`}
       role="progressbar"
       aria-label={label}
       aria-valuemin={0}
@@ -24,7 +26,14 @@ export function ProgressBar({
   );
 }
 
-/** Centered message for an empty or filtered-out area. */
+/** Grey placeholder line while something loads (instead of an empty state). */
+export function Skeleton({
+  width,
+}: Readonly<{ width?: CSSProperties["width"] }>) {
+  return <span className={styles.skel} style={{ width }} aria-hidden="true" />;
+}
+
+/** Centered message for an empty or filtered-out area: icon tile, title, text, one main action. */
 export function EmptyState({
   icon,
   title,
@@ -38,7 +47,9 @@ export function EmptyState({
 }>) {
   return (
     <div className={styles.empty}>
-      <Icon name={icon} size="xl" />
+      <div className={styles.tile}>
+        <Icon name={icon} size="lg" />
+      </div>
       <h3>{title}</h3>
       {text && <p>{text}</p>}
       {actions && <div className={styles.actions}>{actions}</div>}
@@ -46,40 +57,72 @@ export function EmptyState({
   );
 }
 
-/** Floating card at the bottom right (H23, notices with an action). */
+const TOAST_ICON = {
+  ok: "check-circle",
+  err: "alert-circle",
+  info: "info",
+} as const;
+
+/** Floating card at the bottom right (H23). The close X is always there when `onClose` is given. */
 export function Toast({
-  icon = "check-circle",
+  tone = "ok",
   title,
   text,
   actions,
+  onClose,
 }: Readonly<{
-  icon?: IconName;
+  tone?: "ok" | "err" | "info";
   title: ReactNode;
   text?: ReactNode;
   actions?: ReactNode;
+  onClose?: () => void;
 }>) {
+  const { t } = useI18n();
   return (
     <div className={styles.toast} role="status">
-      <div className={styles.toastTitle}>
-        <Icon name={icon} size="sm" />
+      <span className={`${styles.ti} ${styles[tone]}`}>
+        <Icon name={TOAST_ICON[tone]} />
+      </span>
+      <div className={styles.grow}>
         <b>{title}</b>
+        {text && <p>{text}</p>}
+        {actions && <div className={styles.acts}>{actions}</div>}
       </div>
-      {text && <div className={styles.muted}>{text}</div>}
-      {actions && <div className={styles.toastActions}>{actions}</div>}
+      {onClose && (
+        <button
+          type="button"
+          className={styles.x}
+          aria-label={t.install.close}
+          onClick={onClose}
+        >
+          <Icon name="close" size="sm" />
+        </button>
+      )}
     </div>
   );
 }
 
-/** Inline note: info (blue) or warning (amber). */
+/** Banner (`.banner`) across the top of the body: info, warning or danger, an optional button at the end. */
 export function Note({
   tone = "info",
+  actions,
   children,
-}: Readonly<{ tone?: "info" | "warning" | "danger"; children: ReactNode }>) {
-  const icon = tone === "info" ? "info" : "alert-triangle";
+}: Readonly<{
+  tone?: "info" | "warning" | "danger";
+  actions?: ReactNode;
+  children: ReactNode;
+}>) {
+  const icon =
+    tone === "info"
+      ? "info"
+      : tone === "warning"
+        ? "alert-triangle"
+        : "alert-circle";
   return (
     <div className={`${styles.note} ${styles[tone]}`}>
       <Icon name={icon} size="sm" />
-      <div>{children}</div>
+      <div className={styles.grow}>{children}</div>
+      {actions}
     </div>
   );
 }

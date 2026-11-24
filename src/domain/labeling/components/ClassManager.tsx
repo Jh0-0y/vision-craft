@@ -150,6 +150,7 @@ export default function ClassManager({
               }}
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
+                  e.preventDefault();
                   e.currentTarget.blur();
                 } else if (e.key === "Escape") {
                   // Esc reverts the field instead of closing the sheet.

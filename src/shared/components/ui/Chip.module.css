@@ -1,0 +1,81 @@
+/* components.html 8절: .fchip, .pill */
+.chip {
+  height: 26px;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1h);
+  padding: 0 10px;
+  border: var(--border-width) solid var(--border-strong);
+  border-radius: var(--radius-full);
+  background: var(--surface);
+  font-size: var(--type-label-size);
+  white-space: nowrap;
+}
+
+.chip:hover {
+  background: var(--surface-hover);
+}
+
+.chip[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-weight: var(--fw-semibold);
+}
+
+.chip:disabled {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+.n {
+  font-variant-numeric: tabular-nums;
+}
+
+.pill {
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-full);
+  font-size: var(--type-caption-size);
+  font-weight: var(--fw-semibold);
+  white-space: nowrap;
+}
+
+.pill svg {
+  width: 12px;
+  height: 12px;
+}
+
+.ok {
+  background: var(--success-bg);
+  color: var(--success);
+}
+
+.warn {
+  background: var(--warning-bg);
+  color: var(--warning);
+}
+
+.err {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.info {
+  background: var(--info-bg);
+  color: var(--info);
+}
+
+.neutral {
+  background: var(--neutral-bg);
+  color: var(--neutral);
+}
+
+.accent {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}

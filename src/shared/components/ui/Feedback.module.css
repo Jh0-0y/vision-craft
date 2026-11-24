@@ -1,6 +1,7 @@
+/* components.html 9–12절: .bar, .empty, .banner, .toast; .skel from app.css */
 .track {
   flex: 1;
-  height: 6px;
+  height: var(--progress-height);
   min-width: 40px;
   overflow: hidden;
   border-radius: var(--radius-full);
@@ -12,42 +13,65 @@
   height: 100%;
   border-radius: var(--radius-full);
   background: var(--accent);
-  transition: width var(--duration-base) var(--easing-standard);
+  transition: width var(--duration-base) linear;
+}
+
+.done i {
+  background: var(--success);
+}
+
+.skel {
+  display: block;
+  height: 10px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-active);
 }
 
 .empty {
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
   gap: var(--space-3);
-  height: 100%;
-  max-width: 420px;
-  margin: 0 auto;
+  max-width: 640px;
+  margin: calc(var(--space-8) + var(--space-2)) auto;
+  padding: 0 var(--space-4);
   text-align: center;
 }
 
-.empty > svg,
-.muted {
+.tile {
+  width: 64px;
+  height: 64px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-xl);
+  background: var(--surface-sunken);
   color: var(--text-muted);
 }
 
 .empty h3 {
   margin: 0;
-  font-size: var(--type-heading-size);
-  line-height: var(--type-heading-line-height);
-  font-weight: var(--type-heading-weight);
+  font-size: var(--type-title-size);
+  line-height: var(--type-title-line-height);
+  font-weight: var(--fw-semibold);
 }
 
 .empty p {
+  max-width: 46ch;
   margin: 0;
   color: var(--text-muted);
 }
 
 .actions {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   gap: var(--space-2);
   margin-top: var(--space-2);
+}
+
+.grow {
+  flex: 1;
+  min-width: 0;
 }
 
 .toast {
@@ -56,61 +80,129 @@
   bottom: calc(32px + var(--space-4));
   z-index: var(--z-toast);
   display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  width: 340px;
-  padding: var(--space-3) var(--space-4);
+  align-items: flex-start;
+  gap: var(--space-3);
+  width: var(--toast-width);
+  padding: var(--space-3) 36px var(--space-3) var(--space-4);
+  overflow: hidden;
   border-radius: var(--radius-lg);
   background: var(--surface);
-  box-shadow: var(--shadow-lg);
+  box-shadow: var(--shadow-md);
   outline: var(--border-width) solid var(--border);
+  animation: drop var(--duration-slow) var(--easing-standard);
 }
 
-.toastTitle {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
+@keyframes drop {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
 }
 
-.toastTitle svg {
-  color: var(--success);
+@media (prefers-reduced-motion: reduce) {
+  .toast {
+    animation: none;
+  }
 }
 
-.toastActions {
+.toast b {
+  display: block;
+  font-weight: var(--fw-semibold);
+}
+
+.toast p {
+  margin: var(--space-0h) 0 0;
+  color: var(--text-muted);
+}
+
+.acts {
   display: flex;
   justify-content: flex-end;
   gap: var(--space-2);
+  margin-top: var(--space-2);
 }
 
-.muted {
-  font-size: var(--type-caption-size);
+.ti {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  margin-top: 1px;
+}
+
+.ti.ok {
+  color: var(--success);
+}
+
+.ti.err {
+  color: var(--danger);
+}
+
+.ti.info {
+  color: var(--accent-text);
+}
+
+.x {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-2);
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-muted);
+}
+
+.x:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.x svg {
+  width: 14px;
+  height: 14px;
 }
 
 .note {
   display: flex;
-  align-items: flex-start;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-md);
-  font-size: var(--type-caption-size);
-  line-height: var(--type-caption-line-height);
-}
-
-.note > div {
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-4);
+  border-bottom: var(--border-width) solid var(--border);
   color: var(--text);
+  font-size: var(--type-label-size);
 }
 
-.info {
+/* The banner button is the small secondary one. */
+.note button {
+  height: var(--control-height-sm);
+  padding: 0 var(--space-2);
+  font-size: var(--type-label-size);
+}
+
+.note.info {
   background: var(--info-bg);
+}
+
+.note.info > svg {
   color: var(--info);
 }
 
-.warning {
+.note.warning {
   background: var(--warning-bg);
+}
+
+.note.warning > svg {
   color: var(--warning);
 }
 
-.danger {
+.note.danger {
   background: var(--danger-bg);
+}
+
+.note.danger > svg {
   color: var(--danger);
 }
