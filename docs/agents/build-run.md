@@ -22,6 +22,7 @@ description: 빌드·실행·테스트 명령. 명령을 실행할 때
 | Rust 테스트 | `cd src-tauri && cargo test` |
 | Rust 린트 | `cd src-tauri && cargo clippy --all-targets -- -D warnings` |
 | 작업자 Python 시험 | `cd src-tauri && <엔진 python> -I -B -m unittest discover -s tests/worker -t tests/worker` |
+| 작업자 Python 시험 (PR 전) | `cd src-tauri && VC_FFMPEG=<ffmpeg> VC_FFPROBE=<ffprobe> VC_BAD_PT_DIR=<나쁜 .pt 시료 폴더> VC_GOOD_PT_DIR=<정상 .pt 폴더> <엔진 python> -I -B tests/worker/require_all.py` (건너뛴 시험이 하나라도 있으면 실패. PR 전에는 이 명령으로, 건너뜀 0) |
 | 고아 프로세스 시험 | `cd src-tauri && VC_ENGINE_PYTHON=<엔진 python> cargo test -- --ignored job_orphan` |
 | 엔진 받기 크기 다시 재기 | `node scripts/engine-size.mjs` (`resources/engine/*/uv.lock`이나 Python 고정 버전을 바꾼 뒤. 인터넷·uv 사이드카 필요. 안 하면 `yarn test`가 실패) |
 | 동영상 시험(실제 ffmpeg) | `cd src-tauri && VC_FFMPEG=<ffmpeg> VC_FFPROBE=<ffprobe> VC_P6_SAMPLES=<security 시료 폴더> cargo test` (세 변수가 없으면 실제 ffmpeg 시험은 그냥 통과) |
@@ -33,5 +34,5 @@ description: 빌드·실행·테스트 명령. 명령을 실행할 때
 - macOS 빌드에는 Xcode Command Line Tools가 필요하다.
 - Rust 빌드(`cargo check`·`test`·`tauri dev`)는 `src-tauri/binaries/`에 uv가 있어야 한다(`externalBin`). 처음 한 번 `node scripts/fetch-uv.mjs`.
 - `<엔진 python>`은 설치된 엔진의 `.venv/bin/python`(Windows는 `.venv\Scripts\python.exe`)이다. torch가 없는 Python이면 torch 시험은 건너뛴다.
-- 큰 `.pt` 시료로 검사하려면 `VC_BAD_PT_DIR=<시료 폴더>`를 주고 작업자 Python 시험을 돌린다(시료는 저장소에 없음).
+- 큰 `.pt` 시료는 저장소에 없다. `VC_BAD_PT_DIR`는 `docs/heygent/shared/p3-bad-pt-samples`(vc-ai가 만든 11개, 저장소에 올리지 않는 폴더라 그 컴퓨터에만 있다. 파일 목록·sha256은 그 폴더의 README.md), `VC_GOOD_PT_DIR`는 정상 `.pt`를 모은 폴더(yolo26 n~x, yolo11n, yolov8n 등 Ultralytics 공개 가중치).
 - 릴리스 빌드: 미정([versioning](version/versioning.md))

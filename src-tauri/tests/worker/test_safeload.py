@@ -1,6 +1,7 @@
 """Pre-load check (`resources/worker/safeload`). Run from src-tauri:
     python -I -B -m unittest discover -s tests/worker -t tests/worker
-Large shared samples run only when VC_BAD_PT_DIR points at docs/heygent/shared/p3-bad-pt-samples.
+Large shared samples run only when VC_BAD_PT_DIR points at docs/heygent/shared/p3-bad-pt-samples;
+before a PR run tests/worker/require_all.py, which fails if any test is skipped.
 Tests that build files with torch run only when torch imports (the engine's Python).
 """
 
