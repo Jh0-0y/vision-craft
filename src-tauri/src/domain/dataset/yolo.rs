@@ -20,7 +20,7 @@ use crate::shared::error::AppResult;
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::AtomicBool;
@@ -120,6 +120,7 @@ pub fn scan(root: &Path) -> Result<Scan, Problem> {
     let mut items = Vec::new();
     let files = import::expand(&[root.to_path_buf()]);
     let flat = !files.iter().any(|f| label_path(root, f).is_some());
+    let mut dirs = Dirs::default();
     for image in files {
         let label_path = if flat {
             is_image(&image).then(|| image.with_extension("txt"))
@@ -129,6 +130,7 @@ pub fn scan(root: &Path) -> Result<Scan, Problem> {
         let Some(label_path) = label_path else {
             continue;
         };
+        let label_path = dirs.find(label_path);
         let label = read_labels(&label_path, classes.len(), &mut summary);
         summary.images += 1;
         match &label {
@@ -251,6 +253,37 @@ fn label_path(root: &Path, image: &Path) -> Option<PathBuf> {
     }
     out.set_extension("txt");
     Some(out)
+}
+
+/// File names of each label folder by their NFC form, read once per folder.
+#[derive(Default)]
+struct Dirs(HashMap<PathBuf, HashMap<String, PathBuf>>);
+
+impl Dirs {
+    /// `want`, or the file in its folder with the same NFC name: a macOS (NFD) image name pairs
+    /// with a Windows (NFC) `.txt` on file systems that compare names byte by byte.
+    /// shortcut: only the file name is matched, not folders between `labels` and the file.
+    fn find(&mut self, want: PathBuf) -> PathBuf {
+        if std::fs::symlink_metadata(&want).is_ok() {
+            return want;
+        }
+        let Some(dir) = want.parent() else {
+            return want;
+        };
+        let names = self.0.entry(dir.to_path_buf()).or_insert_with(|| {
+            std::fs::read_dir(dir)
+                .map(|d| {
+                    d.flatten()
+                        .map(|e| (crate::shared::nfc_name(&e.path()), e.path()))
+                        .collect()
+                })
+                .unwrap_or_default()
+        });
+        names
+            .get(&crate::shared::nfc_name(&want))
+            .cloned()
+            .unwrap_or(want)
+    }
 }
 
 fn read_labels(path: &Path, classes: usize, summary: &mut Summary) -> LabelFile {
@@ -620,6 +653,21 @@ mod tests {
             s.classes.iter().map(|c| c.boxes).collect::<Vec<_>>(),
             [1, 1]
         );
+    }
+
+    /// 대표님 13:08: a macOS (NFD) image name pairs with a Windows (NFC) `.txt`.
+    #[test]
+    fn nfd_image_pairs_with_nfc_labels() {
+        let dir = tempfile::tempdir().unwrap();
+        put(dir.path(), "data.yaml", b"names: [car]");
+        put(
+            dir.path(),
+            "images/\u{1100}\u{1161}.png",
+            &encode(Format::Png, 8, 8),
+        );
+        put(dir.path(), "labels/\u{AC00}.txt", b"0 0.5 0.5 0.5 0.5\n");
+        let s = scan(dir.path()).unwrap();
+        assert_eq!(s.summary.with_boxes, 1);
     }
 
     #[test]

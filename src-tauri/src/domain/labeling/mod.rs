@@ -508,6 +508,17 @@ mod tests {
         let r = set_reviewed(&mut e.conn, &e.ds, &ids, false).unwrap();
         assert_eq!((r.changed, r.unlabeled), (0, 1));
         assert_eq!(change_no(&e.conn), before + 1);
+        // A hidden image is left alone and does not bump change_no (V1 review).
+        e.conn
+            .execute("UPDATE images SET hidden_at = 1 WHERE id = 'a'", [])
+            .unwrap();
+        let r = set_reviewed(&mut e.conn, &e.ds, &["a".into()], true).unwrap();
+        assert_eq!((r.changed, r.unlabeled), (0, 0));
+        assert!(!reviewed(&e.conn, "a"));
+        assert_eq!(change_no(&e.conn), before + 1);
+        e.conn
+            .execute("UPDATE images SET hidden_at = NULL WHERE id = 'a'", [])
+            .unwrap();
         // Another dataset's id is ignored.
         let other = dataset::create(&e.conn, "o").unwrap().id;
         assert_eq!(

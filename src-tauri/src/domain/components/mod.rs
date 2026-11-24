@@ -149,10 +149,35 @@ pub fn client() -> AppResult<Client> {
     Client::builder()
         // Blocking client: this bounds each read, not the whole body, so a stall fails
         // but a 118 MB weight on a slow line does not.
+        .https_only(!cfg!(test))
+        .redirect(reqwest::redirect::Policy::custom(|a| {
+            if a.previous().len() >= 10 {
+                a.error("too many redirects")
+            } else if cfg!(test) || allowed(a.url()) {
+                a.follow()
+            } else {
+                let to = a.url().to_string();
+                a.error(format!("redirect to {to} is not allowed"))
+            }
+        }))
         .timeout(Duration::from_secs(60))
         .connect_timeout(Duration::from_secs(30))
         .build()
         .map_err(net)
+}
+
+/// Hosts the sources in `components.json` and their download redirects live on (security
+/// review F2). A new source host goes here too.
+const HOSTS: [&str; 4] = [
+    "github.com",
+    "release-assets.githubusercontent.com",
+    "objects.githubusercontent.com",
+    "ffmpeg.martin-riedl.de",
+];
+
+/// An https address on one of [`HOSTS`].
+pub fn allowed(url: &reqwest::Url) -> bool {
+    url.scheme() == "https" && url.host_str().is_some_and(|h| HOSTS.contains(&h))
 }
 
 fn net(e: impl std::fmt::Display) -> AppError {
@@ -280,6 +305,16 @@ mod tests {
     use std::io::{BufRead, BufReader};
     use std::net::TcpListener;
     use std::sync::{Arc, Mutex};
+
+    #[test]
+    fn only_https_on_known_hosts() {
+        let ok = |u: &str| allowed(&reqwest::Url::parse(u).unwrap());
+        assert!(ok("https://release-assets.githubusercontent.com/x"));
+        assert!(ok("https://ffmpeg.martin-riedl.de/download/a.zip"));
+        assert!(!ok("http://github.com/x"));
+        assert!(!ok("https://github.com.evil.example/x"));
+        assert!(!ok("https://evil.example/github.com"));
+    }
 
     #[derive(Clone, Copy)]
     pub(super) enum Mode {
@@ -461,7 +496,7 @@ mod tests {
     #[test]
     fn bundled_catalog_is_pinned() {
         let c = catalog(&Path::new(env!("CARGO_MANIFEST_DIR")).join("resources")).unwrap();
-        assert_eq!(c.iter().filter(|c| c.kind == Kind::Weight).count(), 5);
+        assert_eq!(c.iter().filter(|c| c.kind == Kind::Weight).count(), 15);
         assert_eq!(c.iter().filter(|c| c.kind == Kind::Font).count(), 2);
         for c in c.iter().filter(|c| c.url.is_some()) {
             assert!(
@@ -569,7 +604,9 @@ mod tests {
             states(&conn, dir.path(), &cat)
                 .unwrap()
                 .iter()
-                .all(|s| s.installed != Installed::No)
+                .zip(&cat)
+                // ffmpeg has no pinned url; real_ffmpeg covers it.
+                .all(|(s, c)| c.url.is_none() || s.installed != Installed::No)
         );
         for c in &cat {
             remove(&conn.lock().unwrap(), dir.path(), c).unwrap();

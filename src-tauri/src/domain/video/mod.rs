@@ -129,9 +129,7 @@ pub fn kept(frames: u64, every: u32) -> u64 {
 }
 
 fn name_of(src: &Path) -> String {
-    src.file_name()
-        .map_or_else(|| src.to_string_lossy(), |n| n.to_string_lossy())
-        .into_owned()
+    crate::shared::nfc_name(src)
 }
 
 /// Copy → ffprobe. `Ok(Err(picked))` is a rejection the user sees (S04b); its copy is gone.

@@ -250,10 +250,12 @@ pub fn set_reviewed(
 ) -> AppResult<(usize, usize)> {
     let mut set = conn.prepare_cached(
         "UPDATE images SET reviewed = ?3
-         WHERE id = ?2 AND dataset_id = ?1 AND label_state <> 'none' AND reviewed <> ?3",
+         WHERE id = ?2 AND dataset_id = ?1 AND hidden_at IS NULL AND label_state <> 'none'
+           AND reviewed <> ?3",
     )?;
     let mut unlabeled = conn.prepare_cached(
-        "SELECT COUNT(*) FROM images WHERE id = ?2 AND dataset_id = ?1 AND label_state = 'none'",
+        "SELECT COUNT(*) FROM images
+         WHERE id = ?2 AND dataset_id = ?1 AND hidden_at IS NULL AND label_state = 'none'",
     )?;
     let (mut changed, mut skipped) = (0, 0);
     for id in image_ids {

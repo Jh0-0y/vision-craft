@@ -94,6 +94,7 @@ fn release(body: Vec<u8>) -> Release {
                 ("b/bin/ffprobe".into(), "ffprobe"),
             ],
         }],
+        team: None,
     }
 }
 
@@ -227,6 +228,22 @@ fn refuses_unsafe_archives() {
     }
 }
 
+/// F1: with a team set, an unsigned build is refused before it runs.
+#[cfg(target_os = "macos")]
+#[test]
+fn refuses_a_build_not_signed_by_the_team() {
+    let (conn, data) = setup();
+    let data = data.path();
+    let mut r = release(good_zip());
+    r.team = Some("KU3N25YGLU");
+    let err = put_it(&conn, data, &r).unwrap_err();
+    assert!(
+        matches!(&err, AppError::FfmpegBroken(why) if why.contains("not signed")),
+        "{err:?}"
+    );
+    assert!(!dir(data).exists() && !staging(data).exists());
+}
+
 #[test]
 fn refuses_a_zip_with_the_wrong_sha256() {
     let (conn, data) = setup();
@@ -343,7 +360,7 @@ fn same_stamp_skips_the_hash() {
     let first = stamp().expect("stamped at install");
     let (ffmpeg, _) = programs(&conn, data).unwrap();
 
-    // Same length, same modified time, other bytes: not hashed, so not noticed (the known limit).
+    // Same length, same modified time, other bytes: ctime moved, so hashed and refused (F3).
     let m = fs::metadata(&ffmpeg).unwrap();
     let mut bytes = fs::read(&ffmpeg).unwrap();
     let last = bytes.len() - 1;
@@ -355,19 +372,25 @@ fn same_stamp_skips_the_hash() {
         .unwrap()
         .set_modified(m.modified().unwrap())
         .unwrap();
-    programs(&conn, data).unwrap();
-    assert_eq!(stamp().as_deref(), Some(first.as_str()));
-
-    // A new modified time: hashed, refused, stamp kept.
-    fs::File::options()
-        .write(true)
-        .open(&ffmpeg)
-        .unwrap()
-        .set_modified(std::time::SystemTime::now())
-        .unwrap();
     assert!(programs(&conn, data).is_err());
+    assert_eq!(stamp().as_deref(), Some(first.as_str()));
     bytes[last] ^= 1;
     fs::write(&ffmpeg, &bytes).unwrap();
+
+    // Nothing changed since the last match in this launch: not hashed, stamp kept.
+    programs(&conn, data).unwrap();
+    let again = stamp().unwrap();
+    programs(&conn, data).unwrap();
+    assert_eq!(stamp().unwrap(), again);
+
+    // A stamp from another launch: hashed once, then stamped with this launch.
+    let other = format!("0{again}");
+    conn.lock()
+        .unwrap()
+        .execute("UPDATE components SET stamp = ?1", [&other])
+        .unwrap();
+    programs(&conn, data).unwrap();
+    assert_eq!(stamp().unwrap(), again);
 
     // No stamp (installed by an older app): hashed once, then stamped.
     conn.lock()

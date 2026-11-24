@@ -123,10 +123,7 @@ pub fn run(
             if cancel.load(Ordering::Relaxed) {
                 break;
             }
-            let name = src
-                .file_name()
-                .map_or_else(|| src.to_string_lossy(), |n| n.to_string_lossy())
-                .into_owned();
+            let name = crate::shared::nfc_name(src);
             match copy_one(root, &rel_dir, src, &mut seen) {
                 Ok(Some(c)) => ready.push((n * BATCH + k, name, c)),
                 Ok(None) => p.duplicates += 1,

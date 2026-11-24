@@ -21,6 +21,8 @@ use std::sync::atomic::AtomicBool;
 use std::time::{Duration, SystemTime};
 
 const NAME: &str = "ffmpeg";
+/// Martin Riedl's Developer ID team; a build signed by anyone else is not installed.
+const RIEDL_TEAM: &str = "KU3N25YGLU";
 const PROGRAMS: [&str; 2] = ["ffmpeg", "ffprobe"];
 /// `-fps_mode` (the conversion) needs 5.1.
 const MIN_VERSION: (u32, u32) = (5, 1);
@@ -46,6 +48,8 @@ pub struct Archive {
 pub struct Release {
     pub version: String,
     pub archives: Vec<Archive>,
+    /// macOS: the Developer ID team that must have signed both programs (security review F1).
+    pub team: Option<&'static str>,
 }
 
 pub fn dir(data: &Path) -> PathBuf {
@@ -78,8 +82,8 @@ fn broken(why: impl Into<String>) -> AppError {
 }
 
 /// Both programs, each a plain file whose sha256 is the one recorded at install. Programs whose
-/// size and modified time still match the stamp written when they last matched are not hashed
-/// again; hashing runs without holding the app DB lock.
+/// size and times still match the stamp written when they last matched in this launch are not
+/// hashed again; hashing runs without holding the app DB lock.
 pub fn programs(db: &Mutex<Connection>, data: &Path) -> AppResult<(PathBuf, PathBuf)> {
     let (recorded, stamp) =
         repository::sha256_and_stamp(&db.lock().unwrap(), NAME)?.ok_or(AppError::FfmpegMissing)?;
@@ -103,9 +107,17 @@ pub fn programs(db: &Mutex<Connection>, data: &Path) -> AppResult<(PathBuf, Path
     Ok((ffmpeg, ffprobe))
 }
 
-/// `<len>:<modified ns>` per program, space separated. A changed size or time means hash again.
+/// `<launch> <len>:<modified ns>[:<ctime ns>] …`. A changed size or time, or another launch of
+/// the app, means hash again: the stamp only saves hashing while the app stays open (F3). Unix
+/// adds ctime, which a user cannot set back.
 fn stamp_of(paths: &[PathBuf]) -> AppResult<String> {
-    let mut out = Vec::new();
+    static LAUNCH: std::sync::OnceLock<u128> = std::sync::OnceLock::new();
+    let launch = LAUNCH.get_or_init(|| {
+        SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos())
+    });
+    let mut out = vec![launch.to_string()];
     for path in paths {
         let m = fs::symlink_metadata(path).map_err(|_| AppError::FfmpegMissing)?;
         if !m.file_type().is_file() {
@@ -115,6 +127,14 @@ fn stamp_of(paths: &[PathBuf]) -> AppResult<String> {
             .modified()?
             .duration_since(SystemTime::UNIX_EPOCH)
             .map_or(0, |d| d.as_nanos());
+        #[cfg(unix)]
+        let ns = {
+            use std::os::unix::fs::MetadataExt;
+            format!(
+                "{ns}:{}",
+                i128::from(m.ctime()) * 1_000_000_000 + i128::from(m.ctime_nsec())
+            )
+        };
         out.push(format!("{}:{ns}", m.len()));
     }
     Ok(out.join(" "))
@@ -165,18 +185,11 @@ fn is_sha(s: &str) -> bool {
             .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
 }
 
-fn https(url: &str) -> AppResult<()> {
-    if url.starts_with("https://") || cfg!(test) {
-        Ok(())
-    } else {
-        Err(AppError::Network(format!("not https: {url}")))
-    }
-}
-
 /// `<base>{ffmpeg,ffprobe}.zip` redirect to `…/<build>_<version>/<name>.zip`; the sha256 is in
 /// `<that url>.sha256`. Both must come from the same build.
 fn riedl(client: &Client, base: &str) -> AppResult<Release> {
     let no_follow = Client::builder()
+        .https_only(!cfg!(test))
         .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(60))
         .build()
@@ -191,8 +204,11 @@ fn riedl(client: &Client, base: &str) -> AppResult<Release> {
             .get(LOCATION)
             .and_then(|v| v.to_str().ok())
             .ok_or_else(|| AppError::Network(format!("HTTP {} {start}", resp.status())))?;
-        let url = resp.url().join(loc).map_err(net)?.to_string();
-        https(&url)?;
+        let url = resp.url().join(loc).map_err(net)?;
+        if !cfg!(test) && !super::allowed(&url) {
+            return Err(AppError::Network(format!("unexpected build address {url}")));
+        }
+        let url = url.to_string();
         let build = riedl_build(&url)
             .ok_or_else(|| AppError::Network(format!("unexpected build address {url}")))?;
         let text = get_text(client, &format!("{url}.sha256"))?;
@@ -218,6 +234,7 @@ fn riedl(client: &Client, base: &str) -> AppResult<Release> {
     Ok(Release {
         version: builds[0].1.clone(),
         archives,
+        team: Some(RIEDL_TEAM),
     })
 }
 
@@ -230,7 +247,6 @@ fn riedl_build(url: &str) -> Option<(String, String)> {
 
 /// The newest `ffmpeg-n<V>-latest-win64-lgpl-<V>.zip` in `<base>checksums.sha256`.
 fn btbn(client: &Client, base: &str) -> AppResult<Release> {
-    https(base)?;
     let sums = get_text(client, &format!("{base}checksums.sha256"))?;
     let (version, sha256, name) = pick_btbn(&sums)
         .ok_or_else(|| AppError::Network("no win64-lgpl release build listed".into()))?;
@@ -247,6 +263,8 @@ fn btbn(client: &Client, base: &str) -> AppResult<Release> {
                 (format!("{stem}/bin/ffprobe.exe"), "ffprobe"),
             ],
         }],
+        // Windows: the source's sha256 only (PM 13:06).
+        team: None,
     })
 }
 
@@ -383,7 +401,41 @@ fn unpack_and_check(release: &Release, zips: &[PathBuf], new: &Path) -> AppResul
         }
     }
     fs::remove_dir_all(&unpack)?;
+    if let Some(team) = release.team {
+        for p in PROGRAMS {
+            signed_by(&exe(new, p), team)?;
+        }
+    }
     check_runs(&exe(new, "ffmpeg"), &exe(new, "ffprobe"))
+}
+
+/// `codesign` says `program` is a Developer ID program of `team` (checked before it ever runs).
+fn signed_by(program: &Path, team: &str) -> AppResult<()> {
+    let name = program.file_name().unwrap_or_default().to_string_lossy();
+    if !cfg!(target_os = "macos") {
+        return Err(broken(format!(
+            "{name}: signatures are checked on macOS only"
+        )));
+    }
+    let requirement = format!(
+        "=anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists \
+         and certificate leaf[field.1.2.840.113635.100.6.1.13] exists \
+         and certificate leaf[subject.OU] = \"{team}\""
+    );
+    let out = Command::new("/usr/bin/codesign")
+        .args(["--verify", "--strict", "-R"])
+        .arg(requirement)
+        .arg(program)
+        .output()?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        let err = String::from_utf8_lossy(&out.stderr);
+        Err(broken(format!(
+            "{name} is not signed by {team}: {}",
+            err.trim()
+        )))
+    }
 }
 
 /// The OS's own bsdtar, which also reads zip.
