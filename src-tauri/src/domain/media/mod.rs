@@ -23,7 +23,8 @@ pub const SCHEME: &str = "vcmedia";
 /// Most bytes one Range response carries; keeps a 2 GB video from landing in memory.
 const RANGE_CAP: u64 = 8 << 20;
 /// Larger files without a Range header get only the first `RANGE_CAP` bytes (as 206).
-const FULL_CAP: u64 = 256 << 20;
+/// Only `<img>` asks without a Range, so this is the largest image that shows; 32 at once ≤ 2 GB.
+const FULL_CAP: u64 = 64 << 20;
 const MAX_ACTIVE: usize = 32;
 
 /// The app's own origin, for canvas pixel reads (`crossOrigin="anonymous"`). Never `*`.
@@ -523,5 +524,34 @@ mod tests {
         assert_eq!(p(Some("bytes=18446744073709551614-")), Plan::Unsatisfiable);
         assert_eq!(p(None), Plan::Part(0, RANGE_CAP - 1));
         assert_eq!(plan(None, FULL_CAP), Plan::Full);
+    }
+
+    #[test]
+    fn full_cap_is_64_mib() {
+        assert_eq!(FULL_CAP, 64 << 20);
+        assert_eq!(plan(None, FULL_CAP - 1), Plan::Full);
+        assert_eq!(plan(None, FULL_CAP + 1), Plan::Part(0, RANGE_CAP - 1));
+    }
+
+    #[test]
+    fn image_at_cap_is_served_whole_through_the_protocol() {
+        let dir = tempfile::tempdir().unwrap();
+        let slot = setup(dir.path());
+        let path = dir.path().join(format!("media/d/{IMG}.jpg"));
+        let file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+        file.set_len(FULL_CAP).unwrap();
+        let res = get(&slot, &url(&slot, IMG), None);
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(res.body().len() as u64, FULL_CAP);
+        assert_eq!(&res.body()[..BYTES.len()], BYTES);
+
+        file.set_len(FULL_CAP + 1).unwrap();
+        let res = get(&slot, &url(&slot, IMG), None);
+        assert_eq!(res.status(), StatusCode::PARTIAL_CONTENT);
+        assert_eq!(res.body().len() as u64, RANGE_CAP);
+        assert_eq!(
+            res.headers()[header::CONTENT_RANGE],
+            format!("bytes 0-{}/{}", RANGE_CAP - 1, FULL_CAP + 1)
+        );
     }
 }
