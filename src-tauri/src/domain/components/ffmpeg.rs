@@ -403,21 +403,25 @@ fn unpack_and_check(release: &Release, zips: &[PathBuf], new: &Path) -> AppResul
     fs::remove_dir_all(&unpack)?;
     // macOS checks every build, whatever the source (V8 review 2); unit tests install unsigned
     // fake builds, so only they may skip it.
-    let must_sign = cfg!(target_os = "macos") && !cfg!(test);
-    match release.team {
+    check_signed(release.team, cfg!(target_os = "macos") && !cfg!(test), new)?;
+    check_runs(&exe(new, "ffmpeg"), &exe(new, "ffprobe"))
+}
+
+/// Both programs in `dir` are signed by `team`; with no team only a build that `must_sign`
+/// (macOS) is refused.
+fn check_signed(team: Option<&str>, must_sign: bool, dir: &Path) -> AppResult<()> {
+    match team {
         Some(team) => {
             for p in PROGRAMS {
-                signed_by(&exe(new, p), team)?;
+                signed_by(&exe(dir, p), team)?;
             }
+            Ok(())
         }
-        None if must_sign => {
-            return Err(broken(
-                "no Developer ID team to check the signature against",
-            ));
-        }
-        None => {}
+        None if must_sign => Err(broken(
+            "no Developer ID team to check the signature against",
+        )),
+        None => Ok(()),
     }
-    check_runs(&exe(new, "ffmpeg"), &exe(new, "ffprobe"))
 }
 
 /// `codesign` says `program` is a Developer ID program of `team` (checked before it ever runs).

@@ -56,6 +56,7 @@ struct Progress {
     done: u64,
     total: u64,
     saved: u64,
+    skipped: u64,
 }
 
 pub(crate) fn data_dir(app: &AppHandle) -> AppResult<std::path::PathBuf> {
@@ -123,10 +124,14 @@ pub fn discard_video(videos: State<StagedVideos>, video_id: String) {
     videos.0.lock().unwrap().remove(&video_id);
 }
 
-/// Extracts every `every`-th frame and adds them to the video's dataset. Sends `PROGRESS`;
+/// Extracts the frames `extract` picks and adds them to the video's dataset. Sends `PROGRESS`;
 /// `stop_job` stops it. The staged copy is used up either way (kept only when frames were added).
 #[tauri::command]
-pub async fn import_video(app: AppHandle, video_id: String, every: u32) -> AppResult<Outcome> {
+pub async fn import_video(
+    app: AppHandle,
+    video_id: String,
+    extract: super::Extract,
+) -> AppResult<Outcome> {
     let staged = app
         .state::<StagedVideos>()
         .0
@@ -142,7 +147,7 @@ pub async fn import_video(app: AppHandle, video_id: String, every: u32) -> AppRe
         let (_busy, _active) = (busy, active);
         let out = super::out_dir(&staged)?;
         let free = components::free_space(&staged.root)?;
-        let start = super::start_message(&staged, every, out.path(), free)?;
+        let start = super::start_message(&staged, &extract, out.path(), free)?;
         let frames: Arc<Mutex<Vec<(u64, f64)>>> = Arc::default();
         let last = Arc::new(Mutex::new((Instant::now(), Instant::now() - EMIT_EVERY)));
         let on_event = {
@@ -163,6 +168,7 @@ pub async fn import_video(app: AppHandle, video_id: String, every: u32) -> AppRe
                             done: n("done"),
                             total: n("total"),
                             saved: n("saved"),
+                            skipped: n("skipped_similar"),
                         },
                     );
                 }
@@ -204,9 +210,12 @@ pub async fn import_video(app: AppHandle, video_id: String, every: u32) -> AppRe
                     if ws.root != staged.root {
                         return Err(AppError::NoWorkspace);
                     }
-                    super::register(c, staged, every, &frames, &result, out.path())
+                    super::register(c, staged, &extract, &frames, &result, out.path())
                 })?;
-                Outcome::Done { images: n }
+                Outcome::Done {
+                    images: n,
+                    skipped: result["skipped_similar"].as_u64().unwrap_or(0),
+                }
             }
             (Status::Done, _) | (Status::Killed, _) => Outcome::Stopped,
             (Status::Failed { code, fields, .. }, _) => Outcome::Failed {

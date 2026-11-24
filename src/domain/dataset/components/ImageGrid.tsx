@@ -102,6 +102,8 @@ export default function ImageGrid({
   autolabel,
   busy,
   onImportVideo,
+  askAutolabel,
+  onAsked,
 }: Readonly<{
   session: string;
   dataset: Dataset;
@@ -111,6 +113,9 @@ export default function ImageGrid({
   busy: boolean;
   /** Starts S04 for this dataset; the flow lives above the grid. */
   onImportVideo: () => void;
+  /** An import's end band asked to auto-label this dataset's unlabeled images. */
+  askAutolabel: boolean;
+  onAsked: () => void;
   /** Drop highlight (H03), laid over the list area below the list tools. */
   overlay?: ReactNode;
 }>) {
@@ -130,10 +135,12 @@ export default function ImageGrid({
     null,
   );
   const searchRef = useRef<HTMLInputElement>(null);
-  /** Open autolabel sheet: its first scope and the images picked for "Selected". */
+  /** Open autolabel sheet: its first scope, the images picked for "Selected" and the model
+   * it starts with (default `firstModel`; V5's model menu passes one). */
   const [labelSheet, setLabelSheet] = useState<{
     scope: Scope;
     ids: string[];
+    model?: ModelRef;
   } | null>(null);
   /** Open image, and the list it was opened from (kept while labels change the filter result). */
   const [opened, setOpened] = useState<{ id: string; ids: string[] } | null>(
@@ -199,9 +206,19 @@ export default function ImageGrid({
     const w = installedWeights[0];
     return w ? { kind: "pretrained", file: `${w.name}.pt` } : null;
   })();
-  const openAutolabel = (scope: Scope, ids: string[]) => {
+  const openAutolabel = (scope: Scope, ids: string[], model?: ModelRef) => {
     autolabel.reset();
-    setLabelSheet({ scope, ids });
+    setLabelSheet({ scope, ids, model });
+  };
+  // An end band's "Auto-label Unlabeled" opens the sheet like the toolbar does.
+  const sheet =
+    labelSheet ??
+    (askAutolabel
+      ? { scope: "unlabeled" as const, ids: [], model: undefined }
+      : null);
+  const closeSheet = () => {
+    setLabelSheet(null);
+    onAsked();
   };
 
   // A finished run shows its unreviewed images (prototype #autorun).
@@ -806,29 +823,29 @@ export default function ImageGrid({
           </aside>
         )}
       </div>
-      {labelSheet && (
+      {sheet && (
         <AutolabelSheet
           session={session}
           datasetId={dataset.id}
-          scope={labelSheet.scope}
-          selectedIds={labelSheet.ids}
+          scope={sheet.scope}
+          selectedIds={sheet.ids}
           unlabeledCount={counts.none}
           allCount={images.length}
           models={models}
           weights={installedWeights}
           classes={classes}
-          firstModel={firstModel}
+          firstModel={sheet.model ?? firstModel}
           busy={busy || autolabel.running}
           pending={autolabel.isPending}
           error={autolabel.error}
           onStart={(n, label) =>
             void autolabel.start(n, label).then(
-              () => setLabelSheet(null),
+              closeSheet,
               // Shown in the sheet from the mutation's error.
               () => {},
             )
           }
-          onClose={() => setLabelSheet(null)}
+          onClose={closeSheet}
         />
       )}
       {run?.end && (

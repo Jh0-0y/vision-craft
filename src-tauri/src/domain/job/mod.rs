@@ -478,14 +478,14 @@ fn prune_logs(dir: &Path, keep: usize) -> AppResult<()> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::sync::mpsc;
 
     const LOCK: &str = "lockhash";
     const HELLO: &str = r#"{"type":"hello","job":"j","seq":0,"protocol":1,"python":"3.13.14","device":"mps","lock_sha256":"lockhash"}"#;
 
-    fn fast_runner() -> Runner {
+    pub(crate) fn fast_runner() -> Runner {
         Runner {
             cur: Arc::default(),
             grace: |_| Some(Duration::from_millis(200)),
@@ -493,7 +493,7 @@ mod tests {
     }
 
     /// Runs a fake worker (`/bin/sh` script; no PATH, so absolute paths only) and collects events.
-    fn run_in(runner: &Runner, dir: &Path, script: &str) -> mpsc::Receiver<Event> {
+    pub(crate) fn run_in(runner: &Runner, dir: &Path, script: &str) -> mpsc::Receiver<Event> {
         let (tx, rx) = mpsc::channel();
         let tx = Mutex::new(tx);
         runner
@@ -578,7 +578,7 @@ echo '{"type":"done","job":"j","seq":2,"result":{"ok":true}}'"#,
     }
 
     /// hello, then wait for the start message (and fail if it is not one).
-    fn script(rest: &str) -> String {
+    pub(crate) fn script(rest: &str) -> String {
         format!(
             "echo '{HELLO}'\nread line\ncase \"$line\" in *'\"type\":\"start\"'*) ;; *) exit 3;; esac\ncase \"$line\" in *'\"kind\":\"hello\"'*) ;; *) exit 4;; esac\n{rest}\n"
         )

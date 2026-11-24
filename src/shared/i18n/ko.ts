@@ -382,6 +382,51 @@ export const ko: Dict = {
     missingText:
       "동영상에서 프레임을 뽑아 넣으려면 아래 구성 요소가 있어야 합니다. 받는 동안 다른 일을 해도 됩니다.",
     engine: "학습 엔진",
+    sheetTitle: "Add Video",
+    sheetInfo: (
+      name: string,
+      clock: string,
+      fps: number,
+      w: number,
+      h: number,
+      frames: number,
+    ) =>
+      `${name} · ${clock} · ${Math.round(fps * 100) / 100}fps · ${w}×${h} · ${frames.toLocaleString()}프레임`,
+    range: "Range",
+    rangeStart: "Start",
+    rangeEnd: "End",
+    seconds: (clock: string) => `초 (${clock})`,
+    rangeBad: "Start가 End보다 앞서야 합니다.",
+    rate: "Frames per Second",
+    rateOption: (r: number) => (r === 1 ? "1 fps (default)" : `${r} fps`),
+    rateAll: (fps: number) => `All Frames (${Math.round(fps * 100) / 100} fps)`,
+    maxFrames: "Max Frames",
+    maxBad: "1 이상의 정수를 넣으세요.",
+    similar: "Skip Similar Frames",
+    similarHelp: "멈춰 있는 장면처럼 앞 장과 거의 같은 프레임은 뽑지 않습니다.",
+    similarLevel: "얼마나 비슷하면 건너뛸지",
+    similarLow: "Near-identical",
+    similarMid: "Normal",
+    similarHigh: "Loose",
+    estimate: (n: number, upTo: boolean) =>
+      upTo
+        ? `최대 ${n.toLocaleString()} images`
+        : `${n.toLocaleString()} images`,
+    estimateLine: (clock: string, every: number) =>
+      `구간 ${clock}에서 ${every.toLocaleString()}프레임마다 1장`,
+    estimateCapped: "Max Frames에 맞춰 간격을 넓혔습니다.",
+    estimateSimilar:
+      "비슷한 프레임은 뽑으면서 건너뛰므로 실제 수는 더 적을 수 있습니다.",
+    sourceNote:
+      "뽑은 이미지마다 동영상 이름·재생 시각·프레임 번호가 출처로 남습니다.",
+    addFrames: (n: number, upTo: boolean) =>
+      upTo
+        ? `Add Up to ${n.toLocaleString()} Frames`
+        : `Add ${n.toLocaleString()} Frames`,
+    progressSkipped: (n: number) =>
+      ` · 비슷한 프레임 ${n.toLocaleString()}장 건너뜀`,
+    doneSkipped: (n: number) =>
+      `비슷한 프레임 ${n.toLocaleString()}장은 건너뛰었습니다.`,
   },
   install: {
     ffmpeg: "동영상 처리 도구 (ffmpeg)",
@@ -943,6 +988,7 @@ export const ko: Dict = {
     open: "Auto-label",
     openSelected: "Auto-label Selected",
     openMenu: "Auto-label…",
+    openUnlabeled: "Auto-label Unlabeled",
     title: "Auto-label",
     desc: "모델이 박스를 붙이고, 결과는 미검수로 들어옵니다. 사람이 검수해야 학습에 쓰입니다.",
     target: "Target Images",
@@ -1000,7 +1046,7 @@ export const ko: Dict = {
     perClass: "Max Boxes per Class",
     noLimit: "No limit",
     batch: "Batch",
-    batchAuto: "Auto (Fit Memory)",
+    batchAuto: "Auto (8)",
     batchN: (n: number) => `${n}장씩`,
     batchNote:
       "한 번에 GPU에 올리는 이미지 수. 메모리가 모자라다는 오류가 나면 줄이세요. Tile이면 Tile 수로 셉니다.",

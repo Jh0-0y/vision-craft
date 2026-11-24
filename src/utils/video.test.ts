@@ -6,8 +6,11 @@ import type { VideoBox } from "@/domain/inference/apis/inference.dto";
 import {
   MAX_BOXES,
   RESERVE,
+  SIMILAR,
   clock,
+  defaultForm,
   estimate,
+  extractOf,
   frameAt,
   hms,
   interval,
@@ -91,4 +94,79 @@ test("keepFrames keeps frames up to the box limit and stops at the one that pass
     "frame 4 crossed it, 5 never read",
   );
   assert.equal(MAX_BOXES, 2_000_000);
+});
+
+test("S04 defaults are 1 per second over the whole video, max 500, similar skipped", () => {
+  const i = info(1e12);
+  const f = defaultForm(i);
+  assert.deepEqual(f, {
+    start: 0,
+    end: 252,
+    rate: 1,
+    max: 500,
+    similar: "mid",
+  });
+  // 252 s at 1/s = 252 ≤ 500: every 30th frame of all 7560.
+  assert.deepEqual(extractOf(i, f), {
+    extract: { every: 30, range: [0, 7560], diff: SIMILAR.mid },
+    count: 252,
+    ok: true,
+    capped: false,
+  });
+});
+
+test("seconds become frame numbers and the count matches range(start, end, every)", () => {
+  const i = info(1e12);
+  const x = extractOf(i, {
+    start: 10,
+    end: 20.5,
+    rate: 2,
+    max: 500,
+    similar: null,
+  });
+  assert.deepEqual(x.extract, { every: 15, range: [300, 615], diff: null });
+  // 300, 315, …, 600: 21 frames.
+  assert.equal(x.count, 21);
+  // All frames, ending past the video: cut at the last frame.
+  const all = extractOf(i, {
+    start: 0,
+    end: 300,
+    rate: "all",
+    max: 1e6,
+    similar: null,
+  });
+  assert.deepEqual(all.extract.range, [0, 7560]);
+  assert.equal(all.count, 7560);
+});
+
+test("max frames raises the interval", () => {
+  const i = info(1e12);
+  const x = extractOf(i, {
+    start: 0,
+    end: 252,
+    rate: "all",
+    max: 100,
+    similar: "low",
+  });
+  // ceil(7560 / 100) = 76 → 0, 76, …, 7524: 100 frames.
+  assert.equal(x.extract.every, 76);
+  assert.equal(x.count, 100);
+  assert.equal(x.capped, true);
+  assert.equal(x.extract.diff, 4);
+});
+
+test("an empty or backwards range or a bad max can't start", () => {
+  const i = info(1e12);
+  for (const f of [
+    { start: 5, end: 5 },
+    { start: 9, end: 3 },
+    { start: -1, end: 3 },
+    { start: 0, end: 3, max: 0 },
+    { start: 0, end: 3, max: 1.5 },
+    { start: Number.NaN, end: 3 },
+  ]) {
+    const x = extractOf(i, { rate: 1, max: 500, similar: null, ...f });
+    assert.equal(x.ok, false, JSON.stringify(f));
+    assert.equal(x.count, 0);
+  }
 });

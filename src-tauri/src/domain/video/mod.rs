@@ -1,6 +1,6 @@
 //! Video import (B7, ADR-004 decisions 3 and 17): the picked file is copied under an app ID name
 //! (links not followed), our `ffprobe` checks the copy against the security allow list and limits,
-//! the worker's `extract-frames` saves every `every`-th frame as PNG, and the frames become
+//! the worker's `extract-frames` saves the frames S04's options pick (`Extract`) as PNG, and the frames become
 //! dataset images with their frame number and playback time. Nothing is re-muxed.
 
 pub mod commands;
@@ -13,7 +13,7 @@ use crate::shared::copy_in::{self, Refused, Scratch};
 use crate::shared::error::{AppError, AppResult};
 pub use probe::Probe;
 use rusqlite::Connection;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 
@@ -24,7 +24,7 @@ pub const SOURCE: &str = "video";
 const MAX_BYTES: u64 = 16 << 30;
 pub const RESERVE: u64 = 2 << 30;
 
-/// A checked copy waiting for the user's frame interval (S04). Dropping it deletes the copy.
+/// A checked copy waiting for the user's extraction options (S04). Dropping it deletes the copy.
 pub struct Staged {
     pub id: String,
     pub root: PathBuf,
@@ -109,6 +109,8 @@ pub enum Picked {
 pub enum Outcome {
     Done {
         images: usize,
+        /// Frames skipped as too like the last saved one.
+        skipped: u64,
     },
     Stopped,
     /// The worker refused or failed; `reason` is its `reason` (or `code`). Nothing was added.
@@ -126,6 +128,58 @@ pub fn frame_bytes(width: u32, height: u32) -> u64 {
 /// How many frames an interval keeps: frames 0, every, 2·every, … of `frames`.
 pub fn kept(frames: u64, every: u32) -> u64 {
     frames.div_ceil(u64::from(every.max(1)))
+}
+
+/// S04's "Skip Similar Frames" levels: Near-identical, Normal, Loose. Set without evaluation
+/// (8 is the worker's default; 4 and 16 halve and double it, PM 14:31).
+pub const DIFFS: [u8; 3] = [4, 8, 16];
+
+/// What S04 asks the worker for (ADR-011 decision 8): frames `range.0`, `range.0 + every`, …
+/// before `range.1`, and with `diff` a frame too like the last saved one is skipped.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Extract {
+    pub every: u32,
+    pub range: (u64, u64),
+    pub diff: Option<u8>,
+}
+
+impl Extract {
+    /// Every frame of the whole video, nothing skipped (the v1 import).
+    #[cfg(test)]
+    pub fn all(frames: u64) -> Self {
+        Self {
+            every: 1,
+            range: (0, frames),
+            diff: None,
+        }
+    }
+
+    /// Frames kept without skipping; with `diff` at most this many.
+    pub fn count(&self) -> u64 {
+        kept(self.range.1 - self.range.0, self.every)
+    }
+
+    /// The worker's `dedup`, `null` when off.
+    pub fn dedup(&self) -> Value {
+        self.diff
+            .map_or(Value::Null, |d| json!({"method": "block-v1", "diff": d}))
+    }
+
+    fn check(&self, frames: u64) -> AppResult<()> {
+        let (start, end) = self.range;
+        if self.every == 0 || start >= end || end > frames {
+            return Err(AppError::InvalidInput(format!(
+                "need every >= 1 and 0 <= start < end <= {frames}: {self:?}"
+            )));
+        }
+        if self.diff.is_some_and(|d| !DIFFS.contains(&d)) {
+            return Err(AppError::InvalidInput(format!(
+                "diff must be one of {DIFFS:?}"
+            )));
+        }
+        Ok(())
+    }
 }
 
 fn name_of(src: &Path) -> String {
@@ -203,27 +257,21 @@ pub fn out_dir(staged: &Staged) -> AppResult<Scratch> {
 /// security section 2: estimated PNG bytes + 2 GiB must fit in `free`.
 pub fn start_message(
     staged: &Staged,
-    every: u32,
+    x: &Extract,
     out: &Path,
     free: u64,
 ) -> AppResult<Map<String, Value>> {
     let p = &staged.probe;
-    if every == 0 || u64::from(every) > p.packets {
-        return Err(AppError::InvalidInput(format!(
-            "every must be 1..={}",
-            p.packets
-        )));
-    }
+    x.check(p.packets)?;
     let (w, h) = staged.frame_size();
-    crate::domain::components::check_space(
-        free,
-        frame_bytes(w, h) * kept(p.packets, every) + RESERVE,
-    )?;
+    crate::domain::components::check_space(free, frame_bytes(w, h) * x.count() + RESERVE)?;
     let start = json!({
         "kind": "extract-frames",
         "video": staged.path(),
         "out": out,
-        "every": every,
+        "every": x.every,
+        "range": [x.range.0, x.range.1],
+        "dedup": x.dedup(),
         "probe": p.worker(),
         "limits": {
             "max_width": probe::MAX_SIDE,
@@ -256,7 +304,7 @@ pub fn frames_of(progress: &Map<String, Value>) -> Vec<(u64, f64)> {
 pub fn register(
     conn: &mut Connection,
     staged: Staged,
-    every: u32,
+    x: &Extract,
     frames: &[(u64, f64)],
     result: &Value,
     out: &Path,
@@ -279,7 +327,8 @@ pub fn register(
     let mut moved: Vec<PathBuf> = Vec::with_capacity(frames.len());
     let out_res = (|| {
         let tx = conn.transaction()?;
-        repository::insert_video(&tx, &staged, every)?;
+        let skipped = result["skipped_similar"].as_u64().unwrap_or(0);
+        repository::insert_video(&tx, &staged, x, skipped)?;
         for &(i, t_ms) in frames {
             // Our own name inside our own folder; a link or anything else is refused.
             let src = out.join(format!("{i:08}.png"));

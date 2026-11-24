@@ -22,6 +22,7 @@ pub const WORKSPACE: &[&str] = &[
     include_str!("migrations/workspace/0007_probe_videos.sql"),
     include_str!("migrations/workspace/0008_import_dedup.sql"),
     include_str!("migrations/workspace/0009_review.sql"),
+    include_str!("migrations/workspace/0010_extract_options.sql"),
 ];
 
 pub fn open(path: &Path, migrations: &[&str]) -> AppResult<Connection> {
@@ -182,5 +183,34 @@ mod tests {
             .map(|(id, r, i)| (id.as_str(), *r, i.as_deref()))
             .collect();
         assert_eq!(got, want);
+    }
+
+    /// 0010 only adds columns: a workspace with a video from before extraction options opens,
+    /// keeps its row and reads NULL (= whole video, nothing skipped).
+    #[test]
+    fn extract_options_migration_keeps_old_videos() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("visioncraft.db");
+        let conn = open(&path, &WORKSPACE[..9]).unwrap();
+        conn.execute_batch(
+            "INSERT INTO datasets (id, name, created_at) VALUES ('d', 'd', 0);
+             INSERT INTO videos (id, dataset_id, file, original_name, bytes, format_name, codec,
+                                 pix_fmt, width, height, rotation, avg_frame_rate, r_frame_rate,
+                                 packets, duration, every, imported_at)
+             VALUES ('v', 'd', 'media/videos/v.mp4', 'a.mp4', 1, 'mov', 'h264', 'yuv420p',
+                     2, 2, 0, '30/1', '30/1', 300, 10.0, 5, 0);",
+        )
+        .unwrap();
+        drop(conn);
+
+        let conn = open(&path, WORKSPACE).unwrap();
+        let row: (u32, Option<i64>, Option<i64>, Option<String>, Option<i64>) = conn
+            .query_row(
+                "SELECT every, range_start, range_end, dedup, skipped_similar FROM videos",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            )
+            .unwrap();
+        assert_eq!(row, (5, None, None, None, None));
     }
 }

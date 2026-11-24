@@ -66,6 +66,8 @@ export default function DatasetsScreen({
   const [page, setPage] = useState<"datasets" | "install">("datasets");
   const [missing, setMissing] = useState<"train" | "data" | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  /** Dataset whose unlabeled images an end band asked to auto-label; its list opens the sheet. */
+  const [labelAsk, setLabelAsk] = useState<string | null>(null);
   const [tab, setTab] = useState<"images" | "sets" | "train" | "infer">(
     "images",
   );
@@ -77,6 +79,12 @@ export default function DatasetsScreen({
   const inference = useInference(session);
   const video = useVideoImport(session);
   const autolabel = useAutolabel(session);
+  const askAutolabel = (datasetId: string) => {
+    autolabel.reset();
+    setSelectedId(datasetId);
+    setPage("datasets");
+    setLabelAsk(datasetId);
+  };
   const [creatingSet, setCreatingSet] = useState(false);
 
   // queries
@@ -349,6 +357,8 @@ export default function DatasetsScreen({
               autolabel={autolabel}
               busy={busy !== null}
               onImportVideo={() => video.pick(selected.id)}
+              askAutolabel={labelAsk === selected.id}
+              onAsked={() => setLabelAsk(null)}
             />
           ) : (
             <div className={styles.fill}>
@@ -373,11 +383,16 @@ export default function DatasetsScreen({
             </div>
           )}
           {page === "install" && dropOverlay}
-          <ImportBar session={session} datasets={datasets} />
+          <ImportBar
+            session={session}
+            datasets={datasets}
+            onAutolabel={askAutolabel}
+          />
           <VideoImport
             video={video}
             datasets={datasets}
             onOpenInstall={() => setPage("install")}
+            onAutolabel={askAutolabel}
           />
           {toast && (
             <Toast

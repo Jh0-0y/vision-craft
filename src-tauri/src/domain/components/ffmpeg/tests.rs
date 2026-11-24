@@ -230,6 +230,23 @@ fn refuses_unsafe_archives() {
 
 /// F1: with a team set, an unsigned build is refused before it runs.
 #[cfg(target_os = "macos")]
+/// The macOS branch the app takes (V3 review 5): no team to check against is refused there,
+/// allowed elsewhere; a team is checked on every OS (off macOS `signed_by` refuses).
+#[test]
+fn a_build_without_a_team_is_refused_where_it_must_be_signed() {
+    let dir = tempfile::tempdir().unwrap();
+    let err = check_signed(None, true, dir.path()).unwrap_err();
+    assert!(
+        matches!(&err, AppError::FfmpegBroken(why) if why.contains("no Developer ID team")),
+        "{err:?}"
+    );
+    check_signed(None, false, dir.path()).unwrap();
+    for p in PROGRAMS {
+        std::fs::write(exe(dir.path(), p), "unsigned").unwrap();
+    }
+    assert!(check_signed(Some("KU3N25YGLU"), false, dir.path()).is_err());
+}
+
 #[test]
 fn refuses_a_build_not_signed_by_the_team() {
     let (conn, data) = setup();

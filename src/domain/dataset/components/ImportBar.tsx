@@ -15,7 +15,13 @@ import { countRejects } from "@/utils/media";
 export default function ImportBar({
   session,
   datasets,
-}: Readonly<{ session: string; datasets: Dataset[] }>) {
+  onAutolabel,
+}: Readonly<{
+  session: string;
+  datasets: Dataset[];
+  /** "Auto-label Unlabeled" on the end band (prototype toast). */
+  onAutolabel: (datasetId: string) => void;
+}>) {
   // hooks
   const { t } = useI18n();
 
@@ -94,6 +100,17 @@ export default function ImportBar({
           </span>
         )}
       </div>
+      {!event.error && event.imported > 0 && (
+        <Button
+          icon="sparkles"
+          onClick={() => {
+            onAutolabel(event.datasetId);
+            dismiss();
+          }}
+        >
+          {t.autolabel.openUnlabeled}
+        </Button>
+      )}
       <Button onClick={dismiss}>{t.errors.dismiss}</Button>
     </div>
   );

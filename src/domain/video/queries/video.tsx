@@ -17,6 +17,7 @@ import {
 } from "@/domain/video/apis/video.dto";
 import { stopJob } from "@/domain/training/apis/training";
 import type { AppError } from "@/shared/api/common.dto";
+import type { ExtractOptions } from "@/utils/video";
 
 export type VideoStep =
   | { step: "idle" }
@@ -31,7 +32,12 @@ export type VideoStep =
       info: VideoInfo;
       progress: VideoProgress | null;
     }
-  | { step: "finished"; outcome: VideoOutcome | null; error: AppError | null };
+  | {
+      step: "finished";
+      datasetId: string | null;
+      outcome: VideoOutcome | null;
+      error: AppError | null;
+    };
 
 /** One video import at a time: pick → S04 → extract (H04 band) → result. Lives above the grid. */
 export function useVideoImport(session: string) {
@@ -56,7 +62,7 @@ export function useVideoImport(session: string) {
     setState(
       error.code === "ENGINE_MISSING" || error.code === "FFMPEG_MISSING"
         ? { step: "missing" }
-        : { step: "finished", outcome: null, error },
+        : { step: "finished", datasetId: null, outcome: null, error },
     );
 
   const pick = (datasetId: string) => {
@@ -78,15 +84,16 @@ export function useVideoImport(session: string) {
     );
   };
 
-  const start = (every: number) => {
+  const start = (extract: ExtractOptions) => {
     if (state.step !== "picked") {
       return;
     }
     const { datasetId, info } = state;
     setState({ step: "running", datasetId, info, progress: null });
-    importVideo(info.videoId, every)
+    importVideo(info.videoId, extract)
       .then(
-        (outcome) => setState({ step: "finished", outcome, error: null }),
+        (outcome) =>
+          setState({ step: "finished", datasetId, outcome, error: null }),
         (error: AppError) => {
           // A call that never reached Rust leaves the copy staged.
           void discardVideo(info.videoId);

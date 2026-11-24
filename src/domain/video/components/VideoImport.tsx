@@ -9,23 +9,38 @@ import type { VideoImport as Video } from "@/domain/video/queries/video";
 import Button from "@/shared/components/ui/Button";
 import Dialog from "@/shared/components/ui/Dialog";
 import { Note, ProgressBar } from "@/shared/components/ui/Feedback";
-import { Field, TextInput } from "@/shared/components/ui/Field";
+import {
+  Checkbox,
+  Field,
+  Select,
+  TextInput,
+} from "@/shared/components/ui/Field";
 import Icon from "@/shared/components/ui/Icon";
 import Segmented from "@/shared/components/ui/Segmented";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 import { formatBytes } from "@/utils/bytes";
 import { errorMessage } from "@/utils/errorMessage";
-import { estimate, hms, interval } from "@/utils/video";
+import {
+  type ExtractOptions,
+  type ExtractForm,
+  clock,
+  defaultForm,
+  estimate,
+  extractOf,
+} from "@/utils/video";
 
 /** S04 / S04b / S18a-video sheets and the H04-style band while frames are extracted. */
 export default function VideoImport({
   video,
   datasets,
   onOpenInstall,
+  onAutolabel,
 }: Readonly<{
   video: Video;
   datasets: Dataset[];
   onOpenInstall: () => void;
+  /** "Auto-label Unlabeled" on the end band (prototype toast). */
+  onAutolabel: (datasetId: string) => void;
 }>) {
   const { t } = useI18n();
   const v = t.video;
@@ -90,9 +105,8 @@ export default function VideoImport({
     }
     case "picked":
       return (
-        <Interval
+        <Options
           info={state.info}
-          dataset={name(state.datasetId)}
           onStart={video.start}
           onClose={video.close}
         />
@@ -104,7 +118,12 @@ export default function VideoImport({
           <Icon name="film" size="lg" />
           <div className={styles.progressText}>
             <b>{v.importing(name(state.datasetId))}</b>
-            <span>{p ? v.progress(p.done, p.total, p.saved) : v.starting}</span>
+            <span>
+              {p
+                ? v.progress(p.done, p.total, p.saved) +
+                  (p.skipped ? v.progressSkipped(p.skipped) : "")
+                : v.starting}
+            </span>
           </div>
           <ProgressBar
             value={p?.done ?? 0}
@@ -131,7 +150,21 @@ export default function VideoImport({
                     ? v.stopped
                     : v.failed}
             </b>
+            {o?.kind === "done" && o.skipped > 0 && (
+              <span>{v.doneSkipped(o.skipped)}</span>
+            )}
           </div>
+          {o?.kind === "done" && o.images > 0 && state.datasetId && (
+            <Button
+              icon="sparkles"
+              onClick={() => {
+                onAutolabel(state.datasetId!);
+                video.close();
+              }}
+            >
+              {t.autolabel.openUnlabeled}
+            </Button>
+          )}
           <Button onClick={video.close}>{t.errors.dismiss}</Button>
         </div>
       );
@@ -141,86 +174,186 @@ export default function VideoImport({
   }
 }
 
-/** S04: pick every frame or one in N; shows the count, size and free space. */
-function Interval({
+/** S04 (prototype `importVideo`): range, frames per second, max frames and similar-frame
+ * skipping (ADR-011 decision 8), with the count, size and free space. */
+function Options({
   info,
-  dataset,
   onStart,
   onClose,
 }: Readonly<{
   info: VideoInfo;
-  dataset: string;
-  onStart: (every: number) => void;
+  onStart: (extract: ExtractOptions) => void;
   onClose: () => void;
 }>) {
   const { t } = useI18n();
   const v = t.video;
-  // Every frame by default (ADR-004 decision 3).
-  const [mode, setMode] = useState<"all" | "every">("all");
-  const [n, setN] = useState(10);
-  const { every, ok } = interval(mode, n, info.frames);
-  const e = estimate(info, every);
-  const [h, m, s] = hms(info.duration);
+  const [form, setForm] = useState<ExtractForm>(() => defaultForm(info));
+  const set = (p: Partial<ExtractForm>) => setForm((f) => ({ ...f, ...p }));
+  const { extract, count, ok, capped } = extractOf(info, form);
+  const [start, end] = extract.range;
+  const e = estimate(info, extract.every, Math.max(0, end - start));
+  const upTo = form.similar !== null;
+  const maxOk = Number.isInteger(form.max) && form.max >= 1;
+  // `ok` fails only on the range or the max.
+  const rangeOk = ok || !maxOk;
+  const length = Math.max(0, Math.ceil(info.duration));
+  const pct = (frame: number) => `${(frame / info.frames) * 100}%`;
+  // Up to 60 ticks where frames are taken (prototype `.pick`).
+  const ticks = ok
+    ? Array.from(
+        { length: Math.min(60, count) },
+        (_, k) =>
+          start + Math.floor((k * count) / Math.min(60, count)) * extract.every,
+      )
+    : [];
 
   return (
     <Dialog
-      title={v.title}
-      description={v.into(dataset)}
+      title={v.sheetTitle}
+      description={v.sheetInfo(
+        info.originalName,
+        clock(info.duration),
+        info.fps,
+        info.width,
+        info.height,
+        info.frames,
+      )}
       onClose={onClose}
       footer={
         <>
+          <span className={styles.grow}>{formatBytes(e.bytes)}</span>
           <Button onClick={onClose}>{v.cancel}</Button>
           <Button
             variant="primary"
             disabled={!e.fits || !ok}
-            onClick={() => onStart(every)}
+            onClick={() => onStart(extract)}
           >
-            {v.start(e.count)}
+            {v.addFrames(count, upTo)}
           </Button>
         </>
       }
     >
-      <dl className={styles.summary}>
-        <dt>{v.file}</dt>
-        <dd>{info.originalName}</dd>
-        <dt>{v.info}</dt>
-        <dd>
-          {v.infoLine(info.width, info.height, info.fps, h, m, s, info.frames)}
-        </dd>
-      </dl>
-      <Field label={v.interval} group>
-        <Segmented
-          label={v.interval}
-          value={mode}
-          onChange={setMode}
-          options={[
-            { value: "all", label: v.all(info.frames) },
-            { value: "every", label: v.everyOption },
-          ]}
-        />
+      <Field label={v.range} group>
+        <div className={styles.timeline} aria-hidden>
+          {ok && (
+            <span
+              className={styles.timelineRange}
+              style={{ left: pct(start), width: pct(end - start) }}
+            />
+          )}
+          {ticks.map((f) => (
+            <span
+              key={f}
+              className={styles.timelinePick}
+              style={{ left: pct(f) }}
+            />
+          ))}
+        </div>
+        <div className={styles.rangeRow}>
+          <label className={styles.rangeField}>
+            <span className={styles.muted}>{v.rangeStart}</span>
+            <TextInput
+              type="number"
+              min={0}
+              max={length}
+              value={form.start}
+              aria-invalid={!rangeOk}
+              onChange={(ev) => set({ start: ev.target.valueAsNumber })}
+            />
+            <span className={styles.muted}>
+              {v.seconds(clock(form.start || 0))}
+            </span>
+          </label>
+          <label className={styles.rangeField}>
+            <span className={styles.muted}>{v.rangeEnd}</span>
+            <TextInput
+              type="number"
+              min={0}
+              max={length}
+              value={form.end}
+              aria-invalid={!rangeOk}
+              onChange={(ev) => set({ end: ev.target.valueAsNumber })}
+            />
+            <span className={styles.muted}>
+              {v.seconds(clock(form.end || 0))}
+            </span>
+          </label>
+        </div>
+        {!rangeOk && (
+          <span className={styles.problem} role="alert">
+            {v.rangeBad}
+          </span>
+        )}
       </Field>
-      {mode === "every" && (
-        <Field label={v.everyLabel}>
+      <div className={styles.grid2}>
+        <Field label={v.rate}>
+          <Select
+            value={String(form.rate)}
+            onChange={(ev) =>
+              set({
+                rate:
+                  ev.target.value === "all" ? "all" : Number(ev.target.value),
+              })
+            }
+          >
+            {RATES.map((r) => (
+              <option key={r} value={r}>
+                {v.rateOption(r)}
+              </option>
+            ))}
+            <option value="all">{v.rateAll(info.fps)}</option>
+          </Select>
+        </Field>
+        <Field label={v.maxFrames}>
           <TextInput
             type="number"
             min={1}
-            max={info.frames}
             step={1}
-            value={n}
-            aria-invalid={!ok}
-            onChange={(ev) => setN(Number(ev.target.value))}
+            value={form.max}
+            aria-invalid={!maxOk}
+            onChange={(ev) => set({ max: ev.target.valueAsNumber })}
           />
-          {!ok && (
+          {!maxOk && (
             <span className={styles.problem} role="alert">
-              {v.everyBad(info.frames)}
+              {v.maxBad}
             </span>
           )}
         </Field>
-      )}
+      </div>
+      <div className={styles.similar}>
+        <Checkbox
+          label={v.similar}
+          checked={form.similar !== null}
+          onChange={(ev) => set({ similar: ev.target.checked ? "mid" : null })}
+        />
+        <span className={styles.muted}>{v.similarHelp}</span>
+        {form.similar && (
+          <Segmented
+            label={v.similarLevel}
+            value={form.similar}
+            onChange={(similar) => set({ similar })}
+            options={[
+              { value: "low", label: v.similarLow },
+              { value: "mid", label: v.similarMid },
+              { value: "high", label: v.similarHigh },
+            ]}
+          />
+        )}
+      </div>
+      <div className={styles.estimate}>
+        <Icon name="images" />
+        <div className={styles.grow}>
+          <b>{v.estimate(count, upTo)}</b>
+          {ok && (
+            <div className={styles.muted}>
+              {v.estimateLine(clock((end - start) / info.fps), extract.every)}
+              {capped && ` ${v.estimateCapped}`}
+              {upTo && ` ${v.estimateSimilar}`}
+            </div>
+          )}
+        </div>
+      </div>
       <ul className={styles.summary}>
-        <li>
-          <b>{v.count(e.count)}</b> {v.countLabel}
-        </li>
         <li>
           <b>{formatBytes(e.bytes)}</b> {v.sizeLabel}
         </li>
@@ -229,8 +362,13 @@ function Interval({
         </li>
       </ul>
       {!e.fits && <Note tone="warning">{v.noSpace}</Note>}
-      {e.fits && mode === "all" && <Note tone="warning">{v.allWarn}</Note>}
-      <p className={styles.muted}>{v.note}</p>
+      {e.fits && form.rate === "all" && !upTo && (
+        <Note tone="warning">{v.allWarn}</Note>
+      )}
+      <p className={styles.muted}>{v.sourceNote}</p>
     </Dialog>
   );
 }
+
+/** Frames per second S04 offers besides every frame (prototype `#v-fps`). */
+const RATES = [0.5, 1, 2, 5];

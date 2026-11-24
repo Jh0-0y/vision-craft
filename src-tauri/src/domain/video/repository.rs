@@ -1,16 +1,18 @@
 //! SQL for `videos` and the frame columns of `images`.
 
-use super::Staged;
+use super::{Extract, Staged};
 use crate::shared::error::AppResult;
 use rusqlite::{Connection, params};
 
-pub fn insert_video(conn: &Connection, v: &Staged, every: u32) -> AppResult<()> {
+pub fn insert_video(conn: &Connection, v: &Staged, x: &Extract, skipped: u64) -> AppResult<()> {
     let p = &v.probe;
     conn.execute(
         "INSERT INTO videos (id, dataset_id, file, original_name, bytes, format_name, codec, pix_fmt,
                              width, height, rotation, avg_frame_rate, r_frame_rate, packets,
-                             duration, every, imported_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
+                             duration, every, imported_at, range_start, range_end, dedup,
+                             skipped_similar)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,
+                 ?18, ?19, ?20, ?21)",
         params![
             v.id,
             v.dataset_id,
@@ -27,8 +29,12 @@ pub fn insert_video(conn: &Connection, v: &Staged, every: u32) -> AppResult<()> 
             p.r_frame_rate,
             p.packets as i64,
             p.duration,
-            every,
+            x.every,
             crate::domain::dataset::now_ms(),
+            x.range.0 as i64,
+            x.range.1 as i64,
+            x.diff.map(|_| x.dedup().to_string()),
+            skipped as i64,
         ],
     )?;
     Ok(())

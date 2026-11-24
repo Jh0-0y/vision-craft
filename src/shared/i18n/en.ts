@@ -401,6 +401,51 @@ export const en = {
     missingText:
       "To extract frames from a video, these must be installed. You can keep working while they download.",
     engine: "Training engine",
+    sheetTitle: "Add Video",
+    sheetInfo: (
+      name: string,
+      clock: string,
+      fps: number,
+      w: number,
+      h: number,
+      frames: number,
+    ) =>
+      `${name} · ${clock} · ${Math.round(fps * 100) / 100}fps · ${w}×${h} · ${frames.toLocaleString()} frames`,
+    range: "Range",
+    rangeStart: "Start",
+    rangeEnd: "End",
+    seconds: (clock: string) => `s (${clock})`,
+    rangeBad: "Start must come before End.",
+    rate: "Frames per Second",
+    rateOption: (r: number) => (r === 1 ? "1 fps (default)" : `${r} fps`),
+    rateAll: (fps: number) => `All Frames (${Math.round(fps * 100) / 100} fps)`,
+    maxFrames: "Max Frames",
+    maxBad: "Enter a whole number of 1 or more.",
+    similar: "Skip Similar Frames",
+    similarHelp:
+      "Frames almost the same as the last one, like a still scene, are not extracted.",
+    similarLevel: "How similar to skip",
+    similarLow: "Near-identical",
+    similarMid: "Normal",
+    similarHigh: "Loose",
+    estimate: (n: number, upTo: boolean) =>
+      upTo
+        ? `Up to ${n.toLocaleString()} images`
+        : `${n.toLocaleString()} images`,
+    estimateLine: (clock: string, every: number) =>
+      `1 in every ${every.toLocaleString()} frames over ${clock}`,
+    estimateCapped: "The interval was widened to fit Max Frames.",
+    estimateSimilar:
+      "Similar frames are skipped while extracting, so there may be fewer.",
+    sourceNote:
+      "Each extracted image keeps the video name, playback time and frame number as its source.",
+    addFrames: (n: number, upTo: boolean) =>
+      upTo
+        ? `Add Up to ${n.toLocaleString()} Frames`
+        : `Add ${n.toLocaleString()} Frames`,
+    progressSkipped: (n: number) => ` · ${n.toLocaleString()} similar skipped`,
+    doneSkipped: (n: number) =>
+      `${n.toLocaleString()} similar frames were skipped.`,
   },
   install: {
     ffmpeg: "Video tool (ffmpeg)",
@@ -978,6 +1023,7 @@ export const en = {
     open: "Auto-label",
     openSelected: "Auto-label Selected",
     openMenu: "Auto-label…",
+    openUnlabeled: "Auto-label Unlabeled",
     title: "Auto-label",
     desc: "A model adds boxes and the results come in unreviewed. People must review them before training uses them.",
     target: "Target Images",
@@ -1035,7 +1081,7 @@ export const en = {
     perClass: "Max Boxes per Class",
     noLimit: "No limit",
     batch: "Batch",
-    batchAuto: "Auto (Fit Memory)",
+    batchAuto: "Auto (8)",
     batchN: (n: number) => `${n} per batch`,
     batchNote:
       "Images sent to the GPU at once. Lower it if you get an out-of-memory error. With Tile, tiles are counted.",

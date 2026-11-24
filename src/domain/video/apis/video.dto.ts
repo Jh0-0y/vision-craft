@@ -26,7 +26,7 @@ export type Picked =
     };
 
 export type VideoOutcome =
-  | { kind: "done"; images: number }
+  | { kind: "done"; images: number; skipped: number }
   | { kind: "stopped" }
   | { kind: "failed"; reason: string };
 
@@ -37,4 +37,6 @@ export type VideoProgress = {
   done: number;
   total: number;
   saved: number;
+  /** Candidates skipped as too like the last saved frame. */
+  skipped: number;
 };

@@ -812,3 +812,76 @@ button.item:active {
   color: var(--danger);
   font-size: var(--type-caption-size);
 }
+
+/* v2 B4: S04 extraction options (prototype .timeline, .estimate). */
+.grow {
+  flex: 1;
+}
+
+.timeline {
+  position: relative;
+  height: 44px;
+  overflow: hidden;
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+}
+
+.timelineRange {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-right: 3px solid var(--accent);
+  border-left: 3px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.timelinePick {
+  position: absolute;
+  bottom: var(--space-1);
+  width: 2px;
+  height: 10px;
+  background: var(--accent-text);
+}
+
+.rangeRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+}
+
+.rangeField {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.rangeField input {
+  width: 88px;
+}
+
+.grid2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-4);
+}
+
+.similar {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
+}
+
+.estimate {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-lg);
+  background: var(--surface-sunken);
+}
+
+.estimate b {
+  font-size: var(--type-heading-size);
+  font-variant-numeric: tabular-nums;
+}

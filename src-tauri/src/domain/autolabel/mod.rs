@@ -541,6 +541,25 @@ impl Applier {
     }
 }
 
+/// Classes in `dataset_id` now, to tell which ones `prepare` made.
+pub fn class_ids(conn: &Connection, dataset_id: &str) -> AppResult<HashSet<String>> {
+    Ok(labeling::classes(conn, dataset_id)?
+        .into_iter()
+        .map(|c| c.id)
+        .collect())
+}
+
+/// The worker never started: the "New Class" classes `prepare` made go again (V3 review 2).
+/// Nothing uses them yet; a class something does use stays (foreign key).
+pub fn undo_new_classes(conn: &Connection, ids: &[String]) -> AppResult<()> {
+    for id in ids {
+        if let Err(e) = conn.execute("DELETE FROM classes WHERE id = ?1", [id]) {
+            log::warn!("autolabel: keeping new class {id}: {e}");
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -679,6 +698,78 @@ mod tests {
         );
         // Human labels were never touched.
         assert_eq!(revs(&conn, "human"), ["edit"]);
+    }
+
+    /// V3 review 4: a fake worker writes one batch, says so, and is stopped; the batch it wrote
+    /// stays as unreviewed auto revisions and nothing else is written.
+    #[test]
+    fn a_batch_written_before_a_stop_stays() {
+        use crate::domain::job::tests::{fast_runner, run_in, script};
+        use crate::domain::job::{Event, Status};
+        let (mut conn, ds, car) = env();
+        seed(&mut conn, &ds, &car);
+        let t = targets(&conn, &new(&ds, false, false)).unwrap(); // none, auto
+        let dir = tempfile::tempdir().unwrap();
+        let out = dir.path().join("out.jsonl");
+        let line = r#"{"id":0,"boxes":[{"cls":"car","xyxy":[1,2,11,12]}],"n":1}"#;
+        let runner = fast_runner();
+        let rx = run_in(
+            &runner,
+            dir.path(),
+            &script(&format!(
+                "printf '%s\\n' '{line}' > '{}'\necho '{{\"type\":\"progress\",\"job\":\"j\",\"seq\":1,\"stage\":\"write\"}}'\nexec /bin/sleep 30",
+                out.display()
+            )),
+        );
+        let mut a = Applier::new(out, t, HashMap::from([("car".into(), car)]));
+        let status = loop {
+            match rx.recv().unwrap() {
+                // As `start_autolabel` does: write the batch, then the user stops.
+                Event::Progress(p) if p["stage"] == "write" => {
+                    a.apply(&mut conn, false).unwrap();
+                    runner.stop();
+                }
+                Event::Status(s) if s.is_final() => break s,
+                _ => {}
+            }
+        };
+        assert_eq!(status, Status::Killed);
+        a.apply(&mut conn, true).unwrap();
+        assert_eq!((a.tally.done, a.tally.written), (1, 1));
+        assert_eq!(revs(&conn, "none"), ["auto"]);
+        let reviewed: bool = conn
+            .query_row("SELECT reviewed FROM images WHERE id = 'none'", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert!(!reviewed);
+        assert_eq!(
+            revs(&conn, "auto"),
+            ["auto"],
+            "the second target was never reached"
+        );
+    }
+
+    /// V3 review 2: "New Class" classes go again when the worker can't start; used ones stay.
+    #[test]
+    fn new_classes_are_undone() {
+        let (mut conn, ds, car) = env();
+        let before = class_ids(&conn, &ds).unwrap();
+        let person = labeling::create_class(&conn, &ds, "person").unwrap().id;
+        let made: Vec<String> = class_ids(&conn, &ds)
+            .unwrap()
+            .difference(&before)
+            .cloned()
+            .collect();
+        assert_eq!(made, std::slice::from_ref(&person));
+        labeling::save(&mut conn, "human", None, &[bx(&car, 0.0)], false).unwrap();
+        undo_new_classes(&conn, &[person, car.clone()]).unwrap();
+        let left: Vec<String> = labeling::classes(&conn, &ds)
+            .unwrap()
+            .into_iter()
+            .map(|c| c.name)
+            .collect();
+        assert_eq!(left, ["car"], "car has a shape and stays");
     }
 
     #[test]

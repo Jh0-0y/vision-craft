@@ -68,6 +68,14 @@ fn extracted(s: &Staged, every: u32) -> (Scratch, Vec<(u64, f64)>, Value) {
     (out, frames, result)
 }
 
+/// Every `n`-th frame of the whole 60-frame test video, nothing skipped.
+fn every(n: u32) -> Extract {
+    Extract {
+        every: n,
+        ..Extract::all(60)
+    }
+}
+
 fn count(conn: &Connection, sql: &str) -> i64 {
     conn.query_row(sql, [], |r| r.get(0)).unwrap()
 }
@@ -85,7 +93,7 @@ fn start_message_has_the_agreed_shape_and_checks_space() {
     let s = staged(&e, 90);
     let out = Path::new("/w/out");
     let free = 10 << 30;
-    let m = start_message(&s, 10, out, free).unwrap();
+    let m = start_message(&s, &every(10), out, free).unwrap();
     assert_eq!(m["kind"], "extract-frames");
     assert_eq!(m["video"], json!(s.path()));
     assert_eq!(m["every"], 10);
@@ -100,26 +108,97 @@ fn start_message_has_the_agreed_shape_and_checks_space() {
                "max_out_bytes": free - RESERVE, "min_free_bytes": RESERVE})
     );
     assert!(matches!(
-        start_message(&s, 0, out, free),
+        start_message(&s, &every(0), out, free),
         Err(AppError::InvalidInput(_))
     ));
-    assert!(matches!(
-        start_message(&s, 61, out, free),
-        Err(AppError::InvalidInput(_))
-    ));
+    // Range past the end, empty or backwards, and a level S04 doesn't offer are refused.
+    for bad in [
+        Extract {
+            range: (0, 61),
+            ..every(1)
+        },
+        Extract {
+            range: (30, 30),
+            ..every(1)
+        },
+        Extract {
+            range: (40, 30),
+            ..every(1)
+        },
+        Extract {
+            diff: Some(9),
+            ..every(1)
+        },
+    ] {
+        assert!(
+            matches!(
+                start_message(&s, &bad, out, free),
+                Err(AppError::InvalidInput(_))
+            ),
+            "{bad:?}"
+        );
+    }
+    assert_eq!(m["range"], json!([0, 60]));
+    assert_eq!(m["dedup"], Value::Null);
+    let x = Extract {
+        every: 30,
+        range: (15, 45),
+        diff: Some(8),
+    };
+    let m = start_message(&s, &x, out, free).unwrap();
+    assert_eq!(m["range"], json!([15, 45]));
+    assert_eq!(m["dedup"], json!({"method": "block-v1", "diff": 8}));
+    assert_eq!(x.count(), 1); // 15 only; 45 is past the end
     // 60 frames of 240×320×1.25 + 2 GiB reserve do not fit in 2 GiB.
     assert!(matches!(
-        start_message(&s, 1, out, RESERVE),
+        start_message(&s, &every(1), out, RESERVE),
         Err(AppError::NoSpace { .. })
     ));
     // mp4 with `nb_frames`: the worker checks it on open too (PM review 5).
     let mut s2 = staged(&e, 0);
     s2.probe.nb_frames = Some(59);
-    let m = start_message(&s2, 1, out, free).unwrap();
+    let m = start_message(&s2, &every(1), out, free).unwrap();
     assert_eq!(m["probe"]["frames"], 59);
     assert_eq!(m["probe"]["frames_from"], "nb_frames");
     // Rotated 90: frames are 240 wide.
     assert_eq!(s.info(free).width, 240);
+}
+
+/// ADR-011 decision 8: the range, `dedup` and the skipped count go into the video's record.
+#[test]
+fn register_records_the_extract_options() {
+    let mut e = env();
+    let s = staged(&e, 0);
+    let out = out_dir(&s).unwrap();
+    let frames = [(30, 1000.0), (45, 1500.0)];
+    for (i, _) in frames {
+        std::fs::write(out.path().join(format!("{i:08}.png")), "png").unwrap();
+    }
+    let result = json!({"stopped": false, "saved": 2, "width": 320, "height": 240,
+                        "skipped_similar": 3});
+    let x = Extract {
+        every: 15,
+        range: (0, 60),
+        diff: Some(16),
+    };
+    assert_eq!(
+        register(&mut e.conn, s, &x, &frames, &result, out.path()).unwrap(),
+        2
+    );
+    let row: (u32, i64, i64, String, i64) = e
+        .conn
+        .query_row(
+            "SELECT every, range_start, range_end, dedup, skipped_similar FROM videos",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+        )
+        .unwrap();
+    assert_eq!(row.0, 15);
+    assert_eq!((row.1, row.2, row.4), (0, 60, 3));
+    assert_eq!(
+        serde_json::from_str::<Value>(&row.3).unwrap(),
+        json!({"method": "block-v1", "diff": 16})
+    );
 }
 
 #[test]
@@ -136,7 +215,7 @@ fn register_moves_frames_and_records_number_and_time() {
     let (video, rel) = (s.path().to_path_buf(), s.rel());
     let (out, frames, result) = extracted(&s, 10);
     assert_eq!(
-        register(&mut e.conn, s, 10, &frames, &result, out.path()).unwrap(),
+        register(&mut e.conn, s, &every(10), &frames, &result, out.path()).unwrap(),
         6
     );
     drop(out);
@@ -182,7 +261,7 @@ fn a_bad_result_adds_nothing_and_leaves_no_files() {
     let video = s.path().to_path_buf();
     let (out, frames, mut result) = extracted(&s, 1);
     result["saved"] = json!(59);
-    assert!(register(&mut e.conn, s, 1, &frames, &result, out.path()).is_err());
+    assert!(register(&mut e.conn, s, &every(1), &frames, &result, out.path()).is_err());
     drop(out);
     assert!(!video.exists());
     assert_eq!(count(&e.conn, "SELECT count(*) FROM images"), 0);
@@ -197,7 +276,7 @@ fn a_missing_frame_rolls_back_the_moved_ones() {
     let s = staged(&e, 0);
     let (out, frames, result) = extracted(&s, 20);
     std::fs::remove_file(out.path().join("00000040.png")).unwrap();
-    assert!(register(&mut e.conn, s, 20, &frames, &result, out.path()).is_err());
+    assert!(register(&mut e.conn, s, &every(20), &frames, &result, out.path()).is_err());
     assert_eq!(count(&e.conn, "SELECT count(*) FROM images"), 0);
     let media = e.dir.path().join(MEDIA_DIR).join(&e.ds);
     assert_eq!(std::fs::read_dir(media).unwrap().count(), 0);
@@ -219,7 +298,7 @@ fn registered_frames_are_read_only_and_split_by_video() {
     for _ in 0..2 {
         let s = staged(&e, 0);
         let (out, frames, result) = extracted(&s, 20);
-        register(&mut e.conn, s, 20, &frames, &result, out.path()).unwrap();
+        register(&mut e.conn, s, &every(20), &frames, &result, out.path()).unwrap();
     }
     let files: Vec<String> = e
         .conn
@@ -387,6 +466,14 @@ fn stage_copies_checks_and_cleans_up_rejections() {
     }
 }
 
+/// Every `n`-th frame of the whole staged video, nothing skipped.
+fn real_every(s: &Staged, n: u32) -> Extract {
+    Extract {
+        every: n,
+        ..Extract::all(s.probe.packets)
+    }
+}
+
 /// Runs `extract-frames` in the real engine on a staged copy; returns status, result, frames.
 fn extract_real(
     real: &crate::domain::training::files::tests::Real,
@@ -442,7 +529,8 @@ fn real_video_import() {
         .unwrap()
         .unwrap_or_else(|p| panic!("{p:?}"));
         let out = out_dir(&s).unwrap();
-        let start = start_message(&s, every, out.path(), free).unwrap();
+        let x = real_every(&s, every);
+        let start = start_message(&s, &x, out.path(), free).unwrap();
         let (status, done, frames) = extract_real(&real, start, false);
         assert_eq!(status, Status::Done, "{name}");
         let done = done.unwrap();
@@ -456,7 +544,7 @@ fn real_video_import() {
         let (w, h) = s.frame_size();
         let before = count(&e.conn, "SELECT count(*) FROM images");
         assert_eq!(
-            register(&mut e.conn, s, every, &frames, &done, out.path()).unwrap() as u64,
+            register(&mut e.conn, s, &x, &frames, &done, out.path()).unwrap() as u64,
             want
         );
         let png: String = e
@@ -478,6 +566,53 @@ fn real_video_import() {
             want as i64
         );
     }
+    // v2 options (ADR-011 decision 8): a range in the middle, one in 3, similar frames skipped.
+    let s = stage(
+        &e.conn,
+        e.dir.path(),
+        &e.ds,
+        &samples.join("rot.mp4"),
+        &exe,
+        free,
+    )
+    .unwrap()
+    .unwrap_or_else(|p| panic!("{p:?}"));
+    let x = Extract {
+        every: 3,
+        range: (5, s.probe.packets - 5),
+        diff: Some(8),
+    };
+    let out = out_dir(&s).unwrap();
+    let start = start_message(&s, &x, out.path(), free).unwrap();
+    let (status, done, frames) = extract_real(&real, start, false);
+    assert_eq!(status, Status::Done);
+    let done = done.unwrap();
+    let skipped = done["skipped_similar"].as_u64().unwrap();
+    assert_eq!(
+        frames.len() as u64 + skipped,
+        x.count(),
+        "every candidate saved or skipped"
+    );
+    assert!(
+        frames
+            .iter()
+            .all(|(i, _)| (x.range.0..x.range.1).contains(i) && (i - x.range.0).is_multiple_of(3))
+    );
+    eprintln!(
+        "rot.mp4 range+dedup: {} saved, {skipped} skipped",
+        frames.len()
+    );
+    register(&mut e.conn, s, &x, &frames, &done, out.path()).unwrap();
+    let rec: (i64, i64, i64) = e
+        .conn
+        .query_row(
+            "SELECT range_start, range_end, skipped_similar FROM videos ORDER BY rowid DESC",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!(rec, (5, x.range.1 as i64, skipped as i64));
+
     // Stopped mid-way: no frames left behind, nothing recorded, the copy goes.
     let before = count(&e.conn, "SELECT count(*) FROM images");
     let s = stage(
@@ -491,7 +626,7 @@ fn real_video_import() {
     .unwrap()
     .unwrap_or_else(|p| panic!("{p:?}"));
     let out = out_dir(&s).unwrap();
-    let start = start_message(&s, 1, out.path(), free).unwrap();
+    let start = start_message(&s, &Extract::all(s.probe.packets), out.path(), free).unwrap();
     let (status, done, _) = extract_real(&real, start, true);
     assert_eq!(status, Status::Done);
     assert_eq!(done.unwrap()["stopped"], true);
