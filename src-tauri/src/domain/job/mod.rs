@@ -504,7 +504,7 @@ pub(crate) mod tests {
         rx
     }
 
-    fn spec_in(dir: &Path, script: &str) -> Spec {
+    pub(crate) fn spec_in(dir: &Path, script: &str) -> Spec {
         let path = dir.join("worker.sh");
         std::fs::write(&path, script).unwrap();
         Spec {

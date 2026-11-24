@@ -13,7 +13,6 @@ import {
   extractOf,
   frameAt,
   hms,
-  interval,
   keepFrames,
   timeOf,
 } from "./video.ts";
@@ -39,16 +38,6 @@ test("estimate keeps frames 0, N, 2N… and checks the reserve", () => {
   });
   assert.equal(estimate(info(1e12), 7).count, 1080);
   assert.equal(estimate(info(RESERVE + 7_559_999), 1).fits, false);
-});
-
-test("interval takes whole numbers within 1..frames", () => {
-  assert.deepEqual(interval("all", 7.5, 100), { every: 1, ok: true });
-  assert.deepEqual(interval("every", 10, 100), { every: 10, ok: true });
-  assert.deepEqual(interval("every", 100, 100), { every: 100, ok: true });
-  assert.deepEqual(interval("every", 2.5, 100), { every: 2, ok: false });
-  assert.deepEqual(interval("every", 0, 100), { every: 1, ok: false });
-  assert.deepEqual(interval("every", NaN, 100), { every: 1, ok: false });
-  assert.deepEqual(interval("every", 500, 100), { every: 100, ok: false });
 });
 
 test("hms splits seconds", () => {

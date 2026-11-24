@@ -12,16 +12,6 @@ export function estimate(info: VideoInfo, every: number, frames = info.frames) {
   return { count, bytes, fits: bytes + RESERVE <= info.free };
 }
 
-/** S04's interval: every frame (`all`) or every `n`-th, kept within 1..frames. `ok` is false
- * for a fraction or a number out of range, which can't start. */
-export function interval(mode: "all" | "every", n: number, frames: number) {
-  const ok = mode === "all" || (Number.isInteger(n) && n >= 1 && n <= frames);
-  const every =
-    mode === "all" ? 1 : Math.min(Math.max(1, Math.trunc(n) || 1), frames);
-
-  return { every, ok };
-}
-
 /** "Skip Similar Frames" levels → the worker's block-v1 `diff` (Rust `video::DIFFS`). Set without
  * evaluation: 8 is the worker's default, 4 and 16 halve and double it. */
 export const SIMILAR = { low: 4, mid: 8, high: 16 } as const;

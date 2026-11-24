@@ -352,35 +352,12 @@ export const en = {
   /** Keyed by `AppError.code` (src-tauri/src/shared/error.rs). */
   video: {
     open: "Import Video…",
-    title: "Import Video",
-    into: (dataset: string) => `Adds frames to ${dataset} as images`,
-    file: "File",
-    info: "Info",
-    infoLine: (
-      w: number,
-      h: number,
-      fps: number,
-      hh: number,
-      mm: number,
-      ss: number,
-      frames: number,
-    ) =>
-      `${w} × ${h} · ${Math.round(fps * 100) / 100}fps · ${hh ? `${hh}h ` : ""}${mm}m ${ss}s · ${frames.toLocaleString()} frames`,
-    interval: "Frame interval",
-    all: (n: number) => `Every frame · ${n.toLocaleString()}`,
-    everyOption: "Use an interval",
-    everyLabel: "Interval (frames)",
-    everyBad: (max: number) =>
-      `Enter a whole number from 1 to ${max.toLocaleString()}.`,
-    count: (n: number) => `About ${n.toLocaleString()}`,
-    countLabel: "images to add",
     sizeLabel: "saved as PNG (lossless)",
     freeLabel: "free in the workspace",
     noSpace:
       "Not enough space in the workspace. Use a larger interval or free up space.",
     allWarn:
       "Neighbouring frames are nearly the same, so adding all of them greatly increases labeling work. Consider an interval.",
-    note: "The interval is recorded with the dataset. Each frame keeps its time in the original.",
     cancel: "Cancel",
     start: (n: number) => `Add ${n.toLocaleString()}`,
     rejectedTitle: (name: string) => `Can't open ${name}.`,

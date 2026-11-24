@@ -2,7 +2,7 @@
 
 use super::{Applier, Groups, ModelRef, NewAutolabel, Scope};
 use crate::app::state::AppState;
-use crate::domain::job::{Event, Runner, Status, commands as jobs};
+use crate::domain::job::{Event, Runner, commands as jobs};
 use crate::domain::run::commands::{JOB_PROGRESS, JOB_STATUS};
 use crate::domain::workspace::{self, commands::Busy, with_conn, with_conn_mut};
 use crate::domain::{components, dataset, engine};
@@ -80,7 +80,10 @@ pub fn start_autolabel(app: AppHandle, new: NewAutolabel) -> AppResult<Started> 
     let (dir, applier, ending) = match launched {
         Ok(l) => l,
         Err(e) => {
-            if let Err(u) = with_conn(&state.workspace, |_, c| super::undo_new_classes(c, &made)) {
+            if let Err(u) = with_conn_mut(&state.workspace, |_, c| {
+                super::undo_new_classes(c, &made);
+                Ok(())
+            }) {
                 log::warn!("autolabel {id}: new classes stay: {u}");
             }
             return Err(e);
@@ -90,34 +93,20 @@ pub fn start_autolabel(app: AppHandle, new: NewAutolabel) -> AppResult<Started> 
     let al_id = id.clone();
     std::thread::spawn(move || {
         let _busy = busy;
-        let (mut status, result) = ending.wait();
-        let stopped =
-            matches!(status, Status::Killed) || result.is_some_and(|r| r["stopped"] == true);
-        let mut a = applier.lock().unwrap();
-        let (applier, c) = &mut *a;
-        if let Err(e) = applier.apply(c, true) {
-            log::error!("autolabel {al_id}: writing results failed: {e}");
-            status = Status::Failed {
-                code: "internal".into(),
-                message: e.to_string(),
-                fields: Default::default(),
-            };
-        }
+        // A worker that starts and fails at once (bad start, weights refused) also takes its
+        // "New Class" classes back (V4 review 3).
+        let (status, stopped, tally) = super::finish(ending, &applier, &made);
         drop(dir);
         let _ = app.emit(
             JOB_STATUS,
             json!({ "autolabelId": al_id, "status": status, "stopped": stopped,
-                    "tally": applier.tally }),
+                    "tally": tally }),
         );
     });
     Ok(Started { id, total })
 }
 
-type Launched = (
-    Scratch,
-    Arc<Mutex<(Applier, rusqlite::Connection)>>,
-    crate::domain::job::Ending,
-);
+type Launched = (Scratch, super::Shared, crate::domain::job::Ending);
 
 /// Writes the image list, opens the results connection and starts the worker.
 fn launch(
@@ -153,17 +142,10 @@ fn launch(
         let (app, applier, al_id) = (app.clone(), applier.clone(), id.to_owned());
         move |e: &Event| {
             let Event::Progress(m) = e else { return };
-            let mut a = applier.lock().unwrap();
-            let (applier, c) = &mut *a;
-            // A batch was flushed: write it now so a crash or stop keeps it (PM 13:51).
-            if m.get("stage").and_then(|s| s.as_str()) == Some("write")
-                && let Err(e) = applier.apply(c, false)
-            {
-                log::error!("autolabel {al_id}: writing results failed: {e}");
-            }
+            let tally = super::on_progress(&applier, m);
             let mut m = m.clone();
             m.insert("autolabelId".into(), al_id.clone().into());
-            m.insert("tally".into(), json!(applier.tally));
+            m.insert("tally".into(), json!(tally));
             let _ = app.emit(JOB_PROGRESS, m);
         }
     };

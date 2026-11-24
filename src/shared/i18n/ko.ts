@@ -335,34 +335,11 @@ export const ko: Dict = {
   },
   video: {
     open: "동영상 넣기…",
-    title: "동영상 넣기",
-    into: (dataset: string) => `${dataset}에 프레임을 이미지로 넣습니다`,
-    file: "파일",
-    info: "정보",
-    infoLine: (
-      w: number,
-      h: number,
-      fps: number,
-      hh: number,
-      mm: number,
-      ss: number,
-      frames: number,
-    ) =>
-      `${w} × ${h} · ${Math.round(fps * 100) / 100}fps · ${hh ? `${hh}시간 ` : ""}${mm}분 ${ss}초 · ${frames.toLocaleString()}프레임`,
-    interval: "프레임 간격",
-    all: (n: number) => `모든 프레임 · ${n.toLocaleString()}장`,
-    everyOption: "간격 두기",
-    everyLabel: "간격(프레임)",
-    everyBad: (max: number) =>
-      `1~${max.toLocaleString()} 사이의 정수를 넣으세요.`,
-    count: (n: number) => `약 ${n.toLocaleString()}장`,
-    countLabel: "넣을 이미지",
     sizeLabel: "PNG로 저장(무손실)",
     freeLabel: "작업 폴더 남은 공간",
     noSpace: "작업 폴더 공간이 모자랍니다. 간격을 늘리거나 공간을 비워 주세요.",
     allWarn:
       "이웃한 프레임은 거의 같아서, 모두 넣으면 라벨링할 양이 크게 늘어납니다. 간격을 두는 것도 생각해 보세요.",
-    note: "고른 간격은 데이터셋에 기록합니다. 프레임마다 원본에서의 시각을 함께 남깁니다.",
     cancel: "취소",
     start: (n: number) => `${n.toLocaleString()}장 넣기`,
     rejectedTitle: (name: string) => `${name}를 열 수 없습니다.`,
@@ -402,14 +379,12 @@ export const ko: Dict = {
     maxBad: "1 이상의 정수를 넣으세요.",
     similar: "Skip Similar Frames",
     similarHelp: "멈춰 있는 장면처럼 앞 장과 거의 같은 프레임은 뽑지 않습니다.",
-    similarLevel: "얼마나 비슷하면 건너뛸지",
+    similarLevel: "How similar to skip",
     similarLow: "Near-identical",
     similarMid: "Normal",
     similarHigh: "Loose",
     estimate: (n: number, upTo: boolean) =>
-      upTo
-        ? `최대 ${n.toLocaleString()} images`
-        : `${n.toLocaleString()} images`,
+      upTo ? `최대 ${n.toLocaleString()}장` : `${n.toLocaleString()}장`,
     estimateLine: (clock: string, every: number) =>
       `구간 ${clock}에서 ${every.toLocaleString()}프레임마다 1장`,
     estimateCapped: "Max Frames에 맞춰 간격을 넓혔습니다.",

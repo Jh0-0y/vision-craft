@@ -282,6 +282,20 @@ pub fn delete_class(conn: &mut Connection, class_id: &str) -> AppResult<usize> {
     Ok(n)
 }
 
+/// Deletes a class nothing uses (hidden images too), as [`delete_class`] would; a used class
+/// stays. Returns whether it was deleted.
+pub fn delete_unused_class(conn: &mut Connection, class_id: &str) -> AppResult<bool> {
+    let tx = conn.transaction()?;
+    let ds = live_class(&tx, class_id)?;
+    if !repository::images_with_class(&tx, class_id)?.is_empty() {
+        return Ok(false);
+    }
+    repository::mark_class_deleted(&tx, class_id, now_ms())?;
+    dataset::bump_change_no(&tx, &ds)?;
+    tx.commit()?;
+    Ok(true)
+}
+
 /// Moves every shape of `from` to `into` (new revisions) and deletes `from`.
 /// Returns how many images changed.
 pub fn merge_class(conn: &mut Connection, from: &str, into: &str) -> AppResult<usize> {
@@ -555,6 +569,45 @@ mod tests {
             class_id: cls.into(),
             geom: Geom::Box { x, y, w, h },
         }
+    }
+
+    /// V4 review 3: a class nothing uses is marked deleted (row kept, change_no bumped); one a
+    /// hidden image uses stays.
+    #[test]
+    fn delete_unused_class_keeps_used_ones() {
+        let mut e = env();
+        save(
+            &mut e.conn,
+            "a",
+            None,
+            &[bx(&e.cls, 0.0, 0.0, 5.0, 5.0)],
+            false,
+        )
+        .unwrap();
+        e.conn
+            .execute("UPDATE images SET hidden_at = 1 WHERE id = 'a'", [])
+            .unwrap();
+        let free = create_class(&e.conn, &e.ds, "person").unwrap().id;
+        let before = change_no(&e.conn);
+        assert!(!delete_unused_class(&mut e.conn, &e.cls).unwrap());
+        assert_eq!(change_no(&e.conn), before);
+        assert!(delete_unused_class(&mut e.conn, &free).unwrap());
+        assert_eq!(change_no(&e.conn), before + 1);
+        let deleted: Option<i64> = e
+            .conn
+            .query_row(
+                "SELECT deleted_at FROM classes WHERE id = ?1",
+                [&free],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(deleted.is_some());
+        // The name is free again (labels.md: names clash among live classes only).
+        create_class(&e.conn, &e.ds, "person").unwrap();
+        assert!(
+            delete_unused_class(&mut e.conn, &free).is_err(),
+            "already deleted"
+        );
     }
 
     fn change_no(conn: &Connection) -> i64 {

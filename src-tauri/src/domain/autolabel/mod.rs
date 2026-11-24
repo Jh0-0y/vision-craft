@@ -549,15 +549,59 @@ pub fn class_ids(conn: &Connection, dataset_id: &str) -> AppResult<HashSet<Strin
         .collect())
 }
 
-/// The worker never started: the "New Class" classes `prepare` made go again (V3 review 2).
-/// Nothing uses them yet; a class something does use stays (foreign key).
-pub fn undo_new_classes(conn: &Connection, ids: &[String]) -> AppResult<()> {
+/// The run wrote nothing: the "New Class" classes `prepare` made go again (V3 review 2, V4
+/// review 3), marked deleted as labels.md says. A class something uses stays.
+pub fn undo_new_classes(conn: &mut Connection, ids: &[String]) {
     for id in ids {
-        if let Err(e) = conn.execute("DELETE FROM classes WHERE id = ?1", [id]) {
-            log::warn!("autolabel: keeping new class {id}: {e}");
+        match labeling::delete_unused_class(conn, id) {
+            Ok(true) => {}
+            Ok(false) => log::info!("autolabel: new class {id} is used and stays"),
+            Err(e) => log::warn!("autolabel: keeping new class {id}: {e}"),
         }
     }
-    Ok(())
+}
+
+/// The applier and its own connection, shared by the progress handler and [`finish`].
+pub type Shared = std::sync::Arc<std::sync::Mutex<(Applier, Connection)>>;
+
+/// A progress message came: when it says a batch was flushed, write it now so a crash or a
+/// stop keeps it (PM 13:51).
+pub fn on_progress(shared: &Shared, m: &Map<String, Value>) -> Tally {
+    let mut a = shared.lock().unwrap();
+    let (applier, c) = &mut *a;
+    if m.get("stage").and_then(|s| s.as_str()) == Some("write")
+        && let Err(e) = applier.apply(c, false)
+    {
+        log::error!("autolabel: writing results failed: {e}");
+    }
+    applier.tally
+}
+
+/// The worker ended: the last write (also after a stop or a kill), then the "New Class"
+/// classes go again when the run wrote nothing and did not finish. Returns the final status,
+/// whether it was stopped and the tally.
+pub fn finish(
+    ending: crate::domain::job::Ending,
+    shared: &Shared,
+    made: &[String],
+) -> (crate::domain::job::Status, bool, Tally) {
+    use crate::domain::job::Status;
+    let (mut status, result) = ending.wait();
+    let stopped = matches!(status, Status::Killed) || result.is_some_and(|r| r["stopped"] == true);
+    let mut a = shared.lock().unwrap();
+    let (applier, c) = &mut *a;
+    if let Err(e) = applier.apply(c, true) {
+        log::error!("autolabel: writing results failed: {e}");
+        status = Status::Failed {
+            code: "internal".into(),
+            message: e.to_string(),
+            fields: Default::default(),
+        };
+    }
+    if status != Status::Done && applier.tally.written == 0 {
+        undo_new_classes(c, made);
+    }
+    (status, stopped, applier.tally)
 }
 
 #[cfg(test)]
@@ -700,43 +744,82 @@ mod tests {
         assert_eq!(revs(&conn, "human"), ["edit"]);
     }
 
-    /// V3 review 4: a fake worker writes one batch, says so, and is stopped; the batch it wrote
-    /// stays as unreviewed auto revisions and nothing else is written.
+    /// A fake worker through the same handlers `start_autolabel` uses.
+    fn fake_run(
+        conn: Connection,
+        dir: &Path,
+        t: Vec<Target>,
+        names: HashMap<String, String>,
+        body: &str,
+        stop_on_write: bool,
+    ) -> (
+        crate::domain::job::Ending,
+        Shared,
+        crate::domain::job::Runner,
+    ) {
+        use crate::domain::job::Event;
+        use crate::domain::job::tests::{fast_runner, script, spec_in};
+        let out = dir.join("out.jsonl");
+        let shared: Shared = std::sync::Arc::new(std::sync::Mutex::new((
+            Applier::new(out.clone(), t, names),
+            conn,
+        )));
+        let runner = fast_runner();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let tx = std::sync::Mutex::new(tx);
+        let on = shared.clone();
+        let ending = runner
+            .start_waiting(
+                spec_in(
+                    dir,
+                    &script(&body.replace("OUT", &out.display().to_string())),
+                ),
+                move |e| {
+                    if let Event::Progress(m) = e {
+                        on_progress(&on, m);
+                        if m["stage"] == "write" {
+                            let _ = tx.lock().unwrap().send(());
+                        }
+                    }
+                },
+            )
+            .unwrap();
+        if stop_on_write {
+            rx.recv().unwrap(); // the batch is written; now the user stops
+            runner.stop();
+        }
+        (ending, shared, runner)
+    }
+
+    /// V3 review 4, V4 review 2: a fake worker writes one batch, says so, and is stopped; the
+    /// batch stays as unreviewed auto revisions and the last write after the kill runs too.
+    #[cfg(unix)]
     #[test]
     fn a_batch_written_before_a_stop_stays() {
-        use crate::domain::job::tests::{fast_runner, run_in, script};
-        use crate::domain::job::{Event, Status};
+        use crate::domain::job::Status;
         let (mut conn, ds, car) = env();
         seed(&mut conn, &ds, &car);
         let t = targets(&conn, &new(&ds, false, false)).unwrap(); // none, auto
         let dir = tempfile::tempdir().unwrap();
-        let out = dir.path().join("out.jsonl");
-        let line = r#"{"id":0,"boxes":[{"cls":"car","xyxy":[1,2,11,12]}],"n":1}"#;
-        let runner = fast_runner();
-        let rx = run_in(
-            &runner,
-            dir.path(),
-            &script(&format!(
-                "printf '%s\\n' '{line}' > '{}'\necho '{{\"type\":\"progress\",\"job\":\"j\",\"seq\":1,\"stage\":\"write\"}}'\nexec /bin/sleep 30",
-                out.display()
-            )),
+        let first = r#"{"id":0,"boxes":[{"cls":"car","xyxy":[1,2,11,12]}],"n":1}"#;
+        // The second result is cut (no newline yet): only the last write after the kill reads it.
+        let second = r#"{"id":1,"boxes":[{"cls":"car","xyxy":[1,2,11,12]}],"n":1}"#;
+        let body = format!(
+            "printf '%s\\n%s' '{first}' '{second}' > 'OUT'\necho '{{\"type\":\"progress\",\"job\":\"j\",\"seq\":1,\"stage\":\"write\"}}'\nexec /bin/sleep 30"
         );
-        let mut a = Applier::new(out, t, HashMap::from([("car".into(), car)]));
-        let status = loop {
-            match rx.recv().unwrap() {
-                // As `start_autolabel` does: write the batch, then the user stops.
-                Event::Progress(p) if p["stage"] == "write" => {
-                    a.apply(&mut conn, false).unwrap();
-                    runner.stop();
-                }
-                Event::Status(s) if s.is_final() => break s,
-                _ => {}
-            }
-        };
-        assert_eq!(status, Status::Killed);
-        a.apply(&mut conn, true).unwrap();
-        assert_eq!((a.tally.done, a.tally.written), (1, 1));
-        assert_eq!(revs(&conn, "none"), ["auto"]);
+        let (ending, shared, _runner) = fake_run(
+            conn,
+            dir.path(),
+            t,
+            HashMap::from([("car".into(), car)]),
+            &body,
+            true,
+        );
+        let (status, stopped, tally) = finish(ending, &shared, &[]);
+        assert_eq!((status, stopped), (Status::Killed, true));
+        assert_eq!((tally.done, tally.written), (2, 2));
+        let conn = &shared.lock().unwrap().1;
+        assert_eq!(revs(conn, "none"), ["auto"]);
         let reviewed: bool = conn
             .query_row("SELECT reviewed FROM images WHERE id = 'none'", [], |r| {
                 r.get(0)
@@ -744,10 +827,52 @@ mod tests {
             .unwrap();
         assert!(!reviewed);
         assert_eq!(
-            revs(&conn, "auto"),
-            ["auto"],
-            "the second target was never reached"
+            revs(conn, "auto"),
+            ["auto", "auto"],
+            "written after the kill"
         );
+    }
+
+    /// V4 review 3: a worker that starts and fails at once takes its "New Class" back (marked
+    /// deleted, row kept); one that finished keeps it.
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_start_takes_new_classes_back() {
+        use crate::domain::job::Status;
+        for (body, kept) in [
+            (
+                r#"echo '{"type":"failed","job":"j","seq":1,"code":"bad_start","message":"weights refused"}'"#,
+                false,
+            ),
+            (
+                r#"echo '{"type":"done","job":"j","seq":1,"result":{}}'"#,
+                true,
+            ),
+        ] {
+            let (conn, ds, _) = env();
+            let person = labeling::create_class(&conn, &ds, "person").unwrap().id;
+            let t = targets(&conn, &new(&ds, false, false)).unwrap();
+            let dir = tempfile::tempdir().unwrap();
+            let names = HashMap::from([("person".into(), person.clone())]);
+            let (ending, shared, _r) = fake_run(conn, dir.path(), t, names, body, false);
+            let (status, _, _) = finish(ending, &shared, std::slice::from_ref(&person));
+            assert_eq!(status == Status::Done, kept, "{status:?}");
+            let conn = &shared.lock().unwrap().1;
+            let live: Vec<String> = labeling::classes(conn, &ds)
+                .unwrap()
+                .into_iter()
+                .map(|c| c.name)
+                .collect();
+            assert_eq!(live.contains(&"person".to_string()), kept);
+            let rows: i64 = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM classes WHERE id = ?1",
+                    [&person],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(rows, 1, "deleted_at only, the row stays");
+        }
     }
 
     /// V3 review 2: "New Class" classes go again when the worker can't start; used ones stay.
@@ -763,7 +888,7 @@ mod tests {
             .collect();
         assert_eq!(made, std::slice::from_ref(&person));
         labeling::save(&mut conn, "human", None, &[bx(&car, 0.0)], false).unwrap();
-        undo_new_classes(&conn, &[person, car.clone()]).unwrap();
+        undo_new_classes(&mut conn, &[person, car.clone()]);
         let left: Vec<String> = labeling::classes(&conn, &ds)
             .unwrap()
             .into_iter()
