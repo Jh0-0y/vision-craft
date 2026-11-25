@@ -42,6 +42,18 @@ pub enum Problem {
     BadDataYaml,
     /// No image under an `images` folder.
     NoImages,
+    /// The zip can't be read, or holds a kind of compression the app doesn't read.
+    BadZip,
+}
+
+impl Problem {
+    /// The class names are missing or unreadable: the user names the classes instead (UI-14 ②).
+    pub fn names_only(self) -> bool {
+        matches!(
+            self,
+            Self::NoDataYaml | Self::BadDataYaml | Self::BadClassesTxt
+        )
+    }
 }
 
 /// A box in YOLO form: class number, then center and size relative to the upright image.
@@ -96,18 +108,41 @@ pub struct Summary {
     pub other_shape_lines: usize,
 }
 
+/// Images whose usable boxes have exactly these class numbers (sorted): lets the page count
+/// Objects and Empty again when classes are ignored.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct BoxSet {
+    pub classes: Vec<usize>,
+    pub images: usize,
+}
+
 #[derive(Debug, Clone)]
 pub struct Scan {
-    /// The chosen folder, recorded with the import.
-    pub root: PathBuf,
+    /// The chosen folder or zip, recorded with the import.
+    pub origin: PathBuf,
     pub classes: Vec<YoloClass>,
+    /// Why there are no class names; the classes then come from the numbers in the labels and
+    /// have empty names.
+    pub names_problem: Option<Problem>,
     pub items: Vec<Item>,
     pub summary: Summary,
+    pub box_sets: Vec<BoxSet>,
+    /// A zip's unpacked copy, deleted with the last clone of the scan (kept only for its drop).
+    #[allow(dead_code)]
+    pub unpacked: Option<std::sync::Arc<crate::shared::copy_in::Scratch>>,
 }
 
 pub fn scan(root: &Path) -> Result<Scan, Problem> {
-    let names = read_names(root)?;
+    let (names, names_problem) = match read_names(root) {
+        Ok(n) => (Some(n), None),
+        Err(p) if p.names_only() => (None, Some(p)),
+        Err(p) => return Err(p),
+    };
+    // Without names any class number counts; the classes are those the labels use.
+    let limit = names.as_ref().map_or(MAX_CLASSES, Vec::len);
     let mut classes: Vec<YoloClass> = names
+        .unwrap_or_default()
         .into_iter()
         .enumerate()
         .map(|(index, name)| YoloClass {
@@ -116,6 +151,7 @@ pub fn scan(root: &Path) -> Result<Scan, Problem> {
             boxes: 0,
         })
         .collect();
+    let mut sets: BTreeMap<Vec<usize>, usize> = BTreeMap::new();
     let mut summary = Summary::default();
     let mut items = Vec::new();
     let files = import::expand(&[root.to_path_buf()]);
@@ -131,7 +167,7 @@ pub fn scan(root: &Path) -> Result<Scan, Problem> {
             continue;
         };
         let label_path = dirs.find(label_path);
-        let label = read_labels(&label_path, classes.len(), &mut summary);
+        let label = read_labels(&label_path, limit, &mut summary);
         summary.images += 1;
         match &label {
             LabelFile::Missing => summary.missing_labels += 1,
@@ -140,8 +176,20 @@ pub fn scan(root: &Path) -> Result<Scan, Problem> {
             LabelFile::Boxes(b) => {
                 summary.with_boxes += 1;
                 for x in b {
+                    while classes.len() <= x.class {
+                        let index = classes.len();
+                        classes.push(YoloClass {
+                            index,
+                            name: String::new(),
+                            boxes: 0,
+                        });
+                    }
                     classes[x.class].boxes += 1;
                 }
+                let mut set: Vec<usize> = b.iter().map(|x| x.class).collect();
+                set.sort_unstable();
+                set.dedup();
+                *sets.entry(set).or_default() += 1;
             }
         }
         items.push(Item { image, label });
@@ -150,10 +198,16 @@ pub fn scan(root: &Path) -> Result<Scan, Problem> {
         return Err(Problem::NoImages);
     }
     Ok(Scan {
-        root: root.to_path_buf(),
+        origin: root.to_path_buf(),
         classes,
+        names_problem,
         items,
         summary,
+        box_sets: sets
+            .into_iter()
+            .map(|(classes, images)| BoxSet { classes, images })
+            .collect(),
+        unpacked: None,
     })
 }
 
@@ -355,10 +409,11 @@ pub fn to_pixels(b: &YoloBox, width: u32, height: u32) -> Option<(f64, f64, f64,
 }
 
 /// First labels for an imported image: `(shapes, negative)`, or `None` to leave it unlabeled.
-/// `class_ids[n]` is the class for YOLO class number `n`.
+/// `class_ids[n]` is the class for YOLO class number `n`, `None` when the user ignores it: its
+/// boxes are left out, and a file with nothing but ignored boxes makes the image negative.
 pub fn first_labels(
     label: &LabelFile,
-    class_ids: &[String],
+    class_ids: &[Option<String>],
     width: u32,
     height: u32,
     negative_when_missing: bool,
@@ -367,12 +422,19 @@ pub fn first_labels(
         LabelFile::Empty => Some((Vec::new(), true)),
         LabelFile::Missing => negative_when_missing.then(|| (Vec::new(), true)),
         LabelFile::Boxes(boxes) => {
-            let shapes: Vec<Shape> = boxes
+            let kept: Vec<(&YoloBox, &String)> = boxes
                 .iter()
-                .filter_map(|b| {
+                .filter_map(|b| Some((b, class_ids.get(b.class)?.as_ref()?)))
+                .collect();
+            if !boxes.is_empty() && kept.is_empty() {
+                return Some((Vec::new(), true));
+            }
+            let shapes: Vec<Shape> = kept
+                .into_iter()
+                .filter_map(|(b, class_id)| {
                     let (x, y, w, h) = to_pixels(b, width, height)?;
                     Some(Shape {
-                        class_id: class_ids[b.class].clone(),
+                        class_id: class_id.clone(),
                         geom: Geom::Box { x, y, w, h },
                     })
                 })
@@ -397,7 +459,7 @@ pub struct Options {
 fn incoming(
     conn: &Connection,
     item: &Item,
-    class_ids: &[String],
+    class_ids: &[Option<String>],
     image_id: &str,
     opts: Options,
 ) -> AppResult<Option<(Vec<Shape>, bool)>> {
@@ -412,15 +474,16 @@ fn incoming(
 }
 
 /// Imports `scan` into `dataset_id`, recording the import (ADR-011 decision 1) when it wrote an
-/// image or labels. `class_ids[n]` is the class for YOLO class number `n`. Runs on its own
-/// connection like [`import::run`].
+/// image or labels. `class_ids[n]` is the class for YOLO class number `n` (`None`: ignored).
+/// Runs on its own connection like [`import::run`]. The result lists the existing images whose
+/// labels it wrote (`Progress::changed`).
 #[allow(clippy::too_many_arguments)]
 pub fn import(
     root: &Path,
     conn: &mut Connection,
     dataset_id: &str,
     scan: &Scan,
-    class_ids: &[String],
+    class_ids: &[Option<String>],
     opts: Options,
     cancel: &AtomicBool,
     mut progress: impl FnMut(&Progress),
@@ -428,9 +491,12 @@ pub fn import(
     // Images from before hashes existed must be found too.
     import::fill_hashes(root, conn, Some(dataset_id))?;
     let import_id = super::new_id();
-    repository::insert_import(conn, &import_id, dataset_id, &scan.root.to_string_lossy())?;
+    repository::insert_import(conn, &import_id, dataset_id, &scan.origin.to_string_lossy())?;
     let files: Vec<PathBuf> = scan.items.iter().map(|i| i.image.clone()).collect();
     let mut committed = 0;
+    // shortcut: an ID from a batch rolled back by cancel stays listed (it only widens Show
+    // Changed); track per batch if that ever matters.
+    let mut changed = Vec::new();
     let result = import::run(
         root,
         conn,
@@ -454,7 +520,7 @@ pub fn import(
                 }
                 return Ok(Applied::None);
             }
-            Ok(match labeling::judge(&labeling::get(c, id)?, new) {
+            let applied = match labeling::judge(&labeling::get(c, id)?, new) {
                 Judged::Unchanged => Applied::Unchanged,
                 Judged::Attach => {
                     write(new.expect("attach has labels"))?;
@@ -465,7 +531,11 @@ pub fn import(
                     Applied::Replaced
                 }
                 Judged::Differ => Applied::Differ,
-            })
+            };
+            if matches!(applied, Applied::Attached | Applied::Replaced) {
+                changed.push(id.to_owned());
+            }
+            Ok(applied)
         },
     );
     // Labels point at the row; images don't, so keep it for new images even without labels.
@@ -477,7 +547,7 @@ pub fn import(
     if !wrote && let Err(e) = repository::delete_import_if_unused(conn, &import_id) {
         log::warn!("dropping the empty import record failed: {e}");
     }
-    result
+    result.map(|p| Progress { changed, ..p })
 }
 
 /// Preview counts against a dataset, with classes connected by name (the preview's default).
@@ -519,14 +589,16 @@ pub fn compare(
         .map(|c| (c.name, c.id))
         .collect();
     // A class not in the dataset gets an ID no current label can have.
-    let class_ids: Vec<String> = scan
+    let class_ids: Vec<Option<String>> = scan
         .classes
         .iter()
         .map(|c| {
-            by_name
-                .get(c.name.trim())
-                .cloned()
-                .unwrap_or_else(|| format!("\0{}", c.name))
+            Some(
+                by_name
+                    .get(c.name.trim())
+                    .cloned()
+                    .unwrap_or_else(|| format!("\0{}", c.name)),
+            )
         })
         .collect();
     let mut a = Against::default();
@@ -720,7 +792,10 @@ mod tests {
             &ds,
             &[labeling::ClassTarget::New { name: "car".into() }],
         )
-        .unwrap();
+        .unwrap()
+        .into_iter()
+        .map(Some)
+        .collect::<Vec<_>>();
         let opts = Options {
             negative_when_missing: true,
             replace: false,
@@ -804,7 +879,11 @@ mod tests {
                 },
             })
             .collect();
-        let ids = labeling::resolve_targets(&w.conn, &w.ds, &targets).unwrap();
+        let ids: Vec<Option<String>> = labeling::resolve_targets(&w.conn, &w.ds, &targets)
+            .unwrap()
+            .into_iter()
+            .map(Some)
+            .collect();
         let opts = Options {
             negative_when_missing: false,
             replace,
@@ -955,10 +1034,10 @@ mod tests {
 
         // Cancelled before anything went in: no record either.
         let s = scan(&w.src).unwrap();
-        let classes: Vec<String> = labeling::classes(&w.conn, &w.ds)
+        let classes: Vec<Option<String>> = labeling::classes(&w.conn, &w.ds)
             .unwrap()
             .into_iter()
-            .map(|c| c.id)
+            .map(|c| Some(c.id))
             .collect();
         let p = import(
             &w.ws,
@@ -1058,7 +1137,7 @@ mod tests {
                 reviewed: true,
             };
             let cancel = AtomicBool::new(false);
-            let ids = ["no-such-class".to_string()];
+            let ids = [Some("no-such-class".to_string())];
             assert!(import(&w.ws, &mut w.conn, &w.ds, &s, &ids, opts, &cancel, |_| ()).is_err());
             (imports(&w), counts(&w).0)
         };
@@ -1172,14 +1251,85 @@ mod tests {
             let d = tempfile::tempdir().unwrap();
             put(d.path(), "classes.txt", text);
             put(d.path(), "a.png", &png(0));
-            scan(d.path()).err()
+            scan(d.path()).unwrap().names_problem
         };
         assert_eq!(bad(b"car\n\nperson\n"), Some(Problem::BadClassesTxt));
         assert_eq!(bad(b"\n"), Some(Problem::BadClassesTxt));
+        // No names (UI-14 ②): the classes are the numbers the labels use, to be named by hand.
         let none = tempfile::tempdir().unwrap();
         put(none.path(), "a.png", &png(0));
-        put(none.path(), "a.txt", b"0 0.5 0.5 0.5 0.5\n");
-        assert_eq!(scan(none.path()).err(), Some(Problem::NoDataYaml));
+        put(none.path(), "a.txt", b"2 0.5 0.5 0.5 0.5\n");
+        let s = scan(none.path()).unwrap();
+        assert_eq!(s.names_problem, Some(Problem::NoDataYaml));
+        let got: Vec<_> = s
+            .classes
+            .iter()
+            .map(|c| (c.name.as_str(), c.boxes))
+            .collect();
+        assert_eq!(got, [("", 0), ("", 0), ("", 1)]);
+    }
+
+    #[test]
+    fn ignored_classes_leave_their_boxes_out() {
+        let mut w = ws();
+        sample(&w);
+        put(&w.src, "images/d.png", &png(3));
+        put(&w.src, "labels/d.txt", b"1 0.5 0.5 0.2 0.2\n");
+        let s = scan(&w.src).unwrap();
+        let sets: Vec<_> = s
+            .box_sets
+            .iter()
+            .map(|b| (b.classes.clone(), b.images))
+            .collect();
+        assert_eq!(sets, [(vec![0], 1), (vec![0, 1], 1), (vec![1], 1)]);
+        let car = labeling::resolve_targets(
+            &w.conn,
+            &w.ds,
+            &[labeling::ClassTarget::New { name: "car".into() }],
+        )
+        .unwrap();
+        let ids = [Some(car[0].clone()), None];
+        let cancel = AtomicBool::new(false);
+        let opts = Options {
+            reviewed: true,
+            ..Options::default()
+        };
+        import(&w.ws, &mut w.conn, &w.ds, &s, &ids, opts, &cancel, |_| ()).unwrap();
+        let list = super::super::images(&w.conn, &w.ds, "").unwrap();
+        let by = |n: &str| list.iter().find(|i| i.original_name == n).unwrap();
+        // b keeps its car and loses the person; d had only a person, so nothing to find.
+        assert_eq!(
+            (by("b.png").shape_count, by("b.png").label_state.as_str()),
+            (1, "labeled")
+        );
+        assert_eq!(by("d.png").label_state, "negative");
+        assert_eq!(by("c.png").label_state, "none");
+        // One class in the project: the ignored one was never made.
+        assert_eq!(counts(&w).2, 1);
+    }
+
+    #[test]
+    fn a_second_import_lists_the_images_whose_labels_it_wrote() {
+        let mut w = ws();
+        sample(&w);
+        assert!(yolo_in(&mut w, false).changed.is_empty());
+        put(&w.src, "labels/a.txt", b"1 0.5 0.5 0.5 0.5\n");
+        put(&w.src, "labels/c.txt", b"0 0.5 0.5 0.5 0.5\n");
+        let p = yolo_in(&mut w, true);
+        assert_eq!((p.replaced, p.attached), (1, 1));
+        let list = super::super::images(&w.conn, &w.ds, "").unwrap();
+        let id = |n: &str| {
+            list.iter()
+                .find(|i| i.original_name == n)
+                .unwrap()
+                .id
+                .clone()
+        };
+        let mut got = p.changed.clone();
+        got.sort();
+        let mut want = vec![id("a.png"), id("c.png")];
+        want.sort();
+        assert_eq!(got, want);
     }
 
     #[test]

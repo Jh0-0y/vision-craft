@@ -101,10 +101,15 @@ struct ImportEvent<'a> {
     differ: usize,
     replaced: usize,
     rejected_count: usize,
+    /// Classes a labeled-data import made.
+    new_classes: usize,
     finished: bool,
     cancelled: bool,
     /// Only on the last event, to keep progress events small.
     rejected: Option<&'a [Rejected]>,
+    /// Only on the last event: existing images whose labels a labeled-data import wrote (UI-15
+    /// Show Changed).
+    changed: Option<&'a [String]>,
     /// Error code when the import stopped on a DB or disk error.
     error: Option<&'static str>,
 }
@@ -133,9 +138,11 @@ impl<'a> ImportEvent<'a> {
             differ: p.differ,
             replaced: p.replaced,
             rejected_count: p.rejected.len(),
+            new_classes: p.new_classes,
             finished,
             cancelled: false,
             rejected: finished.then_some(&p.rejected[..]),
+            changed: finished.then_some(&p.changed[..]),
             error,
         }
     }
@@ -376,9 +383,13 @@ fn start_with(
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct YoloPreview {
+    /// The folder or zip name.
     folder_name: String,
     problem: Option<Problem>,
+    /// No usable class names: `classes` come from the label numbers with empty names (UI-14 ②).
+    names_problem: Option<Problem>,
     classes: Vec<YoloClass>,
+    box_sets: Vec<yolo::BoxSet>,
     summary: Summary,
     /// Images with the same content as one before them in the folder: only the first goes in.
     duplicates: usize,
@@ -386,28 +397,52 @@ pub struct YoloPreview {
     against: Option<Against>,
 }
 
-/// Native folder picker, then reads the folder and, for an existing dataset, hashes its images
-/// to count what is already there (on its own connection: the shared one stays free).
+/// Native folder picker (or a zip file picker when `zip`), then reads the folder and, for an
+/// existing dataset, hashes its images to count what is already there (on its own connection:
+/// the shared one stays free). A zip is unpacked into the workspace's `jobs` folder first.
 /// `None` when the user cancels.
 #[tauri::command]
 pub async fn pick_yolo_folder(
     app: AppHandle,
     window: Window,
     dataset_id: Option<String>,
+    zip: bool,
 ) -> AppResult<Option<YoloPreview>> {
-    let Some(picked) = app.dialog().file().blocking_pick_folder() else {
+    let dialog = app.dialog().file();
+    let picked = if zip {
+        dialog.add_filter("Zip", &["zip"]).blocking_pick_file()
+    } else {
+        dialog.blocking_pick_folder()
+    };
+    let Some(picked) = picked else {
         return Ok(None);
     };
-    let root = picked
+    let chosen = picked
         .into_path()
         .map_err(|e| AppError::InvalidInput(e.to_string()))?;
-    let folder_name = root
+    let folder_name = chosen
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
     let pending = &app.state::<Imports>().yolo;
     pending.lock().unwrap().remove(window.label());
-    Ok(Some(match yolo::scan(&root) {
+    let read = if zip {
+        let ws_root = {
+            let state = app.state::<AppState>();
+            let guard = state.workspace.read().unwrap();
+            guard.as_ref().ok_or(AppError::NoWorkspace)?.root.clone()
+        };
+        super::unzip::unpack(&chosen, &ws_root.join("jobs"))?.and_then(|(dir, root)| {
+            yolo::scan(&root).map(|scan| yolo::Scan {
+                origin: chosen.clone(),
+                unpacked: Some(Arc::new(dir)),
+                ..scan
+            })
+        })
+    } else {
+        yolo::scan(&chosen)
+    };
+    Ok(Some(match read {
         Ok(scan) => {
             let hashes = yolo::hash_items(&scan);
             let against = match dataset_id {
@@ -417,7 +452,9 @@ pub async fn pick_yolo_folder(
             let preview = YoloPreview {
                 folder_name,
                 problem: None,
+                names_problem: scan.names_problem,
                 classes: scan.classes.clone(),
+                box_sets: scan.box_sets.clone(),
                 summary: scan.summary.clone(),
                 duplicates: yolo::duplicates(&hashes),
                 against,
@@ -431,7 +468,9 @@ pub async fn pick_yolo_folder(
         Err(problem) => YoloPreview {
             folder_name,
             problem: Some(problem),
+            names_problem: None,
             classes: Vec::new(),
+            box_sets: Vec::new(),
             summary: Summary::default(),
             duplicates: 0,
             against: None,
@@ -455,7 +494,8 @@ fn against(
     yolo::compare(&conn, dataset_id, scan, hashes)
 }
 
-/// Imports the folder this window read last. `targets` maps each YOLO class number to a class.
+/// Imports the folder this window read last. `targets` maps each YOLO class number to a class,
+/// `None` to leave its boxes out (Ignore).
 /// `new_dataset`: the page made `dataset_id` for this import, so it is deleted again when the
 /// import fails before anything went in.
 #[tauri::command]
@@ -465,7 +505,7 @@ pub fn import_yolo(
     state: State<AppState>,
     window: Window,
     dataset_id: String,
-    targets: Vec<ClassTarget>,
+    targets: Vec<Option<ClassTarget>>,
     negative_when_missing: bool,
     replace_labels: bool,
     reviewed: bool,
@@ -503,7 +543,7 @@ fn start_yolo(
     app: &AppHandle,
     window: &Window,
     dataset_id: String,
-    targets: Vec<ClassTarget>,
+    targets: Vec<Option<ClassTarget>>,
     opts: yolo::Options,
     new_dataset: bool,
 ) -> AppResult<String> {
@@ -526,13 +566,21 @@ fn start_yolo(
         "yolo",
         move |root, conn, cancel, progress| {
             let work = |conn: &mut Connection| {
-                let class_ids = {
+                let (class_ids, new_classes) = {
                     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-                    let ids = labeling::resolve_targets(&tx, &ds, &targets)?;
+                    let before = labeling::classes(&tx, &ds)?.len();
+                    let kept: Vec<ClassTarget> = targets.iter().flatten().cloned().collect();
+                    let mut ids = labeling::resolve_targets(&tx, &ds, &kept)?.into_iter();
+                    let made = labeling::classes(&tx, &ds)?.len() - before;
                     tx.commit()?;
-                    ids
+                    let all: Vec<Option<String>> = targets
+                        .iter()
+                        .map(|t| t.as_ref().and_then(|_| ids.next()))
+                        .collect();
+                    (all, made)
                 };
                 yolo::import(root, conn, &ds, &scan, &class_ids, opts, cancel, progress)
+                    .map(|p| Progress { new_classes, ..p })
             };
             let result = work(conn);
             if result.is_err() && new_dataset {

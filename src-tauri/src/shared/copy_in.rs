@@ -102,6 +102,7 @@ static IN_USE: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 
 /// A path in use until dropped. Made by [`Scratch::temp`] it is also deleted then (file or
 /// folder), unless [`Scratch::keep`] was called.
+#[derive(Debug)]
 pub struct Scratch {
     path: PathBuf,
     delete: bool,

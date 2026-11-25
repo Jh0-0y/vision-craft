@@ -1,3 +1,4 @@
+import { Menu } from "@tauri-apps/api/menu";
 import { useState } from "react";
 
 import type {
@@ -23,8 +24,9 @@ import {
 } from "@/shared/components/ui/Field";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 
-/** Value of a mapping select: an existing class ID, `new` or `""` (not chosen yet). */
+/** Value of a mapping select: an existing class ID, `new`, `ignore` or `""` (not chosen yet). */
 const NEW = "new";
+const IGNORE = "ignore";
 
 /**
  * UI-14: a picked YOLO folder — connect its classes, import. Progress shows in the import band.
@@ -43,19 +45,22 @@ export default function YoloImport({
   session: string;
   classes: LabelClass[];
   preview: YoloPreview;
-  onPickAnother: () => void;
+  /** Pick another folder, or a zip file when `zip`. */
+  onPickAnother: (zip: boolean) => void;
   onCreated?: (id: string) => void;
   onClose: () => void;
 }>) {
   // hooks
   const { t } = useI18n();
+  // Without data.yaml the user types each number's name (UI-14 ②); a class left unnamed is ignored.
+  const manual = preview.namesProblem !== null;
+  const [names, setNames] = useState(() => preview.classes.map((c) => c.name));
+  const byName = (n: string) => classes.find((x) => x.name === n.trim())?.id;
   // Same name → that class; anything else waits for a choice (S05 "Choose…"), except in a new
   // dataset where every class is new.
   const [initial] = useState(() =>
-    preview.classes.map(
-      (c) =>
-        classes.find((x) => x.name === c.name.trim())?.id ??
-        (datasetId ? "" : NEW),
+    preview.classes.map((c) =>
+      manual ? IGNORE : (byName(c.name) ?? (datasetId ? "" : NEW)),
     ),
   );
   const [choices, setChoices] = useState(initial);
@@ -74,6 +79,20 @@ export default function YoloImport({
   const a = preview.against;
   const close = onClose;
 
+  const pickMenu = async () => {
+    const menu = await Menu.new({
+      items: [
+        {
+          id: "folder",
+          text: y.chooseFolder,
+          action: () => onPickAnother(false),
+        },
+        { id: "zip", text: y.chooseZip, action: () => onPickAnother(true) },
+      ],
+    });
+    await menu.popup();
+  };
+
   if (preview.problem) {
     return (
       <Dialog
@@ -84,7 +103,7 @@ export default function YoloImport({
         footer={
           <>
             <Button onClick={close}>{y.cancel}</Button>
-            <Button variant="primary" onClick={onPickAnother}>
+            <Button variant="primary" onClick={() => void pickMenu()}>
               {y.pickAnother}
             </Button>
           </>
@@ -94,8 +113,18 @@ export default function YoloImport({
   }
 
   const ready =
-    choices.every((c) => c !== "") &&
+    choices.every((c, i) => c !== "" && (c !== NEW || names[i].trim())) &&
+    // Ignoring every class would bring each boxed image in as Empty.
+    (choices.length === 0 || choices.some((c) => c !== IGNORE)) &&
     (datasetId !== null || name.trim() !== "");
+  const rename = (i: number, v: string) => {
+    setNames(names.map((n, j) => (j === i ? v : n)));
+    setChoices(
+      choices.map((c, j) =>
+        j === i ? (v.trim() ? (byName(v) ?? NEW) : IGNORE) : c,
+      ),
+    );
+  };
   // Preview counts used the by-name connection and no negatives for missing files.
   const countsMayChange =
     a !== null &&
@@ -113,17 +142,28 @@ export default function YoloImport({
       },
       { onSuccess: close },
     );
-  const targets = (): ClassTarget[] =>
+  const targets = (): (ClassTarget | null)[] =>
     choices.map((c, i) =>
-      c === NEW
-        ? { kind: "new", name: preview.classes[i].name }
-        : { kind: "existing", classId: c },
+      c === IGNORE
+        ? null
+        : c === NEW
+          ? { kind: "new", name: names[i].trim() }
+          : { kind: "existing", classId: c },
     );
+  // Images whose boxes are all of ignored classes come in as Empty.
+  const ignored = new Set(choices.flatMap((c, i) => (c === IGNORE ? [i] : [])));
+  const objects = preview.boxSets
+    .filter((b) => b.classes.some((k) => !ignored.has(k)))
+    .reduce((n, b) => n + b.images, 0);
+  const onlyIgnored = s.withBoxes - objects;
 
   const chips = t.images.chips;
   const nr = chips.nr;
   const rows = [
-    [y.rowBoxes, reviewed ? chips.objects : nr, s.withBoxes],
+    [y.rowBoxes, reviewed ? chips.objects : nr, objects],
+    ...(onlyIgnored > 0
+      ? ([[y.rowIgnored, reviewed ? chips.empty : nr, onlyIgnored]] as const)
+      : []),
     [y.rowEmpty, reviewed ? chips.empty : nr, s.emptyLabels],
     [
       y.rowMissing,
@@ -165,11 +205,15 @@ export default function YoloImport({
       <Field
         label={y.folder}
         group
-        help={y.folderInfo(
-          s.images,
-          s.withBoxes + s.emptyLabels,
-          preview.classes.length,
-        )}
+        help={
+          manual
+            ? y.noNamesInfo(s.images, s.withBoxes + s.emptyLabels)
+            : y.folderInfo(
+                s.images,
+                s.withBoxes + s.emptyLabels,
+                preview.classes.length,
+              )
+        }
       >
         <span className={styles.pickRow}>
           <TextInput
@@ -178,7 +222,9 @@ export default function YoloImport({
             aria-label={y.folder}
             value={preview.folderName}
           />
-          <Button onClick={onPickAnother}>{t.images.sheet.choose}</Button>
+          <Button aria-haspopup="menu" onClick={() => void pickMenu()}>
+            {t.images.sheet.choose}
+          </Button>
         </span>
       </Field>
       {datasetId === null && (
@@ -190,7 +236,11 @@ export default function YoloImport({
           />
         </Field>
       )}
-      <Field label={y.classesHeading} group>
+      <Field
+        label={y.classesHeading}
+        group
+        error={manual ? y.namesHelp : undefined}
+      >
         <div className={styles.ltable} role="table">
           <div className={`${styles.lrow} ${styles.lhead}`} role="row">
             <span role="columnheader">{y.colId}</span>
@@ -203,12 +253,21 @@ export default function YoloImport({
                 {c.index}
               </span>
               <span className={styles.yoloClass} role="cell">
-                <b>{c.name}</b>
+                {manual ? (
+                  <TextInput
+                    aria-label={`${y.colName} ${c.index}`}
+                    value={names[i]}
+                    maxLength={100}
+                    onChange={(e) => rename(i, e.target.value)}
+                  />
+                ) : (
+                  <b>{c.name}</b>
+                )}
                 <span className={styles.muted}>{y.boxes(c.boxes)}</span>
               </span>
               <span className={styles.ltarget} role="cell">
                 <Select
-                  aria-label={c.name}
+                  aria-label={names[i] || `${y.colId} ${c.index}`}
                   aria-invalid={choices[i] === ""}
                   value={choices[i]}
                   onChange={(e) =>
@@ -224,9 +283,10 @@ export default function YoloImport({
                     </option>
                   ))}
                   {/* A new class can't take a name already used in the dataset. */}
-                  {!classes.some((x) => x.name === c.name.trim()) && (
-                    <option value={NEW}>{y.newClass(c.name)}</option>
+                  {names[i].trim() && byName(names[i]) === undefined && (
+                    <option value={NEW}>{y.newClass(names[i].trim())}</option>
                   )}
+                  <option value={IGNORE}>{y.ignore}</option>
                 </Select>
                 {choices[i] === NEW && (
                   <Badge tone="accent">{y.newBadge}</Badge>

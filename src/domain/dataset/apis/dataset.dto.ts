@@ -99,10 +99,14 @@ export interface ImportEvent {
   /** Of `existing`: labels differ and were replaced. */
   replaced: number;
   rejectedCount: number;
+  /** Classes a labeled-data import made. */
+  newClasses: number;
   finished: boolean;
   cancelled: boolean;
   /** Only on the last event. */
   rejected: Rejected[] | null;
+  /** Only on the last event: existing images whose labels a labeled-data import wrote (UI-15). */
+  changed: string[] | null;
   /** `AppError` code when the import stopped on a DB or disk error. */
   error: string | null;
 }
@@ -113,7 +117,17 @@ export const DROPPED_EVENT = "dataset://dropped";
 
 /** Mirrors `yolo::Problem`: why a folder can't be imported. */
 export type YoloProblem =
-  "NO_DATA_YAML" | "BAD_CLASSES_TXT" | "BAD_DATA_YAML" | "NO_IMAGES";
+  | "NO_DATA_YAML"
+  | "BAD_CLASSES_TXT"
+  | "BAD_DATA_YAML"
+  | "NO_IMAGES"
+  | "BAD_ZIP";
+
+/** Mirrors `yolo::BoxSet`: images whose boxes have exactly these class numbers. */
+export interface YoloBoxSet {
+  classes: number[];
+  images: number;
+}
 
 export interface YoloClass {
   index: number;
@@ -134,9 +148,13 @@ export interface YoloSummary {
 
 /** Mirrors `YoloPreview` (dataset/commands.rs). The folder path stays in Rust. */
 export interface YoloPreview {
+  /** The folder or zip name. */
   folderName: string;
   problem: YoloProblem | null;
+  /** No usable class names: `classes` come from the label numbers with empty names (UI-14 ②). */
+  namesProblem: YoloProblem | null;
   classes: YoloClass[];
+  boxSets: YoloBoxSet[];
   summary: YoloSummary;
   /** Images with the same content as one before them in the folder: only the first goes in. */
   duplicates: number;

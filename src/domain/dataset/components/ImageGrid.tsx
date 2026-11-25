@@ -83,6 +83,8 @@ function baseName(path: string) {
 /** A filter asked from outside the list (an import's Show Images, an end toast); `n` repeats it. */
 export interface ListAsk {
   state: StateFilter;
+  /** Only these images (an import's Show Changed). */
+  ids?: string[];
   n: number;
 }
 
@@ -187,7 +189,11 @@ export default function ImageGrid({
   const [askedList, setAskedList] = useState(0);
   if (listAsk && listAsk.n !== askedList) {
     setAskedList(listAsk.n);
-    changeFilter({ ...NO_FILTER, state: listAsk.state });
+    changeFilter({
+      ...NO_FILTER,
+      state: listAsk.state,
+      ids: listAsk.ids ?? null,
+    });
     setOpened(null);
   }
   const open = (id: string) => setOpened({ id, ids: order });
@@ -448,7 +454,8 @@ export default function ImageGrid({
   const filtering =
     filter.state !== "all" ||
     filter.classIds.length > 0 ||
-    filter.source !== null;
+    filter.source !== null ||
+    filter.ids !== null;
 
   const sourceName = (key: string) => {
     if (key === "files") return im.sourceFiles;
@@ -528,7 +535,9 @@ export default function ImageGrid({
         ? filter.classIds.map((c) => className.get(c) ?? "").join(", ")
         : filter.source
           ? sourceName(filter.source)
-          : "";
+          : filter.ids
+            ? im.changedChip
+            : "";
 
   return (
     <>
@@ -585,6 +594,16 @@ export default function ImageGrid({
               {im.chips[st]}
             </Chip>
           ))}
+          {filter.ids && (
+            <Chip
+              pressed
+              count={filter.ids.length}
+              title={im.changedClear}
+              onClick={() => changeFilter({ ...filter, ids: null })}
+            >
+              {im.changedChip}
+            </Chip>
+          )}
           <span className={styles.grow} />
           <button
             type="button"

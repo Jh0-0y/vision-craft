@@ -43,11 +43,14 @@ export default function DatasetList({
   const { rename, isLoading: isRenaming } = useRenameDataset(session);
   const { pickYoloFolder, isReading } = usePickYoloFolder();
 
-  const pickYolo = () =>
-    pickYoloFolder(null, {
-      onSuccess: (p) =>
-        p && setYolo((y) => ({ n: (y?.n ?? 0) + 1, preview: p })),
-    });
+  const pickYolo = (zip = false) =>
+    pickYoloFolder(
+      { datasetId: null, zip },
+      {
+        onSuccess: (p) =>
+          p && setYolo((y) => ({ n: (y?.n ?? 0) + 1, preview: p })),
+      },
+    );
 
   const close = () => setEditing(null);
   const showMenu = async (id: string) => {
@@ -123,7 +126,7 @@ export default function DatasetList({
           type="button"
           className={`${styles.item} ${styles.add}`}
           disabled={isReading}
-          onClick={pickYolo}
+          onClick={() => pickYolo()}
         >
           <Icon name="folder-plus" size="sm" />
           <span className={styles.label}>{t.datasets.yolo.fromFolder}</span>

@@ -92,6 +92,11 @@ void test("source filter, and chips count what the other filters leave", () => {
   ]);
 });
 
+void test("ids filter keeps only those images, with the other filters", () => {
+  assert.deepEqual(ids({ ...NO_FILTER, ids: ["c", "b", "zz"] }), ["b", "c"]);
+  assert.deepEqual(ids({ ...NO_FILTER, ids: ["c", "b"], state: "nr" }), ["b"]);
+});
+
 void test("sorts", () => {
   const list = [
     { ...img("img10", "labeled", ["a"]) },

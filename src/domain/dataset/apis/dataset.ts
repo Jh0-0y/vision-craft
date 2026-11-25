@@ -74,17 +74,21 @@ export async function hideImages({
 }
 
 /**
- * Opens the folder picker and reads the folder, comparing it with `datasetId` (`null` for a new
- * dataset). `null` when the user cancels.
+ * Opens the folder picker (a zip file picker when `zip`) and reads it, comparing it with
+ * `datasetId` (`null` for a new dataset). `null` when the user cancels.
  */
-export async function pickYoloFolder(datasetId: string | null) {
-  return call<YoloPreview | null>("pick_yolo_folder", { datasetId });
+export async function pickYoloFolder(args: {
+  datasetId: string | null;
+  zip: boolean;
+}) {
+  return call<YoloPreview | null>("pick_yolo_folder", args);
 }
 
 /** Imports the folder this window read last. Resolves to the job ID. */
 export async function importYolo(args: {
   datasetId: string;
-  targets: ClassTarget[];
+  /** `null`: leave that class's boxes out (Ignore). */
+  targets: (ClassTarget | null)[];
   negativeWhenMissing: boolean;
   replaceLabels: boolean;
   /** "Take as reviewed data" (ADR-011 decision 1). */

@@ -181,6 +181,7 @@ export const ko: Dict = {
       attached: number,
       differ: number,
       same: number,
+      newClasses: number,
     ) =>
       [
         `새 이미지 ${imported.toLocaleString("ko-KR")}장`,
@@ -190,6 +191,7 @@ export const ko: Dict = {
         differ > 0 &&
           `라벨이 달라 그대로 둔 ${differ.toLocaleString("ko-KR")}장`,
         same > 0 && `같은 ${same.toLocaleString("ko-KR")}장은 건너뜀`,
+        `새 클래스 ${newClasses.toLocaleString("ko-KR")}개`,
       ]
         .filter(Boolean)
         .join(" · "),
@@ -200,6 +202,9 @@ export const ko: Dict = {
         ? ` · 같은 이미지 ${skipped.toLocaleString("ko-KR")}장 건너뜀`
         : ""),
     showImages: "이미지 보기",
+    showChanged: (n: number) => `바뀐 것 보기 (${n.toLocaleString("ko-KR")})`,
+    changedChip: "바뀐 것",
+    changedClear: "모든 이미지 보기",
     sheet: {
       title: "사진 넣기",
       files: "파일",
@@ -278,7 +283,15 @@ export const ko: Dict = {
     yolo: {
       open: "YOLO 데이터셋 넣기…",
       sheetTitle: "라벨링된 데이터 넣기",
-      folder: "폴더",
+      folder: "폴더 또는 Zip",
+      chooseFolder: "폴더…",
+      chooseZip: "Zip 파일…",
+      noNamesInfo: (images: number, files: number) =>
+        `이미지 ${images.toLocaleString("ko-KR")}장 · 라벨 파일 ${files.toLocaleString("ko-KR")}개 · data.yaml 없음`,
+      namesHelp:
+        "data.yaml이 없거나 읽을 수 없습니다. 클래스 이름을 직접 넣으세요(라벨 파일의 번호 순서).",
+      ignore: "넣지 않음",
+      rowIgnored: "넣지 않는 클래스만 든 .txt",
       folderInfo: (images: number, files: number, classes: number) =>
         `이미지 ${images.toLocaleString("ko-KR")}장 · 라벨 파일 ${files.toLocaleString("ko-KR")}개 · 클래스 ${classes.toLocaleString("ko-KR")}개`,
       colId: "ID",
@@ -304,6 +317,8 @@ export const ko: Dict = {
           "classes.txt에서 클래스 이름을 읽을 수 없습니다. 한 줄에 이름 하나씩, 빈 줄 없이 적어야 합니다.",
         BAD_DATA_YAML: "data.yaml에서 클래스 이름을 읽을 수 없습니다.",
         NO_IMAGES: "이 폴더에서 이미지를 찾지 못했습니다.",
+        BAD_ZIP:
+          "이 zip을 열 수 없습니다. 깨졌거나 읽을 수 없는 방식으로 압축되어 있습니다.",
       },
       fromFolder: "YOLO 폴더로 만들기…",
       datasetName: "데이터셋 이름",
@@ -317,7 +332,7 @@ export const ko: Dict = {
       duplicates: (n: number) => `폴더 안 중복 ${n}장 (처음 것만 넣음)`,
       replaceLabels: (n: number) => `라벨이 다른 ${n}장을 가져온 라벨로 바꾸기`,
       countsMayChange: "연결을 바꿔 수가 달라질 수 있습니다.",
-      pickAnother: "다른 폴더 고르기…",
+      pickAnother: "다른 것 고르기…",
       splitNote:
         "폴더의 train/val 나눔은 쓰지 않습니다. train·val 폴더의 이미지는 모두 이 프로젝트의 한 데이터로 들어옵니다.",
       classesHeading: "클래스 연결",

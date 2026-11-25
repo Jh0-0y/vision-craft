@@ -182,6 +182,7 @@ export const en = {
       attached: number,
       differ: number,
       same: number,
+      newClasses: number,
     ) =>
       [
         `${imported.toLocaleString("en-US")} new images`,
@@ -191,6 +192,9 @@ export const en = {
         differ > 0 &&
           `${differ.toLocaleString("en-US")} with different labels left as they were`,
         same > 0 && `${same.toLocaleString("en-US")} the same, skipped`,
+        newClasses === 1
+          ? "1 new class"
+          : `${newClasses.toLocaleString("en-US")} new classes`,
       ]
         .filter(Boolean)
         .join(" · "),
@@ -202,6 +206,9 @@ export const en = {
         ? ` · ${skipped.toLocaleString("en-US")} same images skipped`
         : ""),
     showImages: "Show Images",
+    showChanged: (n: number) => `Show Changed (${n.toLocaleString("en-US")})`,
+    changedChip: "Changed",
+    changedClear: "Show all images",
     sheet: {
       title: "Import Images",
       files: "Files",
@@ -283,7 +290,15 @@ export const en = {
     yolo: {
       open: "Import YOLO Dataset…",
       sheetTitle: "Import Labeled Data",
-      folder: "Folder",
+      folder: "Folder or Zip",
+      chooseFolder: "Folder…",
+      chooseZip: "Zip File…",
+      noNamesInfo: (images: number, files: number) =>
+        `${images.toLocaleString("en-US")} images · ${files.toLocaleString("en-US")} label files · no data.yaml`,
+      namesHelp:
+        "data.yaml is missing or can't be read. Type the class names (in the label files' number order).",
+      ignore: "Ignore",
+      rowIgnored: ".txt with ignored classes only",
       folderInfo: (images: number, files: number, classes: number) =>
         `${images.toLocaleString("en-US")} images · ${files.toLocaleString("en-US")} label files · ${classes.toLocaleString("en-US")} classes`,
       colId: "ID",
@@ -309,6 +324,8 @@ export const en = {
           "classes.txt has no class names that can be read. Write one name per line, with no blank lines.",
         BAD_DATA_YAML: "data.yaml has no class names that can be read.",
         NO_IMAGES: "No images were found in this folder.",
+        BAD_ZIP:
+          "This zip can't be opened. It is damaged or compressed in a way the app can't read.",
       },
       fromFolder: "New from YOLO Folder…",
       datasetName: "Dataset name",
@@ -324,7 +341,7 @@ export const en = {
       replaceLabels: (n: number) =>
         `Replace the labels of ${n} with the imported ones`,
       countsMayChange: "You changed the connections, so the counts may differ.",
-      pickAnother: "Choose Another Folder…",
+      pickAnother: "Choose Another…",
       splitNote:
         "The folder's train/val split isn't used. Images from both train and val come into this project as one set of data.",
       classesHeading: "Connect classes",

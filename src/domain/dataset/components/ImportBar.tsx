@@ -17,10 +17,13 @@ import { countRejects } from "@/utils/media";
 export default function ImportBar({
   session,
   onShowImages,
+  onShowChanged,
 }: Readonly<{
   session: string;
   /** Show Images: the list, filtered to Not Reviewed. */
   onShowImages: () => void;
+  /** Show Changed (UI-15): the list, only the images whose labels the import wrote. */
+  onShowChanged: (ids: string[]) => void;
 }>) {
   // hooks
   const { t } = useI18n();
@@ -29,7 +32,7 @@ export default function ImportBar({
   const { event } = useImportProgress(session);
   const { cancelImport } = useCancelImport();
   useNotifyOnce(event?.finished ? event : null, () =>
-    endNote(event!, t, onShowImages),
+    endNote(event!, t, onShowImages, onShowChanged),
   );
 
   if (!event || event.finished) {
@@ -55,9 +58,23 @@ export default function ImportBar({
 }
 
 /** The end of an import as a notification. Unread files are named by reason in the text. */
-function endNote(e: ImportEvent, t: Dict, onShowImages: () => void) {
+function endNote(
+  e: ImportEvent,
+  t: Dict,
+  onShowImages: () => void,
+  onShowChanged: (ids: string[]) => void,
+) {
   const im = t.images;
-  const actions = [{ label: im.showImages, primary: true, run: onShowImages }];
+  const changed = e.changed ?? [];
+  const actions = [
+    changed.length > 0
+      ? {
+          label: im.showChanged(changed.length),
+          primary: true,
+          run: () => onShowChanged(changed),
+        }
+      : { label: im.showImages, primary: true, run: onShowImages },
+  ];
   if (e.error) {
     return {
       tone: "err" as const,
@@ -75,6 +92,7 @@ function endNote(e: ImportEvent, t: Dict, onShowImages: () => void) {
           e.attached,
           e.differ,
           e.unchanged + e.hidden + e.duplicates,
+          e.newClasses,
         )
       : im.doneText(e.imported, skipped);
   if (e.rejectedCount > 0) {

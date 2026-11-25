@@ -161,7 +161,7 @@ export function usePickYoloFolder() {
   const { mutate, isPending } = useMutation<
     YoloPreview | null,
     AppError,
-    string | null
+    { datasetId: string | null; zip: boolean }
   >({
     mutationKey: ["dataset", "pickYoloFolder"],
     mutationFn: pickYoloFolder,
@@ -177,7 +177,7 @@ export function useImportYolo() {
     AppError,
     {
       datasetId: string;
-      targets: ClassTarget[];
+      targets: (ClassTarget | null)[];
       negativeWhenMissing: boolean;
       replaceLabels: boolean;
       reviewed: boolean;

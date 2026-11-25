@@ -43,6 +43,10 @@ pub struct Progress {
     /// Of `existing`: labels differ and the imported ones replaced them.
     pub replaced: usize,
     pub rejected: Vec<Rejected>,
+    /// Classes a labeled-data import made (set at the end).
+    pub new_classes: usize,
+    /// Existing images whose labels a labeled-data import wrote (set at the end, UI-15).
+    pub changed: Vec<String>,
 }
 
 /// What the hook did to an image's labels.

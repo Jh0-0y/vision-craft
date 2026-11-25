@@ -14,6 +14,7 @@ description: Rust 이벤트로 창 사이 상태를 맞추는 규칙. 여러 창
   - `job://status`(`run::commands::JOB_STATUS`): 학습은 `{ runId, status }`, 검증은 `{ valId, status }`, 오토라벨은 `{ autolabelId, status, stopped, tally }`. 화면은 자기 id가 있는 것만 받는다(학습 화면은 `valId`가 붙은 것을 학습 진행으로 받지 않는다). 검증의 끝 상태는 점수를 DB에 넣은 뒤에 간다. `status`는 `job::Status`(`state` 태그). `failed`면 `code`·`message`에 더해 작업자 `failed` 줄의 나머지 필드(`stage`·`reason`·`names` 등, `job`·`seq` 뺌)가 `fields`로 붙는다. 없으면 `fields`를 넣지 않는다.
   - `job://progress`(`run::commands::JOB_PROGRESS`): 작업자 `progress` 줄 그대로에 `runId`, `valId` 또는 `autolabelId`를 더한 것. 오토라벨은 `tally`(`done`·`written`·`boxes`·`stale`·`errors`)도 붙인다. 오토라벨 결과는 `stage: "write"` 진행마다 Rust가 리비전으로 쓰고, 끝 상태는 마지막 묶음까지 쓴 뒤에 간다.
   - 모델 가져오기 검사와 이미지 추론은 이벤트를 보내지 않는다. 명령이 끝까지 기다려 결과를 돌려준다.
+  - `dataset://import`(`dataset::commands::IMPORT`): 이미지·라벨링된 데이터 넣기 진행과 끝(`finished`). 수(`imported`·`existing`·`unchanged`·`attached`·`replaced` 등)와 만든 클래스 수 `newClasses`. 큰 목록 `rejected`(못 넣은 파일)와 `changed`(라벨을 쓴 이미 있던 이미지 ID, UI-15 바뀐 것 보기)는 끝 이벤트에만 싣고 진행 중에는 `null`이다.
   - `training://tile-progress`(`training::commands::TILE_PROGRESS`): `{ setId, done, total }`. 학습 데이터를 만들며 타일을 자르는 동안.
 
 ## 왜

@@ -134,10 +134,10 @@ export default function DatasetsScreen({
   const [yolo, setYolo] = useState<{ n: number; preview: YoloPreview } | null>(
     null,
   );
-  const showList = (state: ListAsk["state"]) => {
+  const showList = (state: ListAsk["state"], ids?: string[]) => {
     setPage("datasets");
     setTab("images");
-    setListAsk((a) => ({ state, n: (a?.n ?? 0) + 1 }));
+    setListAsk((a) => ({ state, ids, n: (a?.n ?? 0) + 1 }));
   };
 
   // queries
@@ -159,12 +159,15 @@ export default function DatasetsScreen({
     );
   };
   const { pickYoloFolder, isReading } = usePickYoloFolder();
-  const pickYolo = () => {
+  const pickYolo = (zip = false) => {
     if (!selected) return;
-    pickYoloFolder(selected.id, {
-      onSuccess: (p) =>
-        p && setYolo((y) => ({ n: (y?.n ?? 0) + 1, preview: p })),
-    });
+    pickYoloFolder(
+      { datasetId: selected.id, zip },
+      {
+        onSuccess: (p) =>
+          p && setYolo((y) => ({ n: (y?.n ?? 0) + 1, preview: p })),
+      },
+    );
   };
   // Start from YOLO Folder: open the labeled-data import once (ADR-012 decision 5).
   const askedYolo = useRef(false);
@@ -481,7 +484,11 @@ export default function DatasetsScreen({
           </div>
         </aside>
         <main className={styles.main}>
-          <ImportBar session={session} onShowImages={() => showList("nr")} />
+          <ImportBar
+            session={session}
+            onShowImages={() => showList("nr")}
+            onShowChanged={(ids) => showList("all", ids)}
+          />
           <VideoBand
             video={video}
             onShowImages={() => showList("nr")}
@@ -574,7 +581,7 @@ export default function DatasetsScreen({
               loading={classesLoading}
               training={runs.some((r) => r.state === "running")}
               readingLabeled={isReading}
-              onImportLabeled={pickYolo}
+              onImportLabeled={() => pickYolo()}
               onShowTraining={() => setTab("train")}
             />
           ) : selected && tab !== "images" ? (
@@ -589,7 +596,7 @@ export default function DatasetsScreen({
               busy={busy !== null}
               onImportVideo={() => video.pick(selected.id)}
               onImportImages={() => askImages(false)}
-              onImportLabeled={pickYolo}
+              onImportLabeled={() => pickYolo()}
               readingLabeled={isReading}
               onNewSet={() => {
                 setTab("sets");

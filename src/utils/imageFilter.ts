@@ -12,17 +12,19 @@ export const STATES: StateFilter[] = ["all", "objects", "empty", "nr"];
 export const SORT_KEYS: SortKey[] = ["imported", "newest", "name", "boxes"];
 
 /** Image list filter (UI-08). Classes match when an image has any of them; `source` is a
- * `sourceKey`. */
+ * `sourceKey`; `ids` keeps only those images (an import's Show Changed, UI-15). */
 export interface ImageFilter {
   state: StateFilter;
   classIds: string[];
   source: string | null;
+  ids: string[] | null;
 }
 
 export const NO_FILTER: ImageFilter = {
   state: "all",
   classIds: [],
   source: null,
+  ids: null,
 };
 
 export function reviewState(img: ImageItem): ReviewState {
@@ -75,8 +77,10 @@ export function toggleClass(f: ImageFilter, classId: string): ImageFilter {
 
 /** Every filter but the state chips: their counts follow the other filters. */
 function others(images: ImageItem[], f: ImageFilter): ImageItem[] {
+  const keep = f.ids && new Set(f.ids);
   return images.filter(
     (img) =>
+      (keep === null || keep.has(img.id)) &&
       (f.source === null || sourceKey(img) === f.source) &&
       (f.classIds.length === 0 ||
         img.classIds.some((c) => f.classIds.includes(c))),
