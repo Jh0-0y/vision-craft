@@ -24,6 +24,7 @@ description: Python 작업자를 띄우고 말을 주고받고 멈추는 규칙.
 - 작업 종류: `train`, `tile`, `val`, `predict-image`, `inspect-model`, `extract-frames`, `predict-video`, `autolabel`. 종류마다 시작 메시지·`progress`·`done.result` 모양은 `docs/heygent/engineering/vc-ai/ai-spec.md`에 있다. 모양을 바꾸면 그 문서를 함께 고친다. 이미 쓰이는 필드는 바꾸지 않고 더하기만 한다(`PROTOCOL` 그대로).
 - `autolabel`은 결과를 메시지가 아니라 시작 메시지의 `out` 파일(JSON Lines, 이미지 하나당 한 줄)에 쓴다. 묶음마다 flush + fsync하고, 멈추거나 죽어도 끝난 묶음의 줄은 남는다. Rust는 `stage: "write"` 진행이 올 때마다 마지막 줄바꿈까지 읽어 바로 리비전으로 쓰고(읽은 자리를 기억해 같은 줄을 두 번 쓰지 않는다), 끝나거나 멈춘 뒤 한 번 더 읽는다. 줄바꿈 없는 마지막 줄은 버린다. `out`은 Rust가 작업 폴더 `jobs/` 안에 만들고 끝나면 지운다.
 - `train`의 `epoch_end`에는 `metrics`(숫자만) 옆에 `lr`·`per_class`가 붙는다. best.pt로 한 마지막 검증은 `epoch_end`가 아니라 `done.result.final`로 온다.
+- `val`의 `done.result`에는 상세 값(혼동행렬, 곡선, 틀린 이미지 등)이 붙어 커질 수 있다. 작업자가 900 KB 안으로 줄인다(줄이는 차례는 ai-spec "A1 더함"). `slice.edge_margin`이 없으면 타일 합치기는 merge-v1 그대로다.
 
 ## 왜
 - 사용자 환경이 작업자에 새면 다른 Python 모듈이나 프록시가 섞여 같은 앱이 기기마다 다르게 돈다. 오프라인 변수는 Ultralytics가 몰래 받거나 설치하지 못하게 한다.

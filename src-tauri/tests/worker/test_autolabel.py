@@ -99,6 +99,19 @@ class Autolabel(EngineCase):
         self.assertGreater(len(pi["boxes"]), 0)
         self.assertBoxes(self.lines(s)[0]["boxes"], [["box", *b["xyxy"]] for b in pi["boxes"]])
 
+    def test_edge_margin_reaches_the_merge_like_predict_image(self):
+        edge = {**SLICE, "edge_margin": 8}
+        model = {"weights": self.w, "cleaned": True, "imgsz": 64, "iou": 0.7, "max_det": 300, "map": {"0": "box"},
+                 "slice": edge}
+        wide = str(self.ds / "wide.png")
+        s = self.start(models=[model], images=[wide])
+        r = self.job(s)[-1]["result"]
+        self.assertEqual(r["settings"]["models"][0]["slice"], {"rule": "merge-v2", "tiling": "tiling-v1", **edge})
+        pi = self.job({"kind": "predict-image", "weights": self.w, "cleaned": True, "image": wide,
+                       "out": str(self.tmp / "pi-edge"), "imgsz": 64, "conf": 0.001, "iou": 0.7, "max_det": 300,
+                       "device": "cpu", "slice": edge})[-1]["result"]
+        self.assertBoxes(self.lines(s)[0]["boxes"], [["box", *b["xyxy"]] for b in pi["boxes"]])
+
     def test_two_models_fuse_and_map(self):
         one = self.start()
         self.job(one)

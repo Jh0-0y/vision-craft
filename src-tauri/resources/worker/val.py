@@ -9,8 +9,11 @@ import time
 from pathlib import Path
 from types import SimpleNamespace
 
+import numpy as np
+
 import common
 import slicing
+import valdetail
 from job import JobFailed
 
 KEYS = ("weights", "data", "out", "imgsz", "batch", "conf", "iou", "max_det", "device")
@@ -42,8 +45,30 @@ def summary(results: dict, m, seen: int) -> dict:
             "per_class": per, "images": int(seen), "instances": int(m.nt_per_class.sum())}
 
 
-def plain(yolo, start: dict, emit, stop) -> dict | None:
+def recorder(records: list):
+    """Ultralytics' DetectionValidator that also keeps each image's boxes in original pixels."""
+    from ultralytics.models.yolo.detect import DetectionValidator
+    from ultralytics.utils import ops
+
+    def px(b, pb):
+        return (ops.scale_boxes(pb["imgsz"], b.clone(), pb["ori_shape"], pb["ratio_pad"]) if len(b) else b).cpu().numpy()
+
+    class Recorder(DetectionValidator):
+        def update_metrics(self, preds, batch):
+            super().update_metrics(preds, batch)
+            for si, pred in enumerate(preds):
+                pb = self._prepare_batch(si, batch)
+                records.append((pb["im_file"], px(pb["bboxes"], pb).reshape(-1, 4).astype(np.float64),
+                                pb["cls"].cpu().numpy().astype(int).reshape(-1),
+                                px(pred["bboxes"], pb).reshape(-1, 4).astype(np.float64),
+                                pred["conf"].cpu().numpy().reshape(-1), pred["cls"].cpu().numpy().astype(int).reshape(-1)))
+
+    return Recorder
+
+
+def plain(yolo, start: dict, names: list[str], emit, stop) -> dict | None:
     s = {"t": 0.0, "batch": 0, "v": None}
+    records: list = []
 
     def on_val_start(v):
         s.update(t=time.monotonic(), batch=0)
@@ -63,13 +88,20 @@ def plain(yolo, start: dict, emit, stop) -> dict | None:
     for fn in (on_val_start, on_val_batch_end, on_val_end):
         yolo.add_callback(fn.__name__, fn)
     try:
-        m = yolo.val(imgsz=start["imgsz"], batch=start["batch"], conf=start["conf"], iou=start["iou"],
+        m = yolo.val(validator=recorder(records), imgsz=start["imgsz"], batch=start["batch"], conf=start["conf"], iou=start["iou"],
                      max_det=start["max_det"], device=start["device"], split="val", plots=False,
                      save_json=False, save_txt=False, verbose=False,
                      **{**common.quiet(start["out"], "val"), "data": start["data"]})
     except Stopped:
         return None
-    return {**summary(m.results_dict, m, s["v"].seen), "max_det": s["v"].args.max_det}
+    sp = s["v"].speed
+    ms = sp["preprocess"] + sp["inference"] + sp["postprocess"]
+    r = valdetail.detail(summary(m.results_dict, m, s["v"].seen), m, records, names, ms, params(yolo))
+    return {**r, "max_det": s["v"].args.max_det}
+
+
+def params(yolo) -> int:
+    return sum(p.numel() for p in yolo.model.parameters())
 
 
 def val_predictor():
@@ -121,7 +153,7 @@ def sliced(yolo, start: dict, opt: dict, names: list[str], emit, stop) -> dict |
     args = {"conf": v.args.conf, "iou": v.args.iou, "max_det": v.args.max_det, "device": start["device"],
             **common.quiet(start["out"], "predict")}
     predictor = val_predictor()
-    wide = 0
+    wide, records, secs = 0, [], 0.0
     for n, lb in enumerate(ds.labels, 1):
         t0 = time.monotonic()
         img = common.read_image(lb["im_file"])
@@ -142,10 +174,15 @@ def sliced(yolo, start: dict, opt: dict, names: list[str], emit, stop) -> dict |
             "im_name": Path(lb["im_file"]).name,
         })
         v.seen = n
+        records.append((lb["im_file"], gbox.numpy().astype(np.float64), gcls.numpy().astype(int),
+                        np.asarray(xyxy, dtype=np.float64).reshape(-1, 4), np.asarray(conf), np.asarray(cls, dtype=int)))
+        secs += time.monotonic() - t0
         emit({"type": "progress", "stage": "slice", "done": n, "total": len(ds.labels),
               "batch_secs": round(time.monotonic() - t0, 4)})
     results = v.get_stats()
-    return {**summary(results, v.metrics, v.seen), "wide_objects": wide, "max_det": v.args.max_det}
+    r = valdetail.detail(summary(results, v.metrics, v.seen), v.metrics, records, names,
+                         secs * 1000 / max(v.seen, 1), params(yolo))
+    return {**r, "wide_objects": wide, "max_det": v.args.max_det}
 
 
 def run(start: dict, emit, stop) -> dict:
@@ -159,7 +196,7 @@ def run(start: dict, emit, stop) -> dict:
         raise JobFailed("class_mismatch", f"model {len(names)}, data {data['nc']}", model_nc=len(names), data_nc=data["nc"])
     t0 = time.monotonic()
     try:
-        r = sliced(yolo, start, opt, names, emit, stop) if opt else plain(yolo, start, emit, stop)
+        r = sliced(yolo, start, opt, names, emit, stop) if opt else plain(yolo, start, names, emit, stop)
     except JobFailed:
         raise
     except Exception as e:  # noqa: BLE001

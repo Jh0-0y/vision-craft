@@ -18,7 +18,8 @@ m = YOLO(w).val(data=data, imgsz=64, batch=4, conf=0.001, iou=0.7, max_det=300, 
 print(json.dumps(m.results_dict))
 """
 RESULT = {"stopped", "cleaned", "metrics", "per_class", "images", "instances", "names", "data_names",
-          "names_differ", "settings", "timing"}
+          "names_differ", "settings", "timing",
+          "size_ap", "ms_per_image", "params", "curves", "confusion", "wrong_images", "wrong_images_total"}
 SLICE = {"tile": 64, "stride": 48, "match": "ios", "threshold": 0.5}
 
 
@@ -39,7 +40,8 @@ class Val(EngineCase):
         r = msgs[-1]["result"]
         self.assertEqual(set(r), RESULT)
         self.assertEqual((r["stopped"], r["cleaned"], r["images"], r["instances"]), (False, True, 6, 12))
-        self.assertEqual(set(r["metrics"]), {"precision", "recall", "mAP50", "mAP50-95"})
+        self.assertEqual(set(r["metrics"]), {"precision", "recall", "mAP50", "mAP50-95", "mAP75"})
+        self.details(r)
         self.assertEqual([c["cls"] for c in r["per_class"]], [0])
         self.assertEqual(r["settings"], {"imgsz": 64, "batch": 4, "conf": 0.001, "iou": 0.7, "max_det": 300,
                                          "split": "val", "slice": None})
@@ -55,10 +57,43 @@ class Val(EngineCase):
         r = msgs[-1]["result"]
         self.assertEqual(set(r), RESULT | {"wide_objects"})
         self.assertEqual(r["settings"]["slice"], {"rule": "merge-v1", "tiling": "tiling-v1", **SLICE})
+        self.details(r)
         self.assertEqual(r["wide_objects"], 12)  # every box is wider than tile - stride = 16
         self.assertEqual(round(r["metrics"]["mAP50-95"], 4), round(self.ref(rect=False), 4))
         prog = [m for m in msgs if m["type"] == "progress"]
         self.assertEqual([(m["stage"], m["done"], m["total"]) for m in prog], [("slice", i, 6) for i in range(1, 7)])
+
+    def details(self, r: dict):
+        """A1 fields: shapes, and counts that agree with each other and with the 6 x 2 labels."""
+        self.assertTrue(0 <= r["metrics"]["mAP75"] <= 1)
+        (c,) = r["per_class"]
+        self.assertEqual(set(c) >= {"mAP75", "tp", "fp", "fn"}, True)
+        self.assertEqual(c["tp"] + c["fn"], 12)  # every label is matched or missed once
+        cm = r["confusion"]
+        self.assertEqual((cm["conf"], cm["iou"], cm["labels"]), (0.25, 0.45, ["box", "background"]))
+        self.assertEqual(sum(map(sum, cm["matrix"])) - cm["matrix"][1][1], c["tp"] + c["fp"] + c["fn"])
+        self.assertEqual((cm["matrix"][0][0], cm["matrix"][0][1], cm["matrix"][1][0]), (c["tp"], c["fn"], c["fp"]))
+        self.assertEqual(set(r["size_ap"]), {"small", "medium", "large"})
+        # labels are 20x20 px (small) and 64x64 px (medium), one of each per image
+        self.assertEqual([r["size_ap"][k]["instances"] for k in ("small", "medium", "large")], [6, 6, 0])
+        self.assertIsNone(r["size_ap"]["large"]["mAP50-95"])
+        self.assertGreater(r["ms_per_image"], 0)
+        self.assertGreater(r["params"], 1000)
+        cv = r["curves"]
+        self.assertEqual([len(cv[k]) for k in ("conf", "precision", "recall", "f1")], [101] * 4)
+        self.assertEqual((cv["conf"][0], cv["conf"][-1], len(cv["pr"]["precision"])), (0.0, 1.0, 101))
+        self.assertEqual([x["cls"] for x in cv["per_class"]], [0])
+        wrong = r["wrong_images"]
+        self.assertEqual(r["wrong_images_total"], len(wrong))
+        self.assertEqual(sum(w["fn"] for w in wrong), c["fn"])
+        self.assertEqual(sum(w["fp"] for w in wrong), c["fp"])
+        for w in wrong:
+            self.assertTrue(w["file"].endswith(w["name"]) and w["name"].endswith(".png"))
+            self.assertEqual(len(w["boxes"]), w["fp"] + w["fn"])  # no wrong_class with one class
+
+    def test_edge_margin_is_taken(self):
+        r = self.job(self.start(slice={**SLICE, "edge_margin": 8}))[-1]["result"]
+        self.assertEqual(r["settings"]["slice"], {"rule": "merge-v2", "tiling": "tiling-v1", **SLICE, "edge_margin": 8})
 
     def test_names_differ_and_class_mismatch(self):
         r = self.job(self.start(data=str(self.ds / "renamed.yaml")))[-1]["result"]

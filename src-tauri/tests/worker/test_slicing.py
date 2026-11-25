@@ -98,6 +98,77 @@ class MergeV1(unittest.TestCase):
         self.assertEqual(merge([(*BIG, 0.9, 0, 0), (10, 10, 10, 20, 0.8, 0, 1)]), [0, 1])
 
 
+def merge2(boxes, cut, match="ios", threshold=0.5, max_det=300):
+    a = np.asarray(boxes, dtype=float).reshape(-1, 7)
+    return slicing.merge(a[:, :4], a[:, 4], a[:, 5].astype(int), a[:, 6].astype(int), match, threshold, max_det,
+                         cut).tolist()
+
+
+class EdgeMargin(unittest.TestCase):
+    def test_options(self):
+        self.assertEqual(slicing.options({**OK, "edge_margin": None}, 640), slicing.options(OK, 640))
+        self.assertEqual(slicing.options({**OK, "edge_margin": 8}, 640),
+                         {"rule": "merge-v2", "tiling": "tiling-v1", "tile": 640, "stride": 512,
+                          "match": "ios", "threshold": 0.5, "edge_margin": 8})
+        self.assertEqual(slicing.options({**OK, "edge_margin": 0}, 640)["edge_margin"], 0)
+        for bad in (-1, 65, 8.0, "8", True):
+            with self.assertRaises(JobFailed, msg=bad):
+                slicing.options({**OK, "edge_margin": bad}, 640)
+
+    def test_cut_piece_no_longer_removes_the_whole_box(self):
+        rows = [(*PIECE, 0.9, 0, 1), (*BIG, 0.8, 0, 0)]
+        self.assertEqual(merge(rows), [0])  # merge-v1: the higher piece wins
+        self.assertEqual(merge2(rows, [True, False]), [1])  # merge-v2: the whole box is looked at first
+        self.assertEqual(merge2(rows, [False, False]), merge(rows))  # nothing cut = merge-v1
+        self.assertEqual(merge2(rows, [True, True]), merge(rows))
+
+    def test_cut_box_alone_stays_and_output_is_score_order(self):
+        rows = [(0, 0, 10, 10, 0.9, 0, 0), (50, 50, 60, 60, 0.5, 0, 1)]
+        self.assertEqual(merge2(rows, [True, False]), [0, 1])
+
+    def test_edge_cut_only_on_inner_sides(self):
+        b = np.array([[2, 30, 20, 40], [30, 30, 40, 40], [30, 58, 40, 64], [44, 2, 60, 10.0]])
+        # tile at (0, 0) 64x64 in a 200x150 image: left and top are the image border
+        self.assertEqual(slicing.edge_cut(b, 0, 0, 64, 64, 200, 150, 8).tolist(), [False, False, True, True])
+        # tile at (48, 48): every side is inner
+        self.assertEqual(slicing.edge_cut(b, 48, 48, 64, 64, 200, 150, 8).tolist(), [True, False, True, True])
+        self.assertEqual(slicing.edge_cut(b, 48, 48, 64, 64, 200, 150, 0).tolist(), [False, False, True, False])
+
+    def test_predict_without_edge_margin_equals_merge_v1(self):
+        """No edge_margin: the same boxes as before this field existed (merge-v1)."""
+        img = np.zeros((150, 200, 3), np.uint8)
+        a = slicing.predict(Overlapping(), img, OPT, ARGS, threading.Event())
+        b = slicing.predict(Overlapping(), img, {**OPT, "edge_margin": None}, ARGS, threading.Event())
+        a1 = slicing.predict(Overlapping(), img, OPT, ARGS, threading.Event())
+        for x, y in zip(a, b):
+            np.testing.assert_array_equal(x, y)
+        # and merge-v1 itself on the gathered boxes: the higher, cut piece won
+        self.assertEqual(len(a1[0]), 1)
+        self.assertEqual(a1[1].tolist(), [np.float32(0.9)])
+
+    def test_predict_with_edge_margin_keeps_the_whole_box(self):
+        img = np.zeros((150, 200, 3), np.uint8)
+        opt = slicing.options({"tile": 64, "stride": 48, "match": "ios", "threshold": 0.5, "edge_margin": 4}, 64)
+        xyxy, conf, _, _ = slicing.predict(Overlapping(), img, opt, ARGS, threading.Event())
+        self.assertEqual((xyxy.tolist(), conf.tolist()), ([[54.0, 10.0, 74.0, 30.0]], [np.float32(0.6)]))
+
+
+class Overlapping:
+    """One object at image x 52..74, y 10..30: tile (0, 0) sees it cut at its right side (x 52..64,
+    score 0.9), tile (48, 0) sees it whole (crop x 6..26, score 0.6). Other tiles see nothing."""
+
+    seen = 0  # tile number across predict calls
+
+    def predict(self, crops, imgsz, batch, verbose, predictor, **args):
+        out = []
+        for _ in crops:
+            n, self.seen = self.seen, self.seen + 1
+            xy, cf = {0: ([[52, 10, 64, 30]], [0.9]), 1: ([[6, 10, 26, 30]], [0.6])}.get(n, (np.zeros((0, 4)), []))
+            out.append(SimpleNamespace(boxes=SimpleNamespace(xyxy=Arr(xy).reshape(-1, 4), conf=Arr(cf),
+                                                             cls=Arr([0] * len(cf)))))
+        return out
+
+
 class FakeYolo:
     """predict(crops) -> one box per crop at (1, 2, 11, 12) in crop pixels, conf by call order."""
 
