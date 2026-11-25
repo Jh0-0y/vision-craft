@@ -239,6 +239,10 @@ fn register_moves_frames_and_records_number_and_time() {
         [0, 10, 20, 30, 40, 50]
     );
     assert_eq!(rows[1].2, 10.0 * 1000.0 / 30.0);
+    // The image list reads the REAL time too (H1: it failed and the grid showed none).
+    let listed = dataset::images(&e.conn, &e.ds, "").unwrap();
+    assert_eq!(listed.len(), 6);
+    assert_eq!(listed[1].time_ms, Some(10.0 * 1000.0 / 30.0));
     assert!(
         rows.iter()
             .all(|r| r.3 == SOURCE && r.4 == 320 && e.dir.path().join(&r.0).is_file())

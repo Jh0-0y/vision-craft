@@ -41,5 +41,5 @@ pub struct ImageItem {
     pub source_name: Option<String>,
     /// Video frames only.
     pub frame_no: Option<i64>,
-    pub time_ms: Option<i64>,
+    pub time_ms: Option<f64>,
 }
