@@ -8,7 +8,7 @@
 use crate::app::{i18n, window};
 use std::sync::Mutex;
 use tauri::menu::{
-    AboutMetadata, IsMenuItem, Menu, MenuEvent, MenuItem, MenuItemKind, PredefinedMenuItem, Submenu,
+    IsMenuItem, Menu, MenuEvent, MenuItem, MenuItemKind, PredefinedMenuItem, Submenu,
 };
 use tauri::{AppHandle, Emitter, Manager, Wry};
 
@@ -102,7 +102,7 @@ pub fn spec(mac: bool) -> Vec<(&'static str, Vec<E>)> {
             (
                 "app",
                 vec![
-                    Os("about"),
+                    Cmd("about", None),
                     Sep,
                     Cmd("settings", Some("CmdOrCtrl+,")),
                     Sep,
@@ -236,7 +236,6 @@ fn with_key(label: &str, key: &str) -> String {
 fn os_item(app: &AppHandle, id: &str, text: &str) -> tauri::Result<PredefinedMenuItem<Wry>> {
     let t = Some(text);
     match id {
-        "about" => PredefinedMenuItem::about(app, t, Some(AboutMetadata::default())),
         "hide" => PredefinedMenuItem::hide(app, t),
         "hide_others" => PredefinedMenuItem::hide_others(app, t),
         "undo" => PredefinedMenuItem::undo(app, t),
@@ -322,6 +321,7 @@ pub fn on_event(app: &AppHandle, event: MenuEvent) {
     };
     match event.id().as_ref() {
         "settings" => window::show_settings(app),
+        "about" => window::show_settings_tab(app, "about"),
         "copy_engine_status" => {
             if let Err(e) = crate::domain::engine::commands::copy_engine_status(app.clone()) {
                 log::warn!("copy engine status: {e}");
@@ -448,7 +448,7 @@ mod tests {
         assert_eq!(
             rows(true),
             vec![
-                "app: about(os) · - · settings CmdOrCtrl+, · - · hide(os) · hide_others(os) · - · quit_app CmdOrCtrl+Q".to_owned(),
+                "app: about · - · settings CmdOrCtrl+, · - · hide(os) · hide_others(os) · - · quit_app CmdOrCtrl+Q".to_owned(),
                 format!("file: {file} · reveal_project · close_window CmdOrCtrl+W"),
                 "edit: undo(os) · redo(os) · - · cut(os) · copy(os) · paste(os) · select_all(os)".into(),
                 format!("view: {view}"),

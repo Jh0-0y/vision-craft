@@ -4,14 +4,55 @@ import styles from "@/domain/autolabel/components/Autolabel.module.css";
 import type { AutolabelLive } from "@/domain/autolabel/queries/autolabel";
 import Button from "@/shared/components/ui/Button";
 import Dialog from "@/shared/components/ui/Dialog";
-import { ProgressBar } from "@/shared/components/ui/Feedback";
+import { Note, ProgressBar } from "@/shared/components/ui/Feedback";
 import Icon from "@/shared/components/ui/Icon";
+import call from "@/shared/api";
 import useNotifyOnce from "@/shared/hooks/useNotifyOnce";
+import { useStore } from "@/shared/store/rootStore";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 import { secondsLeft } from "@/utils/autolabel";
 
-/** UI-17: the run across the top of the main area, with Stop behind a confirmation. */
+/** The worker stopped on its own (not a Stop): a red band that stays after the toast (F16). */
+export function autolabelFailed(live: AutolabelLive | null) {
+  const e = live?.end;
+  return !!e && !e.stopped && (e.state === "failed" || e.state === "aborted");
+}
+
+/** UI-17: the run across the top of the main area, with Stop behind a confirmation; a run the
+ * worker gave up on stays as a red band with View Log until closed. */
 export function AutolabelBanner({
+  live,
+  onStop,
+  onClose,
+}: Readonly<{ live: AutolabelLive; onStop: () => void; onClose: () => void }>) {
+  const { t } = useI18n();
+  const al = t.autolabel;
+  if (live.end) {
+    const { done, stale, errors } = live.tally;
+    return (
+      <Note
+        tone="danger"
+        actions={
+          <>
+            <Button
+              onClick={() => void call("reveal_job_log", { id: live.id })}
+            >
+              {t.runs.viewLog}
+            </Button>
+            <Button variant="plain" onClick={onClose}>
+              {t.errors.dismiss}
+            </Button>
+          </>
+        }
+      >
+        <b>{al.failedTitle}</b> {al.failedText(done - stale - errors)}
+      </Note>
+    );
+  }
+  return <Running live={live} onStop={onStop} />;
+}
+
+function Running({
   live,
   onStop,
 }: Readonly<{ live: AutolabelLive; onStop: () => void }>) {
@@ -73,27 +114,37 @@ export function useAutolabelEnd(
 ) {
   const { t } = useI18n();
   const al = t.autolabel;
+  const toast = useStore((s) => s.toast);
   const end = live?.end;
-  useNotifyOnce(end && !end.stopped ? end : null, () => {
-    const e = live!.end!;
-    const { done, empty, stale, errors } = live!.tally;
-    const finished = done - stale - errors;
-    const skipped = al.skipped(stale, errors);
-    const failed = e.state === "failed" || e.state === "aborted";
-    const text = failed
-      ? e.code === "out_of_memory"
-        ? al.oom
-        : e.code === "checkpoint_rejected"
-          ? al.rejected
-          : al.failedText(finished)
-      : al.doneText(finished, empty);
-    return {
-      tone: failed ? "err" : "ok",
-      icon: "sparkles",
-      title: failed ? al.failedTitle : al.doneTitle,
-      text: skipped ? `${text} ${skipped}` : text,
-      actions:
-        finished > 0 ? [{ label: al.reviewImages, run: onReview }] : undefined,
-    };
-  });
+  useNotifyOnce(
+    end && !end.stopped ? end : null,
+    () => {
+      const e = live!.end!;
+      const { done, empty, stale, errors } = live!.tally;
+      const finished = done - stale - errors;
+      const skipped = al.skipped(stale, errors);
+      const failed = e.state === "failed" || e.state === "aborted";
+      const text = failed
+        ? e.code === "out_of_memory"
+          ? al.oom
+          : e.code === "checkpoint_rejected"
+            ? al.rejected
+            : al.failedText(finished)
+        : al.doneText(finished, empty);
+      const note = {
+        tone: failed ? ("err" as const) : ("ok" as const),
+        icon: "sparkles" as const,
+        title: failed ? al.failedTitle : al.doneTitle,
+        text: skipped ? `${text} ${skipped}` : text,
+        actions:
+          finished > 0
+            ? [{ label: al.reviewImages, run: onReview }]
+            : undefined,
+      };
+      toast(note);
+      // The inbox keeps a shorter line than the toast (F16).
+      return failed ? note : { ...note, text: al.doneInbox(finished) };
+    },
+    { toast: false },
+  );
 }

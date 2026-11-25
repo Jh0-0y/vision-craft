@@ -23,7 +23,7 @@ pub(crate) const TEXTS: &[(&str, &str, &str)] = &[
     ("settings", "Settings…", "설정…"),
     ("hide", "Hide VisionCraft", "VisionCraft 가리기"),
     ("hide_others", "Hide Others", "기타 가리기"),
-    ("quit_app", "Quit VisionCraft", "VisionCraft 끝내기"),
+    ("quit_app", "Quit VisionCraft", "VisionCraft 종료"),
     ("exit", "Exit", "끝내기"),
     // Menus.
     ("file", "File", "파일"),
@@ -92,12 +92,12 @@ pub(crate) const TEXTS: &[(&str, &str, &str)] = &[
     (
         "mark_reviewed_next",
         "Mark Reviewed and Next",
-        "검수 끝내고 다음",
+        "검수 완료하고 다음",
     ),
     (
         "mark_not_reviewed",
         "Mark Not Reviewed",
-        "검수 안 함으로 표시",
+        "미검수로 되돌리기",
     ),
     ("manage_classes", "Manage Classes…", "클래스 관리…"),
     // Train.

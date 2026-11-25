@@ -50,6 +50,7 @@ export default function NewSetSheet({
   error,
   engineReady,
   engineInstalling,
+  engineDone,
   engineSize,
   onCreate,
   onGetEngine,
@@ -68,6 +69,8 @@ export default function NewSetSheet({
   error: AppError | null;
   engineReady: boolean;
   engineInstalling: boolean;
+  /** Engine bytes downloaded so far, "" when unknown. */
+  engineDone: string;
   /** The engine's download size, "" when unknown. */
   engineSize: string;
   onCreate: (n: NewTrainingSet) => void;
@@ -223,13 +226,20 @@ export default function NewSetSheet({
         <>
           <span className={styles.sum}>
             {waiting ? (
-              ns.waitEngine
+              engineDone && engineSize ? (
+                ns.waitEngineOf(engineDone, engineSize)
+              ) : (
+                ns.waitEngine
+              )
             ) : p ? (
               <>
-                {ns.summary(fmt(split.train), fmt(split.val), fmt(total), unit)}{" "}
-                <span className={styles.muted}>
-                  {ns.summaryBg(fmt(bgCount), unit)}
-                </span>
+                {ns.summary(fmt(split.train), fmt(split.val), fmt(total), unit)}
+                {bgCount > 0 && (
+                  <span className={styles.muted}>
+                    {" "}
+                    {ns.summaryBg(fmt(bgCount), unit)}
+                  </span>
+                )}
               </>
             ) : null}
           </span>
@@ -410,7 +420,7 @@ export default function NewSetSheet({
                   onClear={() => set({ autoPct: NaN })}
                 />
                 <span>
-                  {ns.upToEnd}{" "}
+                  {ns.upToEnd(f.tile)}{" "}
                   {p && (
                     <b className={styles.num}>
                       = {fmt(bgCount)}

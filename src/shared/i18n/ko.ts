@@ -3,8 +3,9 @@ import type { Dict } from "@/shared/i18n/en";
 export const ko: Dict = {
   settings: {
     languageHelp:
-      "고를 것: 한국어(기본) · English. 한국어에서도 헷갈리는 기술 용어(예: mAP50-95, Epoch, YOLO)는 영어로 둡니다. 전부 영어로 보려면 English",
+      "고를 것: 한국어(기본) · English · 시스템. 한국어에서도 헷갈리는 기술 용어(예: mAP50-95, Epoch, YOLO)는 영어로 둡니다. 전부 영어로 보려면 English",
     title: "설정",
+    licenses: "오픈 소스 라이선스",
     tabs: {
       general: "일반",
       project: "프로젝트",
@@ -83,6 +84,7 @@ export const ko: Dict = {
     version: (v: string) => `버전 ${v}`,
   },
   updates: {
+    downloading: (p: number) => `받는 중 ${p}%`,
     currentVersion: "지금 버전",
     autoNote: "앱을 열 때 새 버전을 확인합니다",
     title: "업데이트",
@@ -152,7 +154,7 @@ export const ko: Dict = {
     use: "이것 쓰기",
     setupTitle: "학습에 필요한 것을 받습니다",
     setupBody:
-      "한 번에 받거나 하나씩 받을 수 있습니다. 나중에 사이드바의 설치에서도 받습니다.",
+      "한 번에 받거나 하나씩 받을 수 있습니다. 나중에 설정 › 구성 요소에서도 받습니다.",
     setupList: "받을 구성 요소",
     engineMeta: (size: string) =>
       `PyTorch · Ultralytics${size && ` · ${size}`}`,
@@ -160,7 +162,7 @@ export const ko: Dict = {
       `동영상 넣기·추론에 필요${size && ` · ${size}`}`,
     weightsName: "시작 가중치",
     weightsMeta: (name: string, size: string) =>
-      `${name}${size && ` · ${size}`} · 나머지는 사이드바의 설치에서`,
+      `${name}${size && ` · ${size}`} · 나머지는 설정 › 구성 요소에서`,
     getAll: "필요한 것 모두 받기",
     skip: "나중에 받기",
     firstTitle: "첫 데이터를 넣으세요",
@@ -190,7 +192,7 @@ export const ko: Dict = {
     },
     source: (v: string) => `출처: ${v}`,
     all: "전체",
-    sourceFiles: "직접 넣은 사진",
+    sourceFiles: "직접 넣은 이미지",
     sourceYolo: (name: string) => `YOLO: ${name}`,
     klass: (v: string) => `클래스: ${v}`,
     classes: (n: number) => `${n}개`,
@@ -229,7 +231,7 @@ export const ko: Dict = {
       source: "출처",
       classes: "클래스",
       size: "크기",
-      imported: "넣은 때",
+      imported: "넣은 시각",
       frame: (time: string, n: number) =>
         `${time} · 프레임 ${n.toLocaleString("ko-KR")}`,
     },
@@ -708,11 +710,11 @@ export const ko: Dict = {
     color: "색",
     changeColor: (name: string) => `${name} 색 바꾸기`,
     colorNote: "이미 학습한 모델에는 영향이 없습니다.",
-    mergeHead: (name: string) => `${name}을(를) 합칠 곳`,
+    mergeHead: (name: string) => `“${name}” 클래스를 합칠 곳`,
     mergeTitle: (from: string, into: string) =>
-      `“${from}”을(를) “${into}”(으)로 합칠까요?`,
+      `“${from}” 클래스를 “${into}” 클래스로 합칠까요?`,
     mergeText: (n: number, into: string) =>
-      `박스 ${n.toLocaleString("ko-KR")}개가 ${into}(으)로 바뀝니다.`,
+      `박스 ${n.toLocaleString("ko-KR")}개가 “${into}” 클래스로 바뀝니다.`,
     mergeButton: "클래스 합치기",
     deleteTitle: (name: string) => `“${name}”을(를) 지울까요?`,
     deleteText: (n: number) =>
@@ -783,6 +785,7 @@ export const ko: Dict = {
     getFailed: "받지 못했습니다",
   },
   install: {
+    openComponents: "구성 요소 열기",
     ffmpeg: "동영상 처리 도구 (ffmpeg)",
     ffmpegDesc:
       "동영상을 넣거나 동영상 추론 테스트를 할 때 필요합니다(동영상 확인·재생용 변환).",
@@ -978,7 +981,7 @@ export const ko: Dict = {
       autoFill: "나머지를 자동으로 채우기",
       upTo: (tile: boolean) => (tile ? "학습 타일의" : "학습 이미지의"),
       autoPct: "Background 비율",
-      upToEnd: "%까지",
+      upToEnd: () => "%까지",
       pickedPlusAuto: (picked: string, auto: string) =>
         `(직접 ${picked} + 자동 ${auto})`,
       short: (n: string, unit: string) =>
@@ -990,10 +993,12 @@ export const ko: Dict = {
       withNotReviewed: "미검수 포함",
       summary: (train: string, val: string, total: string, unit: string) =>
         `train ${train} · val ${val} · 합계 ${total}${unit}`,
-      summaryBg: (n: string, unit: string) => `Background ${n}${unit} 포함`,
+      summaryBg: (n: string, unit: string) => `(Background ${n}${unit} 포함)`,
       imagesUnit: "장",
       tilesUnit: "개",
       waitEngine: "엔진을 받은 뒤 만듭니다",
+      waitEngineOf: (done: string, total: string) =>
+        `엔진을 받은 뒤 만듭니다 · ${done} / ${total}`,
       engineTitle: "Training Engine이 필요합니다",
       engineText: (size: string) =>
         `타일 자르기는 학습 엔진으로 합니다. 받으면 바로 만듭니다${size ? `(${size})` : ""}.`,
@@ -1257,6 +1262,8 @@ export const ko: Dict = {
       size ? `지금 업데이트 · ${size}` : "지금 업데이트",
     updating: (done: string, total: string) =>
       `Training Engine · ${done} / ${total}`,
+    updatingPct: (p: number, min: number | null) =>
+      `Training Engine 업데이트 · ${p}%${min === null ? "" : ` · 약 ${min}분 남음`}`,
     updateFailed: "받지 못했습니다.",
     retry: "다시 시도",
     busyTitle: "다른 작업이 GPU를 쓰고 있습니다",
@@ -1286,7 +1293,7 @@ export const ko: Dict = {
     keepGoing: "계속",
     stopConfirm: "멈추기",
     again: "다시 학습…",
-    autolabelWith: "이 모델로 Auto-label",
+    autolabelWith: "이 모델로 오토라벨",
     openModel: "모델 열기",
     sum: {
       set: "Training Set",
@@ -1889,6 +1896,8 @@ export const ko: Dict = {
             .filter(Boolean)
             .join(", ")}).`
         : "",
+    doneInbox: (n: number) =>
+      `${n.toLocaleString()}장에 박스를 넣었습니다. 모두 미검수`,
     reviewImages: "검수하기",
     failedTitle: "오토라벨이 멈췄습니다",
     failedText: (n: number) => `끝난 ${n.toLocaleString()}장은 남았습니다.`,
@@ -1924,7 +1933,6 @@ export const ko: Dict = {
       infer: "추론",
     },
     settings: "설정",
-    notYet: "이 화면은 아직 만드는 중입니다.",
   },
   quit: {
     title: "학습을 중지하고 끝낼까요?",
@@ -1948,7 +1956,7 @@ export const ko: Dict = {
       },
       download: {
         title: "받기를 중지하고 끝낼까요?",
-        text: "다음에 처음부터 다시 받습니다.",
+        text: "받은 만큼은 남고, 다음에 이어 받습니다.",
         cancel: "계속 받기",
       },
     },

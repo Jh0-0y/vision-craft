@@ -17,6 +17,11 @@
   transition: background var(--duration-fast) var(--easing-standard);
 }
 
+.btn.lg {
+  height: var(--control-height-lg);
+  padding: 0 var(--space-4);
+}
+
 .btn svg {
   flex: none;
 }

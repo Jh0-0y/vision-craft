@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import appIcon from "@/assets/appicon/inapp-T.svg";
 import styles from "@/shared/components/ui/TitleBar.module.css";
 
 /** Mac title bar row (WC0): window buttons, app icon and name only. All of it drags the window.
@@ -10,7 +11,7 @@ export default function TitleBar({
 }: Readonly<{ children?: ReactNode }>) {
   return (
     <div className={styles.bar} data-tauri-drag-region>
-      <img src="/app-icon.png" alt="" width={16} height={16} />
+      <img src={appIcon} alt="" width={16} height={16} />
       <span>VisionCraft</span>
       {children}
     </div>

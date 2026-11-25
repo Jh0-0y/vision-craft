@@ -82,7 +82,8 @@
     "resources": {
       "resources/worker/": "worker/",
       "resources/engine/": "engine/",
-      "resources/components.json": "components.json"
+      "resources/components.json": "components.json",
+      "resources/THIRD-PARTY-NOTICES.txt": "THIRD-PARTY-NOTICES.txt"
     },
     "externalBin": ["binaries/uv"],
     "macOS": {

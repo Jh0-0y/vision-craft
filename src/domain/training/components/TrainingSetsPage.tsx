@@ -58,6 +58,7 @@ export default function TrainingSetsPage({
   onCreating,
   engineReady,
   engineInstalling,
+  engineDone,
   engineSize,
   onGetEngine,
   onViewComponents,
@@ -73,6 +74,8 @@ export default function TrainingSetsPage({
   onCreating: (v: boolean) => void;
   engineReady: boolean;
   engineInstalling: boolean;
+  /** Engine bytes downloaded so far, "" when unknown. */
+  engineDone: string;
   engineSize: string;
   /** Installs the engine; `then` runs once it is in. */
   onGetEngine: (then: () => void) => void;
@@ -81,7 +84,7 @@ export default function TrainingSetsPage({
   /** Images with the Not Reviewed filter, at its first image (UI-27 ①). */
   onReviewImages: () => void;
   onOpenOriginal: (imageId: string) => void;
-  onStartTraining: () => void;
+  onStartTraining: (setId: string) => void;
   onOpenTraining: () => void;
 }>) {
   const { t, locale } = useI18n();
@@ -224,7 +227,7 @@ export default function TrainingSetsPage({
           id: "train",
           text: ts.startTraining,
           enabled: item.set.files === "ready",
-          action: onStartTraining,
+          action: () => onStartTraining(item.set.id),
         },
         {
           id: "export",
@@ -300,7 +303,7 @@ export default function TrainingSetsPage({
         }
         onBack={() => setDetail(null)}
         onDuplicate={() => duplicate(current.set)}
-        onStartTraining={onStartTraining}
+        onStartTraining={() => onStartTraining(current.set.id)}
         onOpenTraining={onOpenTraining}
         onOpenOriginal={onOpenOriginal}
         onBuildAgain={() => buildAgain(current)}
@@ -518,6 +521,7 @@ export default function TrainingSetsPage({
           error={create.error}
           engineReady={engineReady}
           engineInstalling={engineInstalling}
+          engineDone={engineDone}
           engineSize={engineSize}
           onCreate={onCreate}
           onGetEngine={onGetEngine}

@@ -303,7 +303,7 @@ export default function InferencePage({
           title={t.errors.ENGINE_MISSING}
           actions={
             <Button variant="primary" onClick={onNeedEngine}>
-              {t.install.nav}
+              {t.install.openComponents}
             </Button>
           }
         />

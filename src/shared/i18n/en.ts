@@ -2,8 +2,9 @@
 export const en = {
   settings: {
     languageHelp:
-      "Korean (default) or English. In Korean, confusing technical terms (like mAP50-95, Epoch, YOLO) stay in English. Choose English to see everything in English.",
+      "Choose Korean (default), English or System. In Korean, confusing technical terms (like mAP50-95, Epoch, YOLO) stay in English. Choose English to see everything in English.",
     title: "Settings",
+    licenses: "Open Source Licenses",
     tabs: {
       general: "General",
       project: "Project",
@@ -82,6 +83,7 @@ export const en = {
     version: (v: string) => `Version ${v}`,
   },
   updates: {
+    downloading: (p: number) => `Downloading ${p}%`,
     currentVersion: "Current version",
     autoNote: "Checks for a new version when the app opens",
     title: "Updates",
@@ -154,7 +156,7 @@ export const en = {
     use: "Use This",
     setupTitle: "Get what training needs",
     setupBody:
-      "Get them all at once or one by one. You can also get them later from Setup in the sidebar.",
+      "Get them all at once or one by one. You can also get them later in Settings › Components.",
     setupList: "Components to get",
     engineMeta: (size: string) =>
       `PyTorch · Ultralytics${size && ` · ${size}`}`,
@@ -162,7 +164,7 @@ export const en = {
       `Needed for video import and inference · ${size}`,
     weightsName: "Start Weights",
     weightsMeta: (name: string, size: string) =>
-      `${name}${size && ` · ${size}`} · the rest in Setup in the sidebar`,
+      `${name}${size && ` · ${size}`} · the rest in Settings › Components`,
     getAll: "Get All Needed",
     skip: "Skip for Now",
     firstTitle: "Add your first data",
@@ -805,6 +807,7 @@ export const en = {
     getFailed: "Couldn't download",
   },
   install: {
+    openComponents: "Open Components",
     ffmpeg: "Video tool (ffmpeg)",
     ffmpegDesc:
       "Needed to import videos or test inference on a video (checking and converting videos for playback).",
@@ -1000,10 +1003,11 @@ export const en = {
       picked: (n: string, tile: boolean) =>
         tile ? `${n} picked (empty tiles of ${n} originals)` : `${n} picked`,
       autoFill: "Fill the rest automatically",
-      upTo: (tile: boolean): string =>
-        tile ? "Training tiles:" : "Training images:",
+      // Korean names the unit here; English names it after the % (upToEnd).
+      upTo: ((): string => "Up to") as (tile: boolean) => string,
       autoPct: "Background share",
-      upToEnd: "% at most",
+      upToEnd: (tile: boolean): string =>
+        tile ? "% of training tiles" : "% of training images",
       pickedPlusAuto: (picked: string, auto: string) =>
         `(${picked} picked + ${auto} auto)`,
       short: (n: string, unit: string) =>
@@ -1015,10 +1019,12 @@ export const en = {
       withNotReviewed: "Not Reviewed included",
       summary: (train: string, val: string, total: string, unit: string) =>
         `train ${train} · val ${val} · total ${total}${unit}`,
-      summaryBg: (n: string, unit: string) => `with ${n}${unit} Background`,
+      summaryBg: (n: string, unit: string) => `(with ${n}${unit} Background)`,
       imagesUnit: "",
       tilesUnit: " tiles",
       waitEngine: "Makes it once the engine is in",
+      waitEngineOf: (done: string, total: string) =>
+        `Makes it once the engine is in · ${done} / ${total}`,
       engineTitle: "Training Engine needed",
       engineText: (size: string) =>
         `Tiles are cut with the training engine. It's made as soon as the engine is in${size ? ` (${size})` : ""}.`,
@@ -1285,6 +1291,8 @@ export const en = {
     updateNow: (size: string) => (size ? `Update Now · ${size}` : "Update Now"),
     updating: (done: string, total: string) =>
       `Training Engine · ${done} / ${total}`,
+    updatingPct: (p: number, min: number | null) =>
+      `Updating Training Engine · ${p}%${min === null ? "" : ` · about ${min} min left`}`,
     updateFailed: "Couldn't download it.",
     retry: "Retry",
     // UI-39
@@ -1950,6 +1958,8 @@ export const en = {
             .filter(Boolean)
             .join(", ")}).`
         : "",
+    doneInbox: (n: number) =>
+      `Added boxes to ${n.toLocaleString("en-US")} images. All not reviewed`,
     reviewImages: "Review Images",
     failedTitle: "Auto-label stopped",
     failedText: (n: number) =>
@@ -1986,7 +1996,6 @@ export const en = {
       infer: "Inference",
     },
     settings: "Settings",
-    notYet: "This screen is still being built.",
   },
   quit: {
     title: "Stop training and quit?",
@@ -2011,7 +2020,7 @@ export const en = {
       },
       download: {
         title: "Stop downloading and quit?",
-        text: "The download starts over next time.",
+        text: "What's downloaded is kept. It resumes next time.",
         cancel: "Keep Downloading",
       },
     },

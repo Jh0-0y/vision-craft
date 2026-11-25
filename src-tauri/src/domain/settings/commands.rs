@@ -61,3 +61,15 @@ pub fn get_flag(state: State<AppState>, flag: Flag) -> AppResult<bool> {
 pub fn set_flag(state: State<AppState>, flag: Flag, on: bool) -> AppResult<bool> {
     super::set_flag(&state.db.lock().unwrap(), flag, on)
 }
+
+/// About › Open Source Licenses (UI-66): opens the bundled notice in the OS text viewer.
+/// `node scripts/licenses.mjs` writes it.
+#[tauri::command]
+pub fn open_licenses(app: AppHandle) -> AppResult<()> {
+    use tauri::Manager;
+    let dir = app
+        .path()
+        .resource_dir()
+        .map_err(|e| crate::shared::error::AppError::Io(std::io::Error::other(e.to_string())))?;
+    crate::domain::workspace::reveal(&dir.join("THIRD-PARTY-NOTICES.txt"))
+}

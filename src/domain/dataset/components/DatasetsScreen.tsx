@@ -13,6 +13,7 @@ import styles from "@/domain/dataset/components/Datasets.module.css";
 import type { NewAutolabel } from "@/domain/autolabel/apis/autolabel.dto";
 import {
   AutolabelBanner,
+  autolabelFailed,
   useAutolabelEnd,
 } from "@/domain/autolabel/components/AutolabelRun";
 import { useAutolabel } from "@/domain/autolabel/queries/autolabel";
@@ -67,16 +68,15 @@ import {
   useComponents,
   useDownloads,
 } from "@/domain/components/queries/components";
-import { copyEngineStatus } from "@/domain/engine/apis/engine";
-import InstallScreen, {
+import {
   EngineMissingDialog,
-  SwitchBanner,
   UpdateBanner,
 } from "@/domain/engine/components/InstallScreen";
 import {
   useEngineInstall,
   useEngineStatus,
 } from "@/domain/engine/queries/engine";
+import { openSettings } from "@/domain/settings/apis/settings";
 import { revealProject } from "@/domain/workspace/apis/workspace";
 import NewProjectSheet from "@/domain/workspace/components/NewProjectSheet";
 import PickDataset from "@/domain/workspace/components/PickDataset";
@@ -89,7 +89,6 @@ import {
 } from "@/domain/workspace/queries/workspace";
 import { takeJustMade } from "@/domain/workspace/store/justMade";
 import ErrorAlert from "@/shared/components/error/ErrorAlert";
-import { EmptyState } from "@/shared/components/ui/Feedback";
 import Icon, { type IconName } from "@/shared/components/ui/Icon";
 import { NotificationBell } from "@/shared/components/ui/NotificationCenter";
 import TitleBar from "@/shared/components/ui/TitleBar";
@@ -122,9 +121,7 @@ export default function DatasetsScreen({
   );
   // New Project's asks for this project's first screen (UI-03, Start from YOLO).
   const [fresh] = useState(takeJustMade);
-  const [page, setPage] = useState<"datasets" | "install" | "setup">(
-    "datasets",
-  );
+  const [page, setPage] = useState<"datasets" | "setup">("datasets");
   const [missing, setMissing] = useState<"train" | "data" | null>(null);
   const toast = useStore((s) => s.toast);
   const notify = useStore((s) => s.notify);
@@ -133,7 +130,8 @@ export default function DatasetsScreen({
   /** Auto-label with This (UI-42): the model the sheet starts with. */
   const [labelModel, setLabelModel] = useState<ModelRef | undefined>();
   const [tab, setTab] = useState<Section>("images");
-  const [startingRun, setStartingRun] = useState(false);
+  // A set ID: Start Training from that set (F18), the sheet opens with it chosen.
+  const [startingRun, setStartingRun] = useState<boolean | string>(false);
   const runProgress = useRunLive(session);
   // Above the tabs like the run: a validation outlives the tab that started it.
   const validation = useValidation(session);
@@ -308,7 +306,7 @@ export default function DatasetsScreen({
       engineInstall.install(engine?.installed?.variant);
       toast({ tone: "info", title: t.autolabel.engineGetting });
     },
-    onViewComponents: () => setPage("install"),
+    onViewComponents: () => void openSettings("components"),
   };
   const startAfterEngine = useEffectEvent(() => {
     afterEngineSet.current?.();
@@ -327,12 +325,6 @@ export default function DatasetsScreen({
   useEffect(() => {
     if (engineReady) startAfterEngine();
   }, [engineReady]);
-  const copyStatus = () =>
-    void copyEngineStatus().then(
-      // A click's own result: a toast only, not kept in the inbox.
-      () => toast({ tone: "ok", title: t.install.copied }),
-      (e: AppError) => toast({ tone: "err", title: errorMessage(e, t.errors) }),
-    );
 
   const openTraining = (datasetId: string | undefined) => {
     if (datasetId) setSelectedId(datasetId);
@@ -613,26 +605,11 @@ export default function DatasetsScreen({
             ))}
           </nav>
           <div className={styles.sideBottom}>
-            <button
-              type="button"
-              className={styles.item}
-              aria-current={page === "install" ? "page" : undefined}
-              onClick={() => setPage("install")}
-            >
-              <Icon name="package" size="sm" />
-              <span className={styles.label}>{t.install.nav}</span>
-              {engine && !engineReady && (
-                <span className={styles.needed}>
-                  <Icon name="alert-triangle" size="sm" />
-                  {t.install.needed(1)}
-                </span>
-              )}
-            </button>
             <div className={styles.footRow}>
               <button
                 type="button"
                 className={styles.item}
-                onClick={() => void call("open_settings")}
+                onClick={() => void openSettings()}
               >
                 <Icon name="settings" size="sm" />
                 <span className={styles.label}>{t.shell.settings}</span>
@@ -652,52 +629,35 @@ export default function DatasetsScreen({
             onShowImages={() => showList("nr")}
             onAutolabel={askAutolabel}
           />
-          {autolabel.live && !autolabel.live.end && (
-            <AutolabelBanner
-              live={autolabel.live}
-              onStop={() => void autolabel.stop()}
-            />
-          )}
+          {autolabel.live &&
+            (!autolabel.live.end || autolabelFailed(autolabel.live)) && (
+              <AutolabelBanner
+                live={autolabel.live}
+                onStop={() => void autolabel.stop()}
+                onClose={autolabel.clear}
+              />
+            )}
           {!(
             page === "datasets" &&
             selected &&
             (tab === "images" || tab === "classes")
           ) && (
             <header className={styles.toolbar}>
-              {page === "install" ? (
-                <div className={styles.title}>
-                  <b>{t.install.title}</b>
-                  <span>{t.install.cardCount(2)}</span>
-                </div>
-              ) : (
-                <div className={styles.title}>
-                  <b>{selected ? t.shell.items[tab] : "VisionCraft"}</b>
-                  {selected && <span>{counts[tab]}</span>}
-                </div>
-              )}
+              <div className={styles.title}>
+                <b>{selected ? t.shell.items[tab] : "VisionCraft"}</b>
+                {selected && <span>{counts[tab]}</span>}
+              </div>
             </header>
           )}
           <ErrorAlert />
-          {page === "install" ? (
-            <>
-              <SwitchBanner
-                engine={engine}
-                onSwitch={() => engineInstall.install("win-cuda")}
-              />
-              <InstallScreen
-                engine={engine}
-                engineInstall={engineInstall}
-                downloads={downloads}
-                onCopy={copyStatus}
-              />
-            </>
-          ) : (
-            // The Training tab has its own (UI-38a, Update… right there).
-            tab !== "train" && (
-              <UpdateBanner engine={engine} onOpen={() => setPage("install")} />
-            )
+          {/* The Training tab has its own (UI-38a, Update… right there). */}
+          {tab !== "train" && (
+            <UpdateBanner
+              engine={engine}
+              onOpen={() => void openSettings("components")}
+            />
           )}
-          {page === "install" ? null : selected && tab === "train" ? (
+          {selected && tab === "train" ? (
             <TrainingPage
               key={selected.id}
               session={session}
@@ -707,6 +667,8 @@ export default function DatasetsScreen({
               busy={busy}
               engine={engine}
               engineLine={engineInstall.line}
+              engineDone={engineInstall.done}
+              engineLeft={engineInstall.left}
               engineError={engineInstall.error}
               starting={startingRun}
               onStarting={setStartingRun}
@@ -718,7 +680,7 @@ export default function DatasetsScreen({
                 engineInstall.install(engine?.installed?.variant);
                 toast({ tone: "info", title: t.autolabel.engineGetting });
               }}
-              onViewComponents={() => setPage("install")}
+              onViewComponents={() => void openSettings("components")}
               onOpenSets={() => setTab("sets")}
               onAutolabel={(m) => {
                 setLabelModel({ kind: "model", id: m.id });
@@ -765,7 +727,7 @@ export default function DatasetsScreen({
               weights={comps.components.filter((c) => c.kind === "weight")}
               inference={inference}
               busy={busy}
-              onNeedEngine={() => setMissing("train")}
+              onNeedEngine={() => void openSettings("components")}
               onSeeTraining={() => setTab("train")}
               onSeeSets={() => setTab("sets")}
             />
@@ -778,6 +740,9 @@ export default function DatasetsScreen({
               onCreating={setCreatingSet}
               engineReady={engineReady}
               engineInstalling={engineInstall.line !== null}
+              engineDone={
+                engineInstall.done > 0 ? formatBytes(engineInstall.done) : ""
+              }
               engineSize={
                 engine?.downloadBytes ? formatBytes(engine.downloadBytes) : ""
               }
@@ -786,14 +751,14 @@ export default function DatasetsScreen({
                 engineInstall.install(engine?.installed?.variant);
                 toast({ tone: "info", title: t.autolabel.engineGetting });
               }}
-              onViewComponents={() => setPage("install")}
+              onViewComponents={() => void openSettings("components")}
               onNeedEngine={() => setMissing("data")}
               onReviewImages={() => showList("nr", undefined, true)}
               onOpenOriginal={(id) => showList("all", [id], true)}
               onOpenTraining={() => setTab("train")}
-              onStartTraining={() => {
+              onStartTraining={(setId) => {
                 setTab("train");
-                setStartingRun(true);
+                setStartingRun(setId);
               }}
             />
           ) : selected && tab === "classes" ? (
@@ -840,8 +805,6 @@ export default function DatasetsScreen({
                 gateProps={gateProps}
               />
             )
-          ) : selected && tab !== "images" ? (
-            <EmptyState icon="hourglass" title={t.shell.notYet} />
           ) : selected ? (
             <ImageGrid
               key={selected.id}
@@ -860,7 +823,7 @@ export default function DatasetsScreen({
                 engineInstall.install(engine?.installed?.variant);
                 toast({ tone: "info", title: t.autolabel.engineGetting });
               }}
-              onViewComponents={() => setPage("install")}
+              onViewComponents={() => void openSettings("components")}
               onImportVideo={() => video.pick(selected.id)}
               onImportImages={() => askImages(false)}
               onImportLabeled={() => pickYolo()}
@@ -883,7 +846,6 @@ export default function DatasetsScreen({
           ) : project?.kind === "choose" ? (
             <PickDataset session={session} candidates={project.candidates} />
           ) : null}
-          {page === "install" && dropOverlay}
           <VideoImport
             video={video}
             engine={engine}
@@ -930,7 +892,7 @@ export default function DatasetsScreen({
               onClose={() => setMissing(null)}
               onOpen={() => {
                 setMissing(null);
-                setPage("install");
+                void openSettings("components");
               }}
             />
           )}

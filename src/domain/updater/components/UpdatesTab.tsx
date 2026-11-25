@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 
-import appIcon from "@/assets/appicon/inapp-128.png";
+import appIcon from "@/assets/appicon/inapp-S.svg";
 import styles from "@/domain/settings/components/SettingsScreen.module.css";
 import {
   useAutoUpdate,
@@ -13,6 +13,7 @@ import {
   useUpdateStatus,
 } from "@/domain/updater/queries/updater";
 import Button from "@/shared/components/ui/Button";
+import { ProgressBar } from "@/shared/components/ui/Feedback";
 import { Switch } from "@/shared/components/ui/Field";
 import Icon from "@/shared/components/ui/Icon";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
@@ -28,7 +29,7 @@ export default function UpdatesTab() {
     queryFn: getAppVersion,
     staleTime: Infinity,
   });
-  const { status } = useUpdateStatus();
+  const { status, percent } = useUpdateStatus();
   const { checkUpdate } = useUpdateCheck();
   const { installUpdate, isLoading: isInstalling } = useUpdateInstall();
   const { autoUpdate } = useAutoUpdate();
@@ -68,7 +69,17 @@ export default function UpdatesTab() {
         <div className={styles.upd}>
           {icon}
           <span className={styles.us} role="status">
-            {status.status === "checking" && (
+            {percent !== null && (
+              <>
+                {t.updates.downloading(percent)}
+                <ProgressBar
+                  value={percent}
+                  max={100}
+                  label={t.updates.downloading(percent)}
+                />
+              </>
+            )}
+            {status.status === "checking" && percent === null && (
               <>
                 <i className={styles.spinner} aria-hidden="true" />
                 {`VisionCraft ${version}`}
@@ -100,13 +111,15 @@ export default function UpdatesTab() {
               </>
             )}
           </span>
-          <Button
-            variant="primary"
-            disabled={status.status === "checking"}
-            onClick={checkUpdate}
-          >
-            {status.status === "failed" ? t.install.retry : s.checkNow}
-          </Button>
+          {percent === null && (
+            <Button
+              variant="primary"
+              disabled={status.status === "checking"}
+              onClick={checkUpdate}
+            >
+              {status.status === "failed" ? t.install.retry : s.checkNow}
+            </Button>
+          )}
         </div>
       )}
       <hr className={styles.hr} />

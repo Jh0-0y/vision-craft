@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import appIcon from "@/assets/appicon/inapp-256.png";
+import appIcon from "@/assets/appicon/inapp-M.svg";
 import NewProjectSheet from "@/domain/workspace/components/NewProjectSheet";
 import styles from "@/domain/workspace/components/Workspace.module.css";
 import {

@@ -24,6 +24,7 @@ description: 빌드·실행·테스트 명령. 명령을 실행할 때
 | 작업자 Python 시험 | `cd src-tauri && <엔진 python> -I -B -m unittest discover -s tests/worker -t tests/worker` |
 | 작업자 Python 시험 (PR 전) | `cd src-tauri && VC_FFMPEG=<ffmpeg> VC_FFPROBE=<ffprobe> VC_BAD_PT_DIR=<나쁜 .pt 시료 폴더> VC_GOOD_PT_DIR=<정상 .pt 폴더> <엔진 python> -I -B tests/worker/require_all.py` (건너뛴 시험이 하나라도 있으면 실패. PR 전에는 이 명령으로, 건너뜀 0) |
 | 고아 프로세스 시험 | `cd src-tauri && VC_ENGINE_PYTHON=<엔진 python> cargo test -- --ignored job_orphan` |
+| 오픈 소스 고지 다시 만들기 | `node scripts/licenses.mjs` (npm `dependencies`나 Cargo 의존성을 바꾼 뒤. `src-tauri/resources/THIRD-PARTY-NOTICES.txt`를 다시 쓴다. 안 하면 `yarn test`가 실패) |
 | 엔진 받기 크기 다시 재기 | `node scripts/engine-size.mjs` (`resources/engine/*/uv.lock`이나 Python 고정 버전을 바꾼 뒤. 인터넷·uv 사이드카 필요. 안 하면 `yarn test`가 실패) |
 | 동영상 시험(실제 ffmpeg) | `cd src-tauri && VC_FFMPEG=<ffmpeg> VC_FFPROBE=<ffprobe> VC_P6_SAMPLES=<security 시료 폴더> cargo test` (세 변수가 없으면 실제 ffmpeg 시험은 그냥 통과) |
 | 동영상 넣기·추론 실제 엔진 시험 | 위 변수에 `VC_ENGINE_PYTHON=<엔진 python> VC_WEIGHTS=<yolo .pt>`를 더해 `cargo test -- --ignored real_video_import`, `… real_predict_video` |

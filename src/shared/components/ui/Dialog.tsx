@@ -1,7 +1,6 @@
 import { type ReactNode, useEffect, useId, useRef } from "react";
 
-import icon1x from "@/assets/appicon/inapp-64.png";
-import icon2x from "@/assets/appicon/inapp-128.png";
+import appIcon from "@/assets/appicon/inapp-S.svg";
 import btn from "@/shared/components/ui/Button.module.css";
 import styles from "@/shared/components/ui/Dialog.module.css";
 
@@ -79,8 +78,7 @@ export default function Dialog({
       {kind === "alert" && (
         <img
           className={styles.icon}
-          src={icon1x}
-          srcSet={`${icon1x} 1x, ${icon2x} 2x`}
+          src={appIcon}
           alt=""
           width={40}
           height={40}

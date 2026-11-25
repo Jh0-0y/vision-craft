@@ -80,6 +80,8 @@ export default function TrainingPage({
   busy,
   engine,
   engineLine,
+  engineDone,
+  engineLeft,
   engineError,
   starting,
   onStarting,
@@ -101,8 +103,12 @@ export default function TrainingPage({
   engine: EngineStatus | undefined;
   /** The engine install's latest line, null when none runs. */
   engineLine: string | null;
+  /** Engine bytes downloaded so far and seconds left (null: unknown), from uv's lines. */
+  engineDone: number;
+  engineLeft: number | null;
   engineError: AppError | null;
-  starting: boolean;
+  /** A set ID opens the sheet with that set chosen. */
+  starting: boolean | string;
   onStarting: (v: boolean) => void;
   autolabel: {
     live: AutolabelLive | null;
@@ -265,7 +271,24 @@ export default function TrainingPage({
     <div className={`${styles.alertBar} ${styles.warnBar}`} role="status">
       <Icon name="alert-triangle" size="sm" />
       <div>
-        {updating ? (
+        {updating && engineDone > 0 && engine?.downloadBytes ? (
+          <>
+            <b>
+              {r.updatingPct(
+                Math.min(
+                  100,
+                  Math.round((engineDone / engine.downloadBytes) * 100),
+                ),
+                engineLeft === null ? null : Math.ceil(engineLeft / 60),
+              )}
+            </b>
+            <ProgressBar
+              value={engineDone}
+              max={engine.downloadBytes}
+              label={r.update}
+            />
+          </>
+        ) : updating ? (
           <b>{r.updating(engineLine || "…", engineSize)}</b>
         ) : engineError ? (
           <b>
@@ -487,7 +510,11 @@ export default function TrainingPage({
           getting={gettingWeights}
           defaults={defaults}
           device={engine?.installed?.device ?? "cpu"}
-          from={from}
+          from={
+            typeof starting === "string" && !from.setId
+              ? { ...from, setId: starting }
+              : from
+          }
           pending={start.isPending}
           error={start.error}
           onStart={(n) => begin({ kind: "new", n })}

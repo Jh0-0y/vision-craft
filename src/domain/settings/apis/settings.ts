@@ -51,6 +51,16 @@ export async function setFlag({ flag, on }: { flag: Flag; on: boolean }) {
   return call<boolean>("set_flag", { flag, on });
 }
 
+/** Opens the bundled third-party notices (About › Open Source Licenses). */
+export async function openLicenses() {
+  return call<void>("open_licenses");
+}
+
+/** Shows the settings window, on `tab` when given (Components, Updates, About …). */
+export async function openSettings(tab?: string) {
+  return call<void>("open_settings", { tab: tab ?? null });
+}
+
 /** Sizes the settings window to its tab (720 wide) and, on macOS, titles it after the tab. */
 export async function fitSettings(title: string, height: number) {
   return call<void>("fit_settings", { title, height });

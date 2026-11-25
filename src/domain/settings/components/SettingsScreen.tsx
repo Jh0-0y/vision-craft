@@ -1,3 +1,4 @@
+import { listen } from "@tauri-apps/api/event";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 
 import ComponentsTab from "@/domain/components/components/ComponentsTab";
@@ -42,6 +43,14 @@ export default function SettingsScreen() {
     (!engine.installed || engine.updateNeeded);
 
   const title = t.settings.tabs[tab];
+
+  // Another window or the tray asks for a tab (settings://open-tab).
+  useEffect(() => {
+    const unlisten = listen<Tab>("settings://open-tab", (e) =>
+      setTab(e.payload),
+    );
+    return () => void unlisten.then((fn) => fn());
+  }, []);
 
   // The window is as tall as the tab, and follows it when the tab grows (a progress line, a note).
   useEffect(() => {

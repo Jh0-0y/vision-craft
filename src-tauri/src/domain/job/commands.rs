@@ -47,3 +47,18 @@ pub(crate) fn run_worker(
 pub(crate) fn max_bytes(app: &AppHandle) -> AppResult<u64> {
     engine::max_bytes(&engine::commands::paths(app)?)
 }
+
+/// A worker job's stderr log (`jobs/logs/<ms>-<id>.log`) selected in Finder / Explorer, or
+/// the logs folder when it was pruned (UI-17 stopped banner, View Log).
+#[tauri::command]
+pub fn reveal_job_log(app: AppHandle, id: String) -> AppResult<()> {
+    let dir = engine::commands::paths(&app)?.data.join("jobs").join("logs");
+    let end = format!("-{id}.log");
+    let log = std::fs::read_dir(&dir).ok().and_then(|entries| {
+        entries
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.ends_with(&end)))
+            .max()
+    });
+    crate::domain::workspace::reveal_file(log.as_deref().unwrap_or(&dir))
+}

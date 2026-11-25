@@ -1,10 +1,12 @@
 //! Main window lifecycle: built after state is managed, hidden on close, reopened from Dock/tray.
 
 use crate::app::i18n;
-use tauri::{App, AppHandle, Manager, Url, Window, WindowEvent};
+use tauri::{App, AppHandle, Emitter, Manager, Url, Window, WindowEvent};
 
 pub const MAIN: &str = "main";
 pub const SETTINGS: &str = "settings";
+/// Sent to the settings window with the tab to show (`components`, `updates`, `about`, …).
+pub const SETTINGS_TAB: &str = "settings://open-tab";
 
 /// Windows are `create: false` in tauri.conf.json so no webview can call a command
 /// before `AppState` is managed. Call this at the end of `setup`.
@@ -50,6 +52,13 @@ pub fn show_main(app: &AppHandle) {
 }
 
 pub fn show_settings(app: &AppHandle) {
+    show(app, SETTINGS);
+}
+
+/// Opens the settings window on one tab (UI-61): Components from the main window, Updates from
+/// the tray, About from the app menu.
+pub fn show_settings_tab(app: &AppHandle, tab: &str) {
+    let _ = app.emit_to(SETTINGS, SETTINGS_TAB, tab);
     show(app, SETTINGS);
 }
 
@@ -102,8 +111,13 @@ fn tell_still_running(app: &AppHandle) {
 }
 
 #[tauri::command]
-pub fn open_settings(app: AppHandle) {
-    show_settings(&app);
+pub fn open_settings(app: AppHandle, tab: Option<String>) {
+    match tab.as_deref() {
+        Some(t @ ("general" | "project" | "device" | "components" | "updates" | "about")) => {
+            show_settings_tab(&app, t)
+        }
+        _ => show_settings(&app),
+    }
 }
 
 /// The settings window is 720 wide and as tall as its tab (native.md 105). macOS shows the tab's

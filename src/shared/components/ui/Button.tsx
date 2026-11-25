@@ -7,6 +7,8 @@ import Tooltip from "@/shared/components/ui/Tooltip";
 type Props = ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: "default" | "primary" | "plain" | "danger" | "destructive";
   icon?: IconName;
+  /** `lg`: the taller button at the foot of a first-run screen (.btn.lg). */
+  size?: "lg";
   /** Loading: keeps its width, shows a spinner, ignores clicks. */
   busy?: boolean;
   /** Focus goes back here (React 19 passes it as a prop). */
@@ -17,6 +19,7 @@ type Props = ButtonHTMLAttributes<HTMLButtonElement> & {
 export default function Button({
   variant = "default",
   icon,
+  size,
   busy,
   className,
   children,
@@ -27,7 +30,7 @@ export default function Button({
   return (
     <button
       type={type}
-      className={`${styles.btn} ${styles[variant] ?? ""} ${busy ? styles.busy : ""} ${className ?? ""}`}
+      className={`${styles.btn} ${styles[variant] ?? ""} ${size ? styles[size] : ""} ${busy ? styles.busy : ""} ${className ?? ""}`}
       aria-busy={busy || undefined}
       // pointer-events stops the mouse; this stops Enter and Space.
       onClick={busy ? undefined : onClick}

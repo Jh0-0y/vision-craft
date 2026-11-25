@@ -12,6 +12,8 @@ use tauri_plugin_updater::{Update, UpdaterExt};
 const CHECK_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 
 pub const UPDATE_STATUS: &str = "update://status";
+/// While a check downloads the bundle: the percent (0~100) when the size is known (UI-65a ①).
+pub const UPDATE_PROGRESS: &str = "update://progress";
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 #[serde(
@@ -84,7 +86,22 @@ async fn fetch_latest(app: &AppHandle) -> tauri_plugin_updater::Result<Option<St
         .as_ref()
         .map(|(u, _)| u.version.clone());
     if needs_download(pending.as_deref(), &update.version) {
-        let bytes = update.download(|_, _| {}, || {}).await?;
+        // A refresh of a ready update stays quiet; only a check shows "Downloading N%".
+        let checking = *state.status.lock().unwrap() == UpdateStatus::Checking;
+        let (mut got, mut shown) = (0u64, None);
+        let bytes = update
+            .download(
+                |chunk, total| {
+                    got += chunk as u64;
+                    let p = total.filter(|t| *t > 0).map(|t| (got * 100 / t).min(100));
+                    if checking && p.is_some() && p != shown {
+                        shown = p;
+                        let _ = app.emit(UPDATE_PROGRESS, p);
+                    }
+                },
+                || {},
+            )
+            .await?;
         *state.pending.lock().unwrap() = Some((update, bytes));
     }
     Ok(state

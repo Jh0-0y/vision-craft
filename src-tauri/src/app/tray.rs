@@ -30,7 +30,8 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
                 }),
             )?,
             &PredefinedMenuItem::separator(app)?,
-            &item("quit", l.t("quit_app"))?,
+            // Windows says Exit (끝내기), macOS Quit VisionCraft (VisionCraft 종료).
+            &item("quit", l.t(if cfg!(windows) { "exit" } else { "quit_app" }))?,
         ],
     )
 }
@@ -84,6 +85,7 @@ fn on_menu_event(app: &AppHandle, event: MenuEvent) {
             });
         }
         "update" => {
+            window::show_settings_tab(app, "updates");
             let app = app.clone();
             tauri::async_runtime::spawn(async move { updater::check(&app).await });
         }

@@ -139,6 +139,7 @@ export default function SetupComponents({
           <div className={styles.actions}>
             <Button
               variant="primary"
+              size="lg"
               icon="download"
               autoFocus
               disabled={toGet.length === 0}
@@ -146,7 +147,7 @@ export default function SetupComponents({
             >
               {p.getAll}
             </Button>
-            <Button variant="plain" onClick={onDone}>
+            <Button variant="plain" size="lg" onClick={onDone}>
               {p.skip}
             </Button>
           </div>
