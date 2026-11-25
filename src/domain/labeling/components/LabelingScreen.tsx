@@ -15,6 +15,7 @@ import {
   useSaveLabels,
   useSetReviewed,
 } from "@/domain/labeling/queries/labeling";
+import call from "@/shared/api";
 import Button, { IconButton } from "@/shared/components/ui/Button";
 import { EmptyState, Note } from "@/shared/components/ui/Feedback";
 import Icon from "@/shared/components/ui/Icon";
@@ -392,16 +393,20 @@ export default function LabelingScreen({
     };
   });
 
-  useMenuEvent(MENU.markNegative, toggleNegative);
+  // The Label menu's box items light up only here (menu.rs `NEEDS_DETAIL`).
+  useEffect(() => {
+    void call("set_menu_context", { detail: true });
+    return () => void call("set_menu_context", { detail: false });
+  }, []);
   useMenuEvent(MENU.command, (c) => {
     const actions: Record<string, () => void> = {
-      toggle_inspector: () => setInspector((v) => !v),
+      show_inspector: () => setInspector((v) => !v),
       tool_select: () => setTool("select"),
       tool_box: () => setTool("box"),
       tool_hand: () => setTool("hand"),
       prev_image: () => step(-1),
       next_image: () => step(1),
-      duplicate,
+      duplicate_box: duplicate,
       delete_box: deleteSelected,
       manage_classes: () => setManaging(true),
     };

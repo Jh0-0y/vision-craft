@@ -1,13 +1,10 @@
 //! Main window lifecycle: built after state is managed, hidden on close, reopened from Dock/tray.
 
 use crate::app::i18n;
-use tauri::{App, AppHandle, Emitter, Manager, Url, Window, WindowEvent};
+use tauri::{App, AppHandle, Manager, Url, Window, WindowEvent};
 
 pub const MAIN: &str = "main";
 pub const SETTINGS: &str = "settings";
-
-/// Tells the settings page to start over on its first tab.
-pub const SETTINGS_OPENED: &str = "settings://opened";
 
 /// Windows are `create: false` in tauri.conf.json so no webview can call a command
 /// before `AppState` is managed. Call this at the end of `setup`.
@@ -44,7 +41,7 @@ pub fn remove_settings_menu(app: &AppHandle) {
 /// Native window titles follow the stored language. The main window keeps the product name.
 pub fn refresh_titles(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(SETTINGS) {
-        let _ = window.set_title(i18n::current(app).settings);
+        let _ = window.set_title(i18n::current(app).t("settings_title"));
     }
 }
 
@@ -53,9 +50,18 @@ pub fn show_main(app: &AppHandle) {
 }
 
 pub fn show_settings(app: &AppHandle) {
-    // Hidden, not destroyed, on close; tell the page to start over on the general tab.
-    let _ = app.emit_to(SETTINGS, SETTINGS_OPENED, ());
     show(app, SETTINGS);
+}
+
+/// File › Close Window: the window in front closes (the main one hides, see `hide_on_close`).
+pub fn close_focused(app: &AppHandle) {
+    if let Some(w) = app
+        .webview_windows()
+        .into_values()
+        .find(|w| w.is_focused().unwrap_or(false))
+    {
+        let _ = w.close();
+    }
 }
 
 fn show(app: &AppHandle, label: &str) {
@@ -66,11 +72,32 @@ fn show(app: &AppHandle, label: &str) {
     }
 }
 
-/// Closing a window hides it; the app keeps running in the tray.
+/// Closing a window hides it; the app keeps running in the tray. The first time the main
+/// window closes, an OS notification says so (UI-73, W5), once ever.
 pub fn hide_on_close(window: &Window, event: &WindowEvent) {
     if let WindowEvent::CloseRequested { api, .. } = event {
         api.prevent_close();
         let _ = window.hide();
+        if window.label() == MAIN {
+            tell_still_running(window.app_handle());
+        }
+    }
+}
+
+fn tell_still_running(app: &AppHandle) {
+    use tauri_plugin_notification::NotificationExt;
+    let first = app
+        .try_state::<crate::app::state::AppState>()
+        .and_then(|s| crate::domain::settings::take_first_close(&s.db.lock().unwrap()).ok())
+        .unwrap_or(false);
+    if first {
+        let l = i18n::current(app);
+        let _ = app
+            .notification()
+            .builder()
+            .title("VisionCraft")
+            .body(l.t("still_running"))
+            .show();
     }
 }
 

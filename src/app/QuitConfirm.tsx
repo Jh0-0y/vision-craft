@@ -13,17 +13,20 @@ import { QUIT_AT_START, type QuitAt, quitAt } from "@/utils/trainingRun";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 
-/** Rust asks here when the user quits while training runs (`app/quit.rs`); H12q. */
+type Asking = "train" | "autolabel" | "extract" | "download";
+
+/** Rust asks here when the user quits while training, auto-label, frame extraction or a
+ * download runs (`app/quit.rs`); H12q, UI-74, Q38. */
 export default function QuitConfirm() {
   const { t } = useI18n();
-  const [asking, setAsking] = useState(false);
+  const [asking, setAsking] = useState<Asking | null>(null);
   const [stopping, setStopping] = useState(false);
   const [at, setAt] = useState<QuitAt>(QUIT_AT_START);
 
   useEffect(() => {
-    const unQuit = getCurrentWebviewWindow().listen(
+    const unQuit = getCurrentWebviewWindow().listen<Asking>(
       "app://quit-requested",
-      () => setAsking(true),
+      (e) => setAsking(e.payload),
     );
     const unProgress = listen<RunProgress>(JOB_PROGRESS_EVENT, (e) =>
       setAt((a) => quitAt(a, e.payload)),
@@ -38,20 +41,24 @@ export default function QuitConfirm() {
     return null;
   }
 
+  const other = asking === "train" ? null : t.quit.others[asking];
+
   return (
     <Dialog
       kind="alert"
-      title={t.quit.title}
+      title={other ? other.title : t.quit.title}
       description={
-        at.done !== null
-          ? t.quit.withCheckpoint(at.epoch, at.done + 1)
-          : t.quit.noCheckpoint
+        other
+          ? other.text
+          : at.done !== null
+            ? t.quit.withCheckpoint(at.epoch, at.done + 1)
+            : t.quit.noCheckpoint
       }
-      onClose={() => !stopping && setAsking(false)}
+      onClose={() => !stopping && setAsking(null)}
       footer={
         <>
-          <Button disabled={stopping} onClick={() => setAsking(false)}>
-            {t.quit.cancel}
+          <Button disabled={stopping} onClick={() => setAsking(null)}>
+            {other ? other.cancel : t.quit.cancel}
           </Button>
           <Button
             variant="destructive"

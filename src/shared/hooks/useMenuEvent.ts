@@ -4,13 +4,12 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 
 /** Menu commands from Rust (`menu.rs`), sent to the main window. */
 export const MENU = {
-  markNegative: "menu://mark-negative",
   importImages: "menu://import-images",
   importYolo: "menu://import-yolo",
   importVideo: "menu://import-video",
   /** Payload `"in"`, `"out"` or `"fit"`. */
   zoom: "menu://zoom",
-  /** Payload is the item id: `new_dataset`, `tool_box`, `class_3`, … (`COMMANDS` in menu.rs). */
+  /** Payload is the item id: `new_project`, `nav_images`, `tool_box`, `class_3`, … (`COMMANDS` in menu.rs). */
   command: "menu://command",
 } as const;
 

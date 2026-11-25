@@ -1,207 +1,321 @@
-//! App menu. macOS: the default menu plus Settings (Cmd+,) in the app submenu, import items in
-//! File, inspector and zoom in View, and a Label menu. Windows: a menu bar in the main window with
-//! File, View and Label only (see `build`).
+//! App menu from the tables in native.md 1 (UI-72): macOS eight menus in the OS menu bar,
+//! Windows five (File · View · Label · Train · Help) in the window's menu bar.
 //!
-//! Keys the page already handles (zoom, tools, classes, ⌘D, ⇧N) get no accelerator, so the menu does not
-//! take them from the page; their labels show the key instead.
+//! Keys the page already handles (zoom, tools, classes, ⌘D, Delete, arrows, ⌘↵) get no
+//! accelerator, so the menu does not take them from the page (Windows translates accelerators
+//! before the webview sees the key); their labels show the key instead.
 
 use crate::app::{i18n, window};
-use tauri::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
-use tauri::{AppHandle, Emitter, Wry};
+use std::sync::Mutex;
+use tauri::menu::{
+    AboutMetadata, IsMenuItem, Menu, MenuEvent, MenuItem, MenuItemKind, PredefinedMenuItem, Submenu,
+};
+use tauri::{AppHandle, Emitter, Manager, Wry};
 
 /// Menu commands sent to the main window, which knows the selection and the open screen.
-pub const MARK_NEGATIVE: &str = "menu://mark-negative";
 pub const IMPORT_IMAGES: &str = "menu://import-images";
 pub const IMPORT_YOLO: &str = "menu://import-yolo";
 pub const IMPORT_VIDEO: &str = "menu://import-video";
 /// Payload `"in"`, `"out"` or `"fit"`.
 pub const ZOOM: &str = "menu://zoom";
-/// Other commands; payload is the menu item id (`new_project`, `tool_box`, `class_3`, …).
+/// Other commands; payload is the menu item id (`new_project`, `nav_images`, `class_3`, …).
 pub const COMMAND: &str = "menu://command";
 
-/// Items forwarded as `COMMAND` with their id as payload.
-const COMMANDS: &[&str] = &[
-    "new_project",
-    "open_project",
-    "start_from_yolo",
-    "toggle_inspector",
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum E {
+    /// Our item, with an accelerator or none.
+    Cmd(&'static str, Option<&'static str>),
+    /// Our item whose key the page handles: the label shows (macOS key, Windows key).
+    Key(&'static str, &'static str, &'static str),
+    /// An OS item (`about`, `hide`, `undo`, `minimize`, …).
+    Os(&'static str),
+    /// Class › 1~9.
+    Classes,
+    Sep,
+}
+
+use E::*;
+
+const VIEW: &[E] = &[
+    Key("zoom_in", "⌘+", "Ctrl++"),
+    Key("zoom_out", "⌘−", "Ctrl+−"),
+    Key("zoom_fit", "⌘0", "Ctrl+0"),
+    Sep,
+    Cmd("show_inspector", Some("CmdOrCtrl+Alt+I")),
+    Sep,
+    Cmd("nav_images", Some("CmdOrCtrl+1")),
+    Cmd("nav_classes", Some("CmdOrCtrl+2")),
+    Cmd("nav_sets", Some("CmdOrCtrl+3")),
+    Cmd("nav_training", Some("CmdOrCtrl+4")),
+    Cmd("nav_validation", Some("CmdOrCtrl+5")),
+    Cmd("nav_compare", Some("CmdOrCtrl+6")),
+    Cmd("nav_models", Some("CmdOrCtrl+7")),
+    Cmd("nav_inference", Some("CmdOrCtrl+8")),
+];
+
+const LABEL: &[E] = &[
+    Key("tool_select", "V", "V"),
+    Key("tool_box", "B", "B"),
+    Key("tool_hand", "H", "H"),
+    Classes,
+    Sep,
+    Key("prev_image", "←", "←"),
+    Key("next_image", "→", "→"),
+    Key("duplicate_box", "⌘D", "Ctrl+D"),
+    Key("delete_box", "⌫", "Delete"),
+    Sep,
+    Key("mark_reviewed_next", "⌘↵", "Ctrl+Enter"),
+    Cmd("mark_not_reviewed", None),
+    Sep,
+    Cmd("manage_classes", None),
+];
+
+const TRAIN: &[E] = &[
+    Cmd("new_training_set", None),
+    Cmd("start_training", Some("CmdOrCtrl+R")),
+    Cmd("auto_label", None),
+];
+
+const HELP: &[E] = &[
+    Cmd("help_app", None),
+    Cmd("copy_engine_status", None),
+    Cmd("open_log_folder", None),
+];
+
+const FILE_TOP: &[E] = &[
+    Cmd("new_project", Some("CmdOrCtrl+N")),
+    Cmd("open_project", None),
+    Cmd("start_from_yolo", None),
+    Sep,
+    Cmd("import_images", Some("CmdOrCtrl+I")),
+    Cmd("import_video", Some("CmdOrCtrl+Shift+I")),
+    Cmd("import_labeled", None),
+    Cmd("export", None),
+    Sep,
+];
+
+/// The menus of this OS: (title id, items).
+pub fn spec(mac: bool) -> Vec<(&'static str, Vec<E>)> {
+    let file = |end: &[E]| [FILE_TOP, end].concat();
+    if mac {
+        vec![
+            (
+                "app",
+                vec![
+                    Os("about"),
+                    Sep,
+                    Cmd("settings", Some("CmdOrCtrl+,")),
+                    Sep,
+                    Os("hide"),
+                    Os("hide_others"),
+                    Sep,
+                    // Not the OS Quit: that sends `terminate:`, which skips `ExitRequested` (quit.rs).
+                    Cmd("quit_app", Some("CmdOrCtrl+Q")),
+                ],
+            ),
+            (
+                "file",
+                file(&[
+                    Cmd("reveal_project", None),
+                    Cmd("close_window", Some("CmdOrCtrl+W")),
+                ]),
+            ),
+            (
+                "edit",
+                vec![
+                    Os("undo"),
+                    Os("redo"),
+                    Sep,
+                    Os("cut"),
+                    Os("copy"),
+                    Os("paste"),
+                    Os("select_all"),
+                ],
+            ),
+            ("view", VIEW.to_vec()),
+            ("label", LABEL.to_vec()),
+            ("train", TRAIN.to_vec()),
+            (
+                "window",
+                vec![Os("minimize"), Os("zoom"), Sep, Os("bring_all_to_front")],
+            ),
+            ("help", HELP.to_vec()),
+        ]
+    } else {
+        // No Edit menu: its Ctrl+Z/C/V accelerators would take those keys from the page.
+        vec![
+            (
+                "file",
+                file(&[
+                    Cmd("reveal_project_win", None),
+                    Cmd("close_window", Some("CmdOrCtrl+W")),
+                    Sep,
+                    Cmd("settings", Some("CmdOrCtrl+,")),
+                    Sep,
+                    Cmd("exit", None),
+                ]),
+            ),
+            ("view", VIEW.to_vec()),
+            ("label", LABEL.to_vec()),
+            ("train", TRAIN.to_vec()),
+            ("help", HELP.to_vec()),
+        ]
+    }
+}
+
+/// Items with nothing behind them yet: greyed until their screen part ships
+/// (Export P8, review P9, help pages none yet).
+const NOT_YET: &[&str] = &[
+    "export",
+    "mark_reviewed_next",
+    "mark_not_reviewed",
+    "help_app",
+];
+
+/// Items that act on the open project; greyed on Welcome.
+const NEEDS_PROJECT: &[&str] = &[
+    "import_images",
+    "import_video",
+    "import_labeled",
+    "reveal_project",
+    "reveal_project_win",
+    "nav_images",
+    "nav_classes",
+    "nav_sets",
+    "nav_training",
+    "nav_validation",
+    "nav_compare",
+    "nav_models",
+    "nav_inference",
+    "new_training_set",
+    "start_training",
+    "auto_label",
+];
+
+/// Items for the image detail (UI-72 ①); `class` is the Class submenu.
+const NEEDS_DETAIL: &[&str] = &[
+    "zoom_in",
+    "zoom_out",
+    "zoom_fit",
+    "show_inspector",
     "tool_select",
     "tool_box",
     "tool_hand",
+    "class",
     "prev_image",
     "next_image",
-    "duplicate",
+    "duplicate_box",
     "delete_box",
     "manage_classes",
-    "new_train_data",
-    "start_training",
 ];
 
-/// The key a page shortcut uses on this OS, appended to a menu label.
-fn with_key(label: &str, mac: &str, win: &str) -> String {
-    let key = if cfg!(target_os = "macos") { mac } else { win };
-    if key.is_empty() {
-        label.to_owned()
-    } else {
-        format!("{label} ({key})")
+/// What the main window shows, for greying (native.md 1).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Context {
+    pub project: bool,
+    pub detail: bool,
+    /// A video pick or import runs (UI-72 ②).
+    pub extracting: bool,
+}
+
+static CONTEXT: Mutex<Context> = Mutex::new(Context {
+    project: false,
+    detail: false,
+    extracting: false,
+});
+
+pub fn enabled(id: &str, c: Context) -> bool {
+    !(NOT_YET.contains(&id)
+        || (NEEDS_PROJECT.contains(&id) && !c.project)
+        || (NEEDS_DETAIL.contains(&id) && !c.detail)
+        || (id == "import_video" && c.extracting))
+}
+
+fn with_key(label: &str, key: &str) -> String {
+    format!("{label} ({key})")
+}
+
+fn os_item(app: &AppHandle, id: &str, text: &str) -> tauri::Result<PredefinedMenuItem<Wry>> {
+    let t = Some(text);
+    match id {
+        "about" => PredefinedMenuItem::about(app, t, Some(AboutMetadata::default())),
+        "hide" => PredefinedMenuItem::hide(app, t),
+        "hide_others" => PredefinedMenuItem::hide_others(app, t),
+        "undo" => PredefinedMenuItem::undo(app, t),
+        "redo" => PredefinedMenuItem::redo(app, t),
+        "cut" => PredefinedMenuItem::cut(app, t),
+        "copy" => PredefinedMenuItem::copy(app, t),
+        "paste" => PredefinedMenuItem::paste(app, t),
+        "select_all" => PredefinedMenuItem::select_all(app, t),
+        "minimize" => PredefinedMenuItem::minimize(app, t),
+        "zoom" => PredefinedMenuItem::maximize(app, t),
+        "bring_all_to_front" => PredefinedMenuItem::bring_all_to_front(app, t),
+        _ => PredefinedMenuItem::separator(app),
     }
 }
 
 pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let l = i18n::current(app);
-    let item =
-        |id: &str, text: String, accel: Option<&str>| MenuItem::with_id(app, id, text, true, accel);
-    let settings = item("settings", l.settings_menu.into(), Some("CmdOrCtrl+,"))?;
-    let import_images = item("import_images", l.import_images.into(), Some("CmdOrCtrl+I"))?;
-    let import_yolo = item("import_yolo", l.import_yolo.into(), None)?;
-    let import_video = item(
-        "import_video",
-        l.import_video.into(),
-        Some("CmdOrCtrl+Shift+I"),
-    )?;
-    let zoom_in = item("zoom_in", with_key(l.zoom_in, "⌘+", "Ctrl++"), None)?;
-    let zoom_out = item("zoom_out", with_key(l.zoom_out, "⌘−", "Ctrl+−"), None)?;
-    let zoom_fit = item("zoom_fit", with_key(l.zoom_fit, "⌘0", "Ctrl+0"), None)?;
-    let new_project = item("new_project", l.new_project.into(), Some("CmdOrCtrl+N"))?;
-    let open_project = item("open_project", l.open_project.into(), None)?;
-    let from_yolo = item("start_from_yolo", l.start_from_yolo.into(), None)?;
-    let inspector = item(
-        "toggle_inspector",
-        l.toggle_inspector.into(),
-        Some("CmdOrCtrl+Alt+I"),
-    )?;
-    let sep = || PredefinedMenuItem::separator(app);
-
-    let tool_select = item("tool_select", with_key(l.tool_select, "V", "V"), None)?;
-    let tool_box = item("tool_box", with_key(l.tool_box, "B", "B"), None)?;
-    let tool_hand = item("tool_hand", with_key(l.tool_hand, "H", "H"), None)?;
-    let tools = Submenu::with_items(
-        app,
-        l.tools_menu,
-        true,
-        &[&tool_select, &tool_box, &tool_hand],
-    )?;
-    let class_items = (1..=9)
-        .map(|n| {
-            let text = with_key(
-                &format!("{} {n}", l.class_item),
-                &n.to_string(),
-                &n.to_string(),
-            );
-            item(&format!("class_{n}"), text, None)
-        })
-        .collect::<tauri::Result<Vec<_>>>()?;
-    let class_refs: Vec<&dyn tauri::menu::IsMenuItem<Wry>> = class_items
-        .iter()
-        .map(|i| i as &dyn tauri::menu::IsMenuItem<Wry>)
-        .collect();
-    let class_menu = Submenu::with_items(app, l.class_menu, true, &class_refs)?;
-    let prev = item("prev_image", with_key(l.prev_image, "A, ←", "A, ←"), None)?;
-    let next = item("next_image", with_key(l.next_image, "D, →", "D, →"), None)?;
-    let duplicate = item("duplicate", with_key(l.duplicate, "⌘D", "Ctrl+D"), None)?;
-    let delete = item("delete_box", with_key(l.delete_box, "⌫", "Delete"), None)?;
-    let negative = item(
-        "mark_negative",
-        with_key(l.mark_negative, "⇧N", "Shift+N"),
-        None,
-    )?;
-    let manage = item("manage_classes", l.manage_classes.into(), None)?;
-    let label = Submenu::with_items(
-        app,
-        l.label_menu,
-        true,
-        &[
-            &tools,
-            &class_menu,
-            &sep()?,
-            &prev,
-            &next,
-            &sep()?,
-            &duplicate,
-            &delete,
-            &negative,
-            &sep()?,
-            &manage,
-        ],
-    )?;
-
-    // Only the way in for now: without an engine both lead to the install page (S18a).
-    let new_train_data = item("new_train_data", l.new_train_data.into(), None)?;
-    let start_training = item(
-        "start_training",
-        l.start_training.into(),
-        Some("CmdOrCtrl+R"),
-    )?;
-    let train = Submenu::with_items(app, l.train_menu, true, &[&new_train_data, &start_training])?;
-    let copy_engine = item("copy_engine_status", l.copy_engine_status.into(), None)?;
-
-    #[cfg(target_os = "macos")]
-    {
-        use tauri::menu::MenuItemKind;
-
-        let menu = Menu::default(app)?;
-        // Tauri's default macOS menu: App, File, Edit, View, Window, Help.
-        let items = menu.items()?;
-        if let Some(MenuItemKind::Submenu(app_menu)) = items.first() {
-            // After "About" and its separator.
-            app_menu.insert(&settings, 2)?;
-            // The default Quit sends `terminate:`, which skips `ExitRequested`; ours asks while training (quit.rs).
-            let last = app_menu.items()?.len().saturating_sub(1);
-            app_menu.remove_at(last)?;
-            app_menu.append(&item("quit", l.quit_app.into(), Some("CmdOrCtrl+Q"))?)?;
+    let mac = cfg!(target_os = "macos");
+    let c = *CONTEXT.lock().unwrap();
+    let menu = Menu::new(app)?;
+    for (title, items) in spec(mac) {
+        let mut kids: Vec<Box<dyn IsMenuItem<Wry>>> = Vec::new();
+        for e in items {
+            kids.push(match e {
+                Cmd(id, accel) => {
+                    Box::new(MenuItem::with_id(app, id, l.t(id), enabled(id, c), accel)?)
+                }
+                Key(id, m, w) => Box::new(MenuItem::with_id(
+                    app,
+                    id,
+                    with_key(l.t(id), if mac { m } else { w }),
+                    enabled(id, c),
+                    None::<&str>,
+                )?),
+                Os(id) => Box::new(os_item(app, id, l.t(id))?),
+                Sep => Box::new(PredefinedMenuItem::separator(app)?),
+                Classes => {
+                    let classes = (1..=9)
+                        .map(|n| {
+                            MenuItem::with_id(
+                                app,
+                                format!("class_{n}"),
+                                with_key(&format!("{} {n}", l.t("class")), &n.to_string()),
+                                true,
+                                None::<&str>,
+                            )
+                        })
+                        .collect::<tauri::Result<Vec<_>>>()?;
+                    let refs: Vec<&dyn IsMenuItem<Wry>> =
+                        classes.iter().map(|i| i as &dyn IsMenuItem<Wry>).collect();
+                    Box::new(Submenu::with_id_and_items(
+                        app,
+                        "class",
+                        l.t("class"),
+                        enabled("class", c),
+                        &refs,
+                    )?)
+                }
+            });
         }
-        if let Some(MenuItemKind::Submenu(file)) = items.get(1) {
-            file.prepend_items(&[
-                &new_project,
-                &open_project,
-                &from_yolo,
-                &sep()?,
-                &import_images,
-                &import_yolo,
-                &import_video,
-                &sep()?,
-            ])?;
+        let refs: Vec<&dyn IsMenuItem<Wry>> = kids.iter().map(|k| k.as_ref()).collect();
+        // The macOS app menu takes the app's name whatever its title.
+        let text = if title == "app" {
+            "VisionCraft"
+        } else {
+            l.t(title)
+        };
+        let sub = Submenu::with_id_and_items(app, title, text, true, &refs)?;
+        #[cfg(target_os = "macos")]
+        match title {
+            "window" => sub.set_as_windows_menu_for_nsapp()?,
+            "help" => sub.set_as_help_menu_for_nsapp()?,
+            _ => {}
         }
-        if let Some(MenuItemKind::Submenu(view)) = items.get(3) {
-            view.prepend_items(&[&inspector, &sep()?, &zoom_in, &zoom_out, &zoom_fit, &sep()?])?;
-        }
-        if let Some(MenuItemKind::Submenu(help)) = items.last() {
-            help.append(&copy_engine)?;
-        }
-        // Before Window and Help.
-        menu.insert(&label, items.len().saturating_sub(2))?;
-        menu.insert(&train, items.len().saturating_sub(1))?;
-        Ok(menu)
+        menu.append(&sub)?;
     }
-
-    #[cfg(not(target_os = "macos"))]
-    {
-        // No Edit menu: its Ctrl+Z/C/V accelerators would take those keys from the page.
-        let file = Submenu::with_items(
-            app,
-            l.file_menu,
-            true,
-            &[
-                &new_project,
-                &open_project,
-                &from_yolo,
-                &sep()?,
-                &import_images,
-                &import_yolo,
-                &import_video,
-                &sep()?,
-                &settings,
-            ],
-        )?;
-        let view = Submenu::with_items(
-            app,
-            l.view_menu,
-            true,
-            &[&inspector, &sep()?, &zoom_in, &zoom_out, &zoom_fit],
-        )?;
-        let help = Submenu::with_items(app, l.help_menu, true, &[&copy_engine])?;
-        Menu::with_items(app, &[&file, &view, &label, &train, &help])
-    }
+    Ok(menu)
 }
 
 pub fn on_event(app: &AppHandle, event: MenuEvent) {
@@ -215,32 +329,83 @@ pub fn on_event(app: &AppHandle, event: MenuEvent) {
                 log::warn!("copy engine status: {e}");
             }
         }
-        "mark_negative" => send(MARK_NEGATIVE, ""),
+        "open_log_folder" => {
+            let opened = app
+                .path()
+                .app_log_dir()
+                .map(|d| crate::domain::workspace::reveal(&d));
+            if !matches!(opened, Ok(Ok(()))) {
+                log::warn!("open log folder failed");
+            }
+        }
+        "reveal_project" | "reveal_project_win" => {
+            let state = app.state::<crate::app::state::AppState>();
+            if let Err(e) = crate::domain::workspace::commands::reveal_project(state) {
+                log::warn!("reveal project: {e}");
+            }
+        }
+        "close_window" => window::close_focused(app),
         "import_images" => send(IMPORT_IMAGES, ""),
-        "import_yolo" => send(IMPORT_YOLO, ""),
+        "import_labeled" => send(IMPORT_YOLO, ""),
         "import_video" => send(IMPORT_VIDEO, ""),
         "zoom_in" => send(ZOOM, "in"),
         "zoom_out" => send(ZOOM, "out"),
         "zoom_fit" => send(ZOOM, "fit"),
-        "quit" => app.exit(0),
-        id if COMMANDS.contains(&id) || id.starts_with("class_") => send(COMMAND, id),
-        _ => {}
+        "quit_app" | "exit" => app.exit(0),
+        id => send(COMMAND, id),
     }
 }
 
-/// Greys out (or back) an item of a top-level submenu, e.g. "Import Video" while one runs.
-pub fn set_enabled(app: &AppHandle, id: &str, on: bool) {
-    use tauri::menu::MenuItemKind;
-    let Some(Ok(items)) = app.menu().map(|m| m.items()) else {
-        return;
-    };
-    for sub in items {
-        if let MenuItemKind::Submenu(sub) = sub
-            && let Some(MenuItemKind::MenuItem(item)) = sub.get(id)
-        {
-            let _ = item.set_enabled(on);
+/// Greys out (or back) an item anywhere in the menu bar.
+fn set_enabled(menu: &Menu<Wry>, id: &str, on: bool) {
+    fn walk(items: Vec<MenuItemKind<Wry>>, id: &str, on: bool) {
+        for item in items {
+            match item {
+                MenuItemKind::MenuItem(i) if i.id() == id => {
+                    let _ = i.set_enabled(on);
+                }
+                MenuItemKind::Submenu(s) => {
+                    if s.id() == id {
+                        let _ = s.set_enabled(on);
+                    } else if let Ok(kids) = s.items() {
+                        walk(kids, id, on);
+                    }
+                }
+                _ => {}
+            }
         }
     }
+    if let Ok(items) = menu.items() {
+        walk(items, id, on);
+    }
+}
+
+/// Changes what the main window shows and re-greys the items that depend on it.
+pub fn update_context(app: &AppHandle, f: impl FnOnce(&mut Context)) {
+    let c = {
+        let mut c = CONTEXT.lock().unwrap();
+        f(&mut c);
+        *c
+    };
+    let Some(menu) = app.menu() else {
+        return;
+    };
+    for id in NEEDS_PROJECT.iter().chain(NEEDS_DETAIL) {
+        set_enabled(&menu, id, enabled(id, c));
+    }
+}
+
+/// The main window tells which project screen it shows (`None` leaves a flag as it is).
+#[tauri::command]
+pub fn set_menu_context(app: AppHandle, project: Option<bool>, detail: Option<bool>) {
+    update_context(&app, |c| {
+        if let Some(p) = project {
+            c.project = p;
+        }
+        if let Some(d) = detail {
+            c.detail = d;
+        }
+    });
 }
 
 /// Rebuilds the app menu, e.g. after the language changed.
@@ -248,5 +413,128 @@ pub fn refresh(app: &AppHandle) {
     if let Ok(menu) = build(app) {
         let _ = app.set_menu(menu);
         window::remove_settings_menu(app);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// native.md 1 tables: (menu, items with their key; "-" is a separator, "(os)" an OS item).
+    fn rows(mac: bool) -> Vec<String> {
+        spec(mac)
+            .into_iter()
+            .map(|(title, items)| {
+                let items: Vec<String> = items
+                    .iter()
+                    .map(|e| match *e {
+                        Cmd(id, Some(a)) => format!("{id} {a}"),
+                        Cmd(id, None) => id.to_owned(),
+                        Key(id, m, w) => format!("{id} [{}]", if mac { m } else { w }),
+                        Os(id) => format!("{id}(os)"),
+                        Classes => "class›".into(),
+                        Sep => "-".into(),
+                    })
+                    .collect();
+                format!("{title}: {}", items.join(" · "))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn mac_menus_match_the_board() {
+        let file = "new_project CmdOrCtrl+N · open_project · start_from_yolo · - · import_images CmdOrCtrl+I · import_video CmdOrCtrl+Shift+I · import_labeled · export · -";
+        let view = "zoom_in [⌘+] · zoom_out [⌘−] · zoom_fit [⌘0] · - · show_inspector CmdOrCtrl+Alt+I · - · nav_images CmdOrCtrl+1 · nav_classes CmdOrCtrl+2 · nav_sets CmdOrCtrl+3 · nav_training CmdOrCtrl+4 · nav_validation CmdOrCtrl+5 · nav_compare CmdOrCtrl+6 · nav_models CmdOrCtrl+7 · nav_inference CmdOrCtrl+8";
+        let train = "train: new_training_set · start_training CmdOrCtrl+R · auto_label";
+        let help = "help: help_app · copy_engine_status · open_log_folder";
+        assert_eq!(
+            rows(true),
+            vec![
+                "app: about(os) · - · settings CmdOrCtrl+, · - · hide(os) · hide_others(os) · - · quit_app CmdOrCtrl+Q".to_owned(),
+                format!("file: {file} · reveal_project · close_window CmdOrCtrl+W"),
+                "edit: undo(os) · redo(os) · - · cut(os) · copy(os) · paste(os) · select_all(os)".into(),
+                format!("view: {view}"),
+                "label: tool_select [V] · tool_box [B] · tool_hand [H] · class› · - · prev_image [←] · next_image [→] · duplicate_box [⌘D] · delete_box [⌫] · - · mark_reviewed_next [⌘↵] · mark_not_reviewed · - · manage_classes".into(),
+                train.into(),
+                "window: minimize(os) · zoom(os) · - · bring_all_to_front(os)".into(),
+                help.into(),
+            ]
+        );
+        let win = rows(false);
+        assert_eq!(
+            win[0],
+            format!(
+                "file: {file} · reveal_project_win · close_window CmdOrCtrl+W · - · settings CmdOrCtrl+, · - · exit"
+            )
+        );
+        assert_eq!(
+            win[1],
+            format!(
+                "view: {}",
+                view.replace("[⌘+]", "[Ctrl++]")
+                    .replace("[⌘−]", "[Ctrl+−]")
+                    .replace("[⌘0]", "[Ctrl+0]")
+            )
+        );
+        assert!(win[2].contains("duplicate_box [Ctrl+D] · delete_box [Delete]"));
+        assert!(win[2].contains("mark_reviewed_next [Ctrl+Enter]"));
+        assert_eq!(&win[3..], &[train.to_owned(), help.to_owned()]);
+        // No Mark as Negative, no Services, no full screen (native.md 7).
+        let all = [rows(true), win].concat().join(" ");
+        for gone in ["negative", "services", "fullscreen", "tools"] {
+            assert!(!all.contains(gone), "{gone}");
+        }
+    }
+
+    #[test]
+    fn every_item_has_text() {
+        let l = i18n::labels("ko");
+        for mac in [true, false] {
+            for (title, items) in spec(mac) {
+                assert!(title == "app" || !l.t(title).is_empty(), "{title}");
+                for e in items {
+                    if let Cmd(id, _) | Key(id, _, _) | Os(id) = e {
+                        assert!(!l.t(id).is_empty(), "{id}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn greying() {
+        let welcome = Context::default();
+        let grid = Context {
+            project: true,
+            ..welcome
+        };
+        let detail = Context {
+            detail: true,
+            ..grid
+        };
+        let extracting = Context {
+            extracting: true,
+            ..grid
+        };
+        for (id, c, want) in [
+            ("new_project", welcome, true),
+            ("settings", welcome, true),
+            ("import_images", welcome, false),
+            ("nav_models", welcome, false),
+            ("nav_models", grid, true),
+            ("start_training", grid, true),
+            ("tool_box", grid, false),
+            ("class", grid, false),
+            ("tool_box", detail, true),
+            ("duplicate_box", detail, true),
+            ("import_video", grid, true),
+            ("import_video", extracting, false),
+            ("export", detail, false),
+            ("mark_reviewed_next", detail, false),
+            ("help_app", detail, false),
+            ("open_log_folder", welcome, true),
+        ] {
+            assert_eq!(enabled(id, c), want, "{id} {c:?}");
+        }
     }
 }

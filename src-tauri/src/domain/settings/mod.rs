@@ -54,10 +54,26 @@ pub fn set_auto_update(conn: &Connection, enabled: bool) -> AppResult<bool> {
     Ok(enabled)
 }
 
+/// True only the first time it is asked: the main window closed to the tray once (W5).
+pub fn take_first_close(conn: &Connection) -> AppResult<bool> {
+    if repository::get(conn, "closed_to_tray")?.is_some() {
+        return Ok(false);
+    }
+    repository::set(conn, "closed_to_tray", "true")?;
+    Ok(true)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::shared::{db, error::AppError};
+
+    #[test]
+    fn first_close_is_told_once() {
+        let conn = db::open_in_memory().unwrap();
+        assert!(take_first_close(&conn).unwrap());
+        assert!(!take_first_close(&conn).unwrap());
+    }
 
     #[test]
     fn seeds_defaults() {

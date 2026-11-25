@@ -50,7 +50,10 @@ export function Toaster() {
 }
 
 /** Bell with a dot for a new note, and the notification center under it (UI 67~69). */
-export function NotificationBell() {
+/** `side`: Windows keeps the OS title bar, so the bell sits at the sidebar foot and opens upward. */
+export function NotificationBell({
+  side = false,
+}: Readonly<{ side?: boolean }>) {
   const { t } = useI18n();
   const box = useStore((s) => s.inboxes[s.project] ?? EMPTY_INBOX);
   const openInbox = useStore((s) => s.openInbox);
@@ -74,7 +77,7 @@ export function NotificationBell() {
   }, [box.open, openInbox]);
 
   return (
-    <div className={styles.bell} ref={ref}>
+    <div className={side ? styles.bellSide : styles.bell} ref={ref}>
       <IconButton
         icon="bell"
         label={t.notify.title}

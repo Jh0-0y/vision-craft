@@ -41,6 +41,7 @@ export function useClasses(session: string, datasetId: string) {
   const { data } = useQuery<LabelClass[]>({
     queryKey: [...classesKey(session), datasetId],
     queryFn: () => listClasses(datasetId),
+    enabled: datasetId !== "",
   });
 
   return { classes: data ?? [] };

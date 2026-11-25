@@ -64,7 +64,7 @@
 }
 
 .group {
-  padding: var(--space-3) var(--space-4) var(--space-1);
+  padding: var(--space-4) var(--space-2) var(--space-1);
   color: var(--text-muted);
   font-size: var(--type-label-size);
   line-height: var(--type-label-line-height);
@@ -85,7 +85,7 @@
   align-items: center;
   gap: var(--space-2);
   width: 100%;
-  height: var(--row-height);
+  height: calc(var(--row-height) + var(--space-1));
   margin: 0;
   padding: 0 var(--space-2);
   border: 0;
@@ -108,7 +108,27 @@ button.item:active {
 }
 
 .item[aria-current="page"] {
-  background: var(--accent-soft);
+  background: var(--surface-active);
+}
+
+/* Window behind another (H19): the chosen item keeps a faint mark only. */
+:global(:root[data-inactive]) .item[aria-current="page"] {
+  background: var(--surface-hover);
+}
+
+:global(:root[data-inactive]) .item[aria-current="page"] svg {
+  color: var(--text-muted);
+}
+
+/* Muted text falls under 4.5:1 on the chosen item's background. */
+.item[aria-current="page"] .count {
+  color: var(--text);
+}
+
+.footRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
 }
 
 .item[aria-current="page"] svg {
@@ -128,8 +148,11 @@ button.item:active {
   white-space: nowrap;
 }
 
-/* Setup item pinned to the bottom (S17). */
+/* Components, then Settings (+ the bell on Windows) at the bottom. */
 .sideBottom {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   margin-top: auto;
   padding: var(--space-2);
   border-top: var(--border-width) solid var(--border);
@@ -824,9 +847,4 @@ button.item:active {
 .estimate b {
   font-size: var(--type-heading-size);
   font-variant-numeric: tabular-nums;
-}
-
-/* Room the dataset list used to take, until the P5 sidebar fills it. */
-.sideFill {
-  flex: 1;
 }

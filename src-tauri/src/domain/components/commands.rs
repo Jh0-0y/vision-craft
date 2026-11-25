@@ -17,6 +17,12 @@ pub const FINISHED: &str = "components://finished";
 #[derive(Default)]
 pub struct Downloads(Mutex<HashSet<String>>);
 
+impl Downloads {
+    pub fn any(&self) -> bool {
+        !self.0.lock().unwrap().is_empty()
+    }
+}
+
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Finished {

@@ -17,6 +17,12 @@ pub const FINISHED: &str = "engine://finished";
 #[derive(Default)]
 pub struct Installing(AtomicBool, Mutex<Option<Arc<Cancel>>>);
 
+impl Installing {
+    pub fn running(&self) -> bool {
+        self.0.load(Ordering::SeqCst)
+    }
+}
+
 #[derive(Clone, Serialize)]
 struct Finished {
     error: Option<serde_json::Value>,
@@ -105,8 +111,14 @@ pub fn install_engine(
 /// Stops the running install; `FINISHED` then comes with `CANCELLED`. No-op when none runs.
 #[tauri::command]
 pub fn cancel_engine_install(installing: State<Installing>) {
-    if let Some(c) = installing.1.lock().unwrap().as_ref() {
-        c.cancel();
+    installing.cancel();
+}
+
+impl Installing {
+    pub fn cancel(&self) {
+        if let Some(c) = self.1.lock().unwrap().as_ref() {
+            c.cancel();
+        }
     }
 }
 

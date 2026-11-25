@@ -13,24 +13,24 @@ fn build_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         .state::<updater::UpdateState>()
         .ready_version()
         .is_some();
+    let item = |id: &str, text: &str| MenuItem::with_id(app, id, text, true, None::<&str>);
+    // UI-73: trayM, or trayR once an update waits.
     Menu::with_items(
         app,
         &[
-            &MenuItem::with_id(app, "open", l.open, true, None::<&str>)?,
-            &MenuItem::with_id(app, "settings", l.settings, true, None::<&str>)?,
-            &MenuItem::with_id(
-                app,
+            &item("open", l.t("open_app"))?,
+            &item("settings", l.t("settings"))?,
+            &PredefinedMenuItem::separator(app)?,
+            &item(
                 "update",
-                if ready {
-                    l.restart_update
+                l.t(if ready {
+                    "restart_update"
                 } else {
-                    l.check_update
-                },
-                true,
-                None::<&str>,
+                    "check_update"
+                }),
             )?,
             &PredefinedMenuItem::separator(app)?,
-            &MenuItem::with_id(app, "quit", l.quit, true, None::<&str>)?,
+            &item("quit", l.t("quit_app"))?,
         ],
     )
 }

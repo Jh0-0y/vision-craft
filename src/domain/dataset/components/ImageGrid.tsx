@@ -424,11 +424,6 @@ export default function ImageGrid({
 
     return () => window.removeEventListener("keydown", onKey);
   });
-  // The labeling screen handles the menu's negative item while it is open.
-  useMenuEvent(
-    MENU.markNegative,
-    () => !opened && markNegative(visibleSelected),
-  );
   useMenuEvent(MENU.importImages, () => pickAndImport(dataset.id));
   useMenuEvent(MENU.importYolo, () => !opened && pickYolo());
 

@@ -28,7 +28,7 @@
         "create": false,
         "visible": false,
         "title": "Settings",
-        "width": 760,
+        "width": 720,
         "height": 540,
         "resizable": false,
         "center": true

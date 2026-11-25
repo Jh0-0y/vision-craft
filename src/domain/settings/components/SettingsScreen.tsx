@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import styles from "@/domain/settings/components/SettingsScreen.module.css";
 import GeneralTab from "@/domain/settings/components/GeneralTab";
@@ -7,8 +7,6 @@ import WorkspaceTab from "@/domain/workspace/components/WorkspaceTab";
 import ErrorAlert from "@/shared/components/error/ErrorAlert";
 import Icon, { type IconName } from "@/shared/components/ui/Icon";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
-
-import { listen } from "@tauri-apps/api/event";
 
 type Tab = "general" | "workspace" | "updates";
 
@@ -22,18 +20,8 @@ export default function SettingsScreen() {
   // hooks
   const { t } = useI18n();
 
-  // state
+  // state: the window is hidden, not destroyed, on close, so it reopens on the last tab (native.md 4)
   const [tab, setTab] = useState<Tab>("general");
-
-  // useEffect
-  useEffect(() => {
-    // The window is hidden, not destroyed, on close; start over on the first tab when reopened.
-    const unlisten = listen("settings://opened", () => setTab("general"));
-
-    return () => {
-      void unlisten.then((fn) => fn());
-    };
-  }, []);
 
   return (
     <main className={styles.screen}>

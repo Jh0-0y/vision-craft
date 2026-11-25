@@ -33,14 +33,14 @@ impl Active {
         if app.state::<job::Runner>().busy() || videos.1.swap(true, Ordering::SeqCst) {
             return Err(AppError::JobBusy);
         }
-        crate::app::menu::set_enabled(app, "import_video", false);
+        crate::app::menu::update_context(app, |c| c.extracting = true);
         Ok(Self(app.clone()))
     }
 }
 
 impl Drop for Active {
     fn drop(&mut self) {
-        crate::app::menu::set_enabled(&self.0, "import_video", true);
+        crate::app::menu::update_context(&self.0, |c| c.extracting = false);
         self.0
             .state::<StagedVideos>()
             .1

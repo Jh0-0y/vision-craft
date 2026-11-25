@@ -1130,6 +1130,22 @@ export const ko: Dict = {
     valDone: "점수를 쟀습니다",
     valFailed: "점수를 재지 못했습니다",
   },
+  shell: {
+    nav: "구역",
+    groups: { data: "데이터", train: "학습", evaluate: "평가", use: "사용" },
+    items: {
+      images: "이미지",
+      classes: "클래스",
+      sets: "학습 데이터",
+      train: "학습",
+      val: "검증",
+      compare: "모델 비교",
+      models: "모델",
+      infer: "추론",
+    },
+    settings: "설정",
+    notYet: "이 화면은 아직 만드는 중입니다.",
+  },
   quit: {
     title: "학습을 중지하고 끝낼까요?",
     withCheckpoint: (current: number, next: number) =>
@@ -1139,6 +1155,23 @@ export const ko: Dict = {
     confirm: "중지하고 끝내기",
     stopping: "중지하는 중…",
     cancel: "계속 학습",
+    others: {
+      autolabel: {
+        title: "오토라벨을 중지하고 끝낼까요?",
+        text: "지금까지 저장된 라벨은 남습니다.",
+        cancel: "계속 오토라벨",
+      },
+      extract: {
+        title: "동영상 넣기를 중지하고 끝낼까요?",
+        text: "동영상은 나중에 다시 넣을 수 있습니다.",
+        cancel: "계속 넣기",
+      },
+      download: {
+        title: "받기를 중지하고 끝낼까요?",
+        text: "다음에 처음부터 다시 받습니다.",
+        cancel: "계속 받기",
+      },
+    },
   },
   errors: {
     FOLDER_EXISTS: "이미 있는 폴더입니다. 다른 이름을 쓰세요.",

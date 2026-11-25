@@ -1,4 +1,5 @@
 import {
+  Fragment,
   useCallback,
   useEffect,
   useEffectEvent,
@@ -19,7 +20,8 @@ import {
   useInference,
 } from "@/domain/inference/queries/inference";
 import { IMPORT_KEY } from "@/domain/model_import/queries/model_import";
-import { useRunLive, useRuns } from "@/domain/training/queries/run";
+import { useModels, useRunLive, useRuns } from "@/domain/training/queries/run";
+import { useClasses } from "@/domain/labeling/queries/labeling";
 import { useTrainingSets } from "@/domain/training/queries/training";
 import { useValidation } from "@/domain/validation/queries/validation";
 import { busyJob, progressOf } from "@/utils/trainingRun";
@@ -54,8 +56,8 @@ import {
 } from "@/domain/workspace/queries/workspace";
 import { takeJustMade } from "@/domain/workspace/store/justMade";
 import ErrorAlert from "@/shared/components/error/ErrorAlert";
-import Icon from "@/shared/components/ui/Icon";
-import Segmented from "@/shared/components/ui/Segmented";
+import { EmptyState } from "@/shared/components/ui/Feedback";
+import Icon, { type IconName } from "@/shared/components/ui/Icon";
 import { NotificationBell } from "@/shared/components/ui/NotificationCenter";
 import TitleBar from "@/shared/components/ui/TitleBar";
 import useMenuEvent, { MENU } from "@/shared/hooks/useMenuEvent";
@@ -65,6 +67,8 @@ import { useStore } from "@/shared/store/rootStore";
 import type { AppError } from "@/shared/api/common.dto";
 import type { Run } from "@/domain/training/apis/run.dto";
 import { jobFailKey } from "@/utils/modelReject";
+import { navSection, type Section } from "@/utils/sections";
+import call from "@/shared/api";
 import { errorMessage } from "@/utils/errorMessage";
 
 import { Menu } from "@tauri-apps/api/menu";
@@ -89,9 +93,7 @@ export default function DatasetsScreen({
   const notify = useStore((s) => s.notify);
   /** Dataset whose unlabeled images an end band asked to auto-label; its list opens the sheet. */
   const [labelAsk, setLabelAsk] = useState<string | null>(null);
-  const [tab, setTab] = useState<"images" | "sets" | "train" | "infer">(
-    "images",
-  );
+  const [tab, setTab] = useState<Section>("images");
   const [startingRun, setStartingRun] = useState(false);
   const runProgress = useRunLive(session);
   // Above the tabs like the run: a validation outlives the tab that started it.
@@ -104,6 +106,7 @@ export default function DatasetsScreen({
     autolabel.reset();
     setSelectedId(datasetId);
     setPage("datasets");
+    setTab("images");
     setLabelAsk(datasetId);
   };
   const [creatingSet, setCreatingSet] = useState(false);
@@ -119,6 +122,8 @@ export default function DatasetsScreen({
   const selected = datasets.find((d) => d.id === selectedId) ?? datasets[0];
   const dropping = useDropImport(selected?.id);
   const { runs } = useRuns(session);
+  const models = useModels(session);
+  const { classes } = useClasses(session, selected?.id ?? "");
   const { all: allSets } = useTrainingSets(session, "");
   const busy = busyJob({
     runs,
@@ -194,15 +199,29 @@ export default function DatasetsScreen({
           };
   });
 
+  // The menu greys project items on Welcome (menu.rs `NEEDS_PROJECT`).
+  useEffect(() => {
+    void call("set_menu_context", { project: true });
+    return () => void call("set_menu_context", { project: false });
+  }, []);
+
   useMenuEvent(MENU.importVideo, () => selected && video.pick(selected.id));
   useMenuEvent(MENU.command, (c) => {
     if (c === "new_project") {
+      if (document.querySelector("dialog[open]")) return;
       setProjectSheet("empty");
     } else if (c === "start_from_yolo") {
       setProjectSheet("yolo");
     } else if (c === "open_project") {
       pick();
-    } else if (c === "new_train_data") {
+    } else if (c === "auto_label") {
+      if (selected) askAutolabel(selected.id);
+    } else if (navSection(c)) {
+      // ⌘1~8 wait while a sheet is open (native.md 2).
+      if (document.querySelector("dialog[open]")) return;
+      setPage("datasets");
+      setTab(navSection(c)!);
+    } else if (c === "new_training_set") {
       if (!selected) return;
       setPage("datasets");
       setTab("sets");
@@ -246,9 +265,7 @@ export default function DatasetsScreen({
         { item: "Separator" as const },
         {
           id: "reveal",
-          text: navigator.userAgent.includes("Windows")
-            ? p.revealWin
-            : p.reveal,
+          text: isWindows ? p.revealWin : p.reveal,
           action: () => void revealProject(),
         },
       ],
@@ -262,6 +279,20 @@ export default function DatasetsScreen({
     setSetupDecided(true);
     if (fresh.firstRun && !fresh.yolo && !engineReady) setPage("install");
   }
+
+  // Sidebar counts (UI-C2); Training shows the live run's share instead.
+  const live = runProgress?.epoch
+    ? `${Math.round(progressOf(runProgress, runProgress.epochs ?? 1).share * 100)}%`
+    : null;
+  const counts: Partial<Record<Section, string>> = selected
+    ? {
+        images: selected.imageCount.toLocaleString(),
+        classes: String(classes.length),
+        sets: String(allSets.length),
+        train: live ?? String(runs.length),
+        models: String(models.length),
+      }
+    : {};
 
   const dropOverlay = dropping && (
     <div className={styles.drop} role="status">
@@ -277,9 +308,7 @@ export default function DatasetsScreen({
 
   return (
     <div className={styles.window}>
-      <TitleBar>
-        <NotificationBell />
-      </TitleBar>
+      <TitleBar>{!isWindows && <NotificationBell />}</TitleBar>
       <div className={styles.row}>
         <aside className={styles.side} aria-label={t.datasets.title}>
           <div className={styles.sideHead}>
@@ -296,8 +325,32 @@ export default function DatasetsScreen({
               <Icon name="chevron-down" size="sm" />
             </button>
           </div>
-          <div className={styles.sideFill} />
-          <nav className={styles.sideBottom} aria-label={t.install.nav}>
+          <nav className={styles.nav} aria-label={t.shell.nav}>
+            {NAV.map(([group, items]) => (
+              <Fragment key={group}>
+                <div className={styles.group}>{t.shell.groups[group]}</div>
+                {items.map(([id, icon]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    className={styles.item}
+                    aria-current={
+                      page === "datasets" && tab === id ? "page" : undefined
+                    }
+                    onClick={() => {
+                      setPage("datasets");
+                      setTab(id);
+                    }}
+                  >
+                    <Icon name={icon} size="sm" />
+                    <span className={styles.label}>{t.shell.items[id]}</span>
+                    <span className={styles.count}>{counts[id]}</span>
+                  </button>
+                ))}
+              </Fragment>
+            ))}
+          </nav>
+          <div className={styles.sideBottom}>
             <button
               type="button"
               className={styles.item}
@@ -313,7 +366,18 @@ export default function DatasetsScreen({
                 </span>
               )}
             </button>
-          </nav>
+            <div className={styles.footRow}>
+              <button
+                type="button"
+                className={styles.item}
+                onClick={() => void call("open_settings")}
+              >
+                <Icon name="settings" size="sm" />
+                <span className={styles.label}>{t.shell.settings}</span>
+              </button>
+              {isWindows && <NotificationBell side />}
+            </div>
+          </div>
         </aside>
         <main className={styles.main}>
           <header className={styles.toolbar}>
@@ -324,36 +388,9 @@ export default function DatasetsScreen({
               </div>
             ) : (
               <div className={styles.title}>
-                <b>{selected?.name ?? "VisionCraft"}</b>
-                <span>
-                  {selected
-                    ? t.datasets.imageCount(selected.imageCount)
-                    : t.datasets.datasetCount(datasets.length)}
-                </span>
+                <b>{selected ? t.shell.items[tab] : "VisionCraft"}</b>
+                {selected && <span>{counts[tab]}</span>}
               </div>
-            )}
-            {page === "datasets" && selected && (
-              <Segmented
-                label={t.trainingSets.tabsLabel}
-                value={tab}
-                options={[
-                  { value: "images", label: t.trainingSets.tabs.images },
-                  { value: "sets", label: t.trainingSets.tabs.sets },
-                  {
-                    value: "train",
-                    label: runProgress?.epoch
-                      ? t.training.tabProgress(
-                          Math.round(
-                            progressOf(runProgress, runProgress.epochs ?? 1)
-                              .share * 100,
-                          ),
-                        )
-                      : t.training.tab,
-                  },
-                  { value: "infer", label: t.inference.tab },
-                ]}
-                onChange={setTab}
-              />
             )}
           </header>
           <ErrorAlert />
@@ -416,6 +453,8 @@ export default function DatasetsScreen({
               onNeedEngine={() => setMissing("data")}
               onOpenImages={() => setTab("images")}
             />
+          ) : selected && tab !== "images" ? (
+            <EmptyState icon="hourglass" title={t.shell.notYet} />
           ) : selected ? (
             <ImageGrid
               key={selected.id}
@@ -546,6 +585,40 @@ function useDropImport(datasetId: string | undefined) {
 
   return dropping;
 }
+
+const isWindows = navigator.userAgent.includes("Windows");
+
+/** UI-C2 sidebar: four groups of two (native.md 2 ⌘1~8 order). */
+const NAV: ["data" | "train" | "evaluate" | "use", [Section, IconName][]][] = [
+  [
+    "data",
+    [
+      ["images", "image"],
+      ["classes", "tag"],
+    ],
+  ],
+  [
+    "train",
+    [
+      ["sets", "list-checks"],
+      ["train", "chart-line"],
+    ],
+  ],
+  [
+    "evaluate",
+    [
+      ["val", "gauge"],
+      ["compare", "chart-bar"],
+    ],
+  ],
+  [
+    "use",
+    [
+      ["models", "layers"],
+      ["infer", "scan-eye"],
+    ],
+  ],
+];
 
 function baseName(path: string) {
   return path.split(/[\\/]/).filter(Boolean).pop() ?? path;

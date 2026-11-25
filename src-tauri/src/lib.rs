@@ -73,6 +73,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             app::window::open_settings,
             app::quit::quit_after_stop,
+            app::menu::set_menu_context,
             app::autostart::get_autostart,
             app::autostart::set_autostart,
             app::notify::notify_os,

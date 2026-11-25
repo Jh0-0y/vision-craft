@@ -11,12 +11,25 @@
   gap: var(--space-2);
 }
 
-/* In the title bar for now; P5 moves it to the window's top row. */
+/* macOS: right end of the window's top row (native.md 5). */
 .bell {
   position: absolute;
   top: 50%;
   right: var(--space-2);
   transform: translateY(-50%);
+}
+
+/* Windows: at the sidebar foot next to Settings; the panel opens upward. */
+.bellSide {
+  position: relative;
+  flex: none;
+}
+
+.bellSide .panel {
+  top: auto;
+  right: auto;
+  bottom: calc(100% + var(--space-1));
+  left: 0;
 }
 
 .panel {

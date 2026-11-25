@@ -1171,6 +1171,22 @@ export const en = {
     valDone: "Scores measured",
     valFailed: "Could not measure scores",
   },
+  shell: {
+    nav: "Sections",
+    groups: { data: "Data", train: "Train", evaluate: "Evaluate", use: "Use" },
+    items: {
+      images: "Images",
+      classes: "Classes",
+      sets: "Training Sets",
+      train: "Training",
+      val: "Validation",
+      compare: "Compare Models",
+      models: "Models",
+      infer: "Inference",
+    },
+    settings: "Settings",
+    notYet: "This screen is still being built.",
+  },
   quit: {
     title: "Stop training and quit?",
     withCheckpoint: (current: number, next: number) =>
@@ -1180,6 +1196,24 @@ export const en = {
     confirm: "Stop and Quit",
     stopping: "Stopping…",
     cancel: "Keep Training",
+    /** Q38: other work that asks before quitting. */
+    others: {
+      autolabel: {
+        title: "Stop auto-labeling and quit?",
+        text: "Labels saved so far are kept.",
+        cancel: "Keep Auto-labeling",
+      },
+      extract: {
+        title: "Stop importing the video and quit?",
+        text: "You can import the video again later.",
+        cancel: "Keep Importing",
+      },
+      download: {
+        title: "Stop downloading and quit?",
+        text: "The download starts over next time.",
+        cancel: "Keep Downloading",
+      },
+    },
   },
   errors: {
     FOLDER_EXISTS: "A folder with this name already exists. Use another name.",
