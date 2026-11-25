@@ -190,13 +190,41 @@
   cursor: nesw-resize;
 }
 
-/* Class name above the box, outlined so it reads over any photo. */
-.content text {
-  fill: var(--c);
-  stroke: var(--surface);
-  paint-order: stroke;
-  font-weight: var(--type-label-weight);
+/* A box's name chip (F12, publish/app.css .bx .tg): outside its top left corner, moved left by
+   the box stroke; below the box when there is no room above. */
+.tag {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: 18px;
+  padding: 0 var(--space-1h);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-sm);
+  font-size: var(--type-caption-size);
+  font-weight: var(--fw-semibold);
+  white-space: nowrap;
   pointer-events: none;
+  transform: translate(-1px, calc(-100% - var(--space-0h)));
+}
+
+.tagBelow {
+  transform: translate(-1px, var(--space-0h));
+}
+
+.tag i {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-xs);
+  background: var(--c);
+}
+
+.tagDashed i {
+  background: transparent;
+  box-shadow: inset 0 0 0 var(--border-strong-width) var(--c);
 }
 
 /* Tool cursors; while drawing, boxes let clicks through to the stage. */

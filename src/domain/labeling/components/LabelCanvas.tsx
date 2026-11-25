@@ -39,7 +39,8 @@ type Drag =
 const CORNERS: Corner[] = ["nw", "ne", "sw", "se"];
 /** Handle and label sizes in screen pixels. */
 const HANDLE_PX = 8;
-const LABEL_PX = 12;
+/** Height of a box's name chip, screen px (publish/app.css .bx .tg). */
+const TAG_PX = 18;
 /** Room kept around the fitted image. */
 const FIT_MARGIN = 24;
 
@@ -262,15 +263,6 @@ export default function LabelCanvas({
                     begin(e, { kind: "move", i, start: p, cur: p });
                   }}
                 />
-                <text
-                  x={r.x}
-                  y={r.y}
-                  dy={-LABEL_PX * unit * 0.4}
-                  fontSize={LABEL_PX * unit}
-                  strokeWidth={3 * unit}
-                >
-                  {names.get(s.classId) ?? "?"}
-                </text>
                 {i === selected &&
                   tool === "select" &&
                   CORNERS.map((c) => (
@@ -311,6 +303,30 @@ export default function LabelCanvas({
             />
           )}
         </svg>
+        {/* Name chips above each box (F12): the same look on any photo. HTML, in screen px. */}
+        {shapes.map((s, i) => {
+          const r = shown(i);
+          // No room above: below the box (.tg.b).
+          const below = r.y * scale < TAG_PX + 2;
+          return (
+            <span
+              // Boxes have no ID; the index is the box.
+              key={i}
+              aria-hidden="true"
+              className={`${styles.tag} ${below ? styles.tagBelow : ""} ${dashed?.has(i) ? styles.tagDashed : ""}`}
+              style={
+                {
+                  "--c": `var(--category-${colors.get(s.classId) ?? 1})`,
+                  left: r.x * scale,
+                  top: (below ? r.y + r.h : r.y) * scale,
+                } as CSSProperties
+              }
+            >
+              <i />
+              {names.get(s.classId) ?? "?"}
+            </span>
+          );
+        })}
       </div>
     </div>
   );

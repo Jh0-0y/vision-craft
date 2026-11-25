@@ -19,7 +19,7 @@ const box = (classId: string, x: number): Shape => ({
 
 void test("a box keeps its place as opened through edits (F14)", () => {
   const store = create<LabelEditorState>()(
-    // The slice only uses `set`; its other arguments are the root store's.
+    // The slice uses `set` and `get` of its own part; the root store type is not needed here.
     immer((set, get, api) =>
       (
         createLabelEditorSlice as never as (...a: unknown[]) => LabelEditorState
