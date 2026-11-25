@@ -307,7 +307,7 @@ function Options({
       <FileRow
         name={info.originalName}
         help={v.fileInfo(
-          clock(info.duration),
+          clock(Math.ceil(info.duration)),
           info.fps,
           info.width,
           info.height,
