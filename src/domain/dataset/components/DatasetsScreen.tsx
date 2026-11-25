@@ -71,7 +71,7 @@ import {
 import {
   EngineMissingDialog,
   UpdateBanner,
-} from "@/domain/engine/components/InstallScreen";
+} from "@/domain/engine/components/EngineBanners";
 import {
   useEngineInstall,
   useEngineStatus,

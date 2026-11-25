@@ -66,35 +66,6 @@
   gap: var(--space-1);
 }
 
-.failed {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.failed {
-  height: 24px;
-  padding: 0 var(--space-1) 0 var(--space-2);
-  border-radius: var(--radius-sm);
-  background: var(--danger-bg);
-  color: var(--danger);
-  font-size: var(--type-caption-size);
-  font-weight: var(--type-label-weight);
-  white-space: nowrap;
-}
-
-.inlineButton {
-  height: 20px;
-  padding: 0 var(--space-2);
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  color: var(--text);
-  box-shadow: var(--shadow-sm);
-  font-size: var(--type-caption-size);
-  font-weight: var(--type-label-weight);
-}
-
 .zoom {
   min-width: 44px;
   color: var(--text-muted);

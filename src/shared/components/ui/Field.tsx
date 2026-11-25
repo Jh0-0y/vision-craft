@@ -59,9 +59,7 @@ export function TextInput({
   icon,
   busy,
   ...rest
-}: Readonly<
-  ComponentProps<"input"> & { icon?: IconName; busy?: boolean }
->) {
+}: Readonly<ComponentProps<"input"> & { icon?: IconName; busy?: boolean }>) {
   if (!icon && !busy) {
     return <input className={`${styles.input} ${className ?? ""}`} {...rest} />;
   }
