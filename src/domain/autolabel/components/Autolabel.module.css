@@ -64,7 +64,7 @@
   flex: none;
   padding: 0 var(--space-2);
   border-radius: var(--radius-full);
-  background: var(--neutral);
+  background: var(--neutral-bg);
   color: var(--text-muted);
   font-size: var(--type-caption-size);
   line-height: var(--type-caption-line-height);

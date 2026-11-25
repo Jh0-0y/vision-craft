@@ -665,6 +665,12 @@
   font-size: var(--type-caption-size);
 }
 
+/* --text-muted on --accent-soft is under 4.5:1 (P15c sweep). */
+.opt:has(input:checked) span,
+.runBanner .muted {
+  color: var(--text);
+}
+
 .why {
   color: var(--text-muted);
   font-size: var(--type-label-size);
