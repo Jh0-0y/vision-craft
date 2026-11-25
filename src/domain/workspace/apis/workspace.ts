@@ -10,7 +10,6 @@ export async function getWorkspace() {
   return call<WorkspaceStatus>("get_workspace");
 }
 
-
 /** Open Project…: only an existing project opens. `null` when the user cancels the picker. */
 export async function pickWorkspace() {
   return call<WorkspaceStatus | null>("pick_workspace");
