@@ -191,15 +191,12 @@ pub fn start_message(
 ) -> AppResult<(Map<String, Value>, PathBuf)> {
     let (model, weights, cleaned) = validation::model_file(conn, root, &new.model_id)?;
     let image = image_path(conn, root, &new.image_id)?;
-    let slice = match &new.slice {
-        Some(o) => validation::slice_message(&model, o)?,
-        None => Value::Null,
-    };
+    let (imgsz, slice) = validation::sizes(&model, None, new.slice.as_ref())?;
     let s = validation::predict_settings();
     let v = json!({
         "kind": "predict-image", "weights": weights, "cleaned": cleaned, "image": image,
         "out": validation::out_dir(root, job),
-        "imgsz": model.imgsz, "conf": s["conf"], "iou": s["iou"], "max_det": s["max_det"],
+        "imgsz": imgsz, "conf": s["conf"], "iou": s["iou"], "max_det": s["max_det"],
         "device": device, "slice": slice,
     });
     let Value::Object(m) = v else { unreachable!() };
@@ -418,6 +415,8 @@ mod tests {
         let o = SliceOpts {
             match_by: validation::Match::Iou,
             threshold: 0.6,
+            size: None,
+            overlap: None,
         };
         let (m, _) = start_message(&c, &root, "j", &new("big", Some(o)), "mps").unwrap();
         assert_eq!(

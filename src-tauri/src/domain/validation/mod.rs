@@ -20,7 +20,7 @@ const VAL_CONF: f64 = 0.001;
 const IOU: f64 = 0.7;
 const MAX_DET: u32 = 300;
 
-/// The two slice settings the screen may change (ADR-009 decision 1).
+/// The slice settings the screen may change (ADR-009 decision 1; Tile Size and Overlap, P12).
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
 pub struct SliceOpts {
     /// `iou` or `ios`.
@@ -28,6 +28,17 @@ pub struct SliceOpts {
     pub match_by: Match,
     /// 0.1–0.9 in steps of 0.05.
     pub threshold: f64,
+    /// Tile Size: 320–1920 in 32s; `None` = the model's imgsz.
+    #[serde(default)]
+    pub size: Option<u32>,
+    /// Overlap 0–0.5; `None` = the recorded or suggested stride.
+    #[serde(default)]
+    pub overlap: Option<f64>,
+}
+
+/// Image Size and Tile Size on the screen: 320–1920 in 32s (same as auto-label).
+pub fn size_ok(s: u32) -> bool {
+    (320..=1920).contains(&s) && s.is_multiple_of(32)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -37,9 +48,9 @@ pub enum Match {
     Ios,
 }
 
-/// The `slice` object of a `val`/`predict-image` start message: tile = the model's imgsz;
-/// stride = the recorded one for a model trained on tiles of that size, else 80% of the tile
-/// rounded down to 32 (ADR-009 decision 4).
+/// The `slice` object of a `val`/`predict-image` start message: tile = Tile Size, else the
+/// model's imgsz; stride = the tile less the Overlap, else the recorded one for a model trained
+/// on tiles of that size, else 80% of the tile rounded down to 32 (ADR-009 decision 4).
 pub fn slice_message(model: &Model, o: &SliceOpts) -> AppResult<Value> {
     let steps = o.threshold * 20.0;
     if !(0.1..=0.9).contains(&o.threshold) || (steps - steps.round()).abs() > 1e-6 {
@@ -47,15 +58,40 @@ pub fn slice_message(model: &Model, o: &SliceOpts) -> AppResult<Value> {
             "threshold is 0.1-0.9 in steps of 0.05".into(),
         ));
     }
-    let tile = model.imgsz;
-    let stride = match (model.tile_size, model.tile_stride) {
-        (Some(t), Some(s)) if t == tile => s,
+    if o.size.is_some_and(|s| !size_ok(s)) || o.overlap.is_some_and(|v| !(0.0..=0.5).contains(&v)) {
+        return Err(AppError::InvalidInput(
+            "tile size 320-1920 in 32s, overlap 0-0.5".into(),
+        ));
+    }
+    let tile = o.size.unwrap_or(model.imgsz);
+    let stride = match (o.overlap, model.tile_size, model.tile_stride) {
+        (Some(v), ..) => ((f64::from(tile) * (1.0 - v)).round() as u32).clamp(1, tile),
+        (None, Some(t), Some(s)) if t == tile => s,
         _ => (tile * 4 / 5 / 32 * 32).max(32),
     };
     Ok(json!({
         "tile": tile, "stride": stride, "match": o.match_by,
         "threshold": (steps.round() / 20.0),
     }))
+}
+
+/// The start message's `imgsz` and `slice`: the worker needs imgsz = tile when sliced, else
+/// Image Size (`imgsz`) or the model's.
+pub fn sizes(
+    model: &Model,
+    imgsz: Option<u32>,
+    slice: Option<&SliceOpts>,
+) -> AppResult<(u32, Value)> {
+    match slice {
+        Some(o) => {
+            let m = slice_message(model, o)?;
+            Ok((o.size.unwrap_or(model.imgsz), m))
+        }
+        None if imgsz.is_some_and(|s| !size_ok(s)) => {
+            Err(AppError::InvalidInput("image size 320-1920 in 32s".into()))
+        }
+        None => Ok((imgsz.unwrap_or(model.imgsz), Value::Null)),
+    }
 }
 
 /// A model usable by a job: the record, its file, and whether the file was scrubbed.
@@ -73,6 +109,9 @@ pub fn model_file(conn: &Connection, root: &Path, id: &str) -> AppResult<(Model,
 pub struct NewVal {
     pub model_id: String,
     pub set_id: String,
+    /// Full: Image Size; `None` = the model's imgsz. Ignored when sliced (tile = imgsz).
+    #[serde(default)]
+    pub imgsz: Option<u32>,
     pub slice: Option<SliceOpts>,
 }
 
@@ -104,14 +143,11 @@ pub fn start_message(
             data_nc: set.classes.len(),
         });
     }
-    let slice = match &new.slice {
-        Some(o) => slice_message(&model, o)?,
-        None => Value::Null,
-    };
+    let (imgsz, slice) = sizes(&model, new.imgsz, new.slice.as_ref())?;
     let v = json!({
         "kind": "val", "weights": weights, "cleaned": cleaned, "data": data,
         "out": out_dir(root, id),
-        "imgsz": model.imgsz, "batch": VAL_BATCH, "conf": VAL_CONF, "iou": IOU, "max_det": MAX_DET,
+        "imgsz": imgsz, "batch": VAL_BATCH, "conf": VAL_CONF, "iou": IOU, "max_det": MAX_DET,
         "device": device, "slice": slice,
     });
     let Value::Object(m) = v else { unreachable!() };
@@ -255,6 +291,8 @@ mod tests {
         SliceOpts {
             match_by: Match::Ios,
             threshold: t,
+            size: None,
+            overlap: None,
         }
     }
 
@@ -307,6 +345,45 @@ mod tests {
         }
     }
 
+    #[test]
+    fn tile_size_overlap_and_image_size() {
+        let m = model(640, Some((640, 448)));
+        let o = |size, overlap| SliceOpts {
+            size,
+            overlap,
+            ..opts(0.5)
+        };
+        // Tile Size and Overlap: tile less the overlap, and imgsz = tile for the worker.
+        let (imgsz, s) = sizes(&m, Some(1280), Some(&o(Some(960), Some(0.25)))).unwrap();
+        assert_eq!(
+            (imgsz, &s["tile"], &s["stride"]),
+            (960, &json!(960), &json!(720))
+        );
+        assert_eq!(
+            sizes(&m, None, Some(&o(None, Some(0.0)))).unwrap().1["stride"],
+            640
+        );
+        assert_eq!(
+            sizes(&m, None, Some(&o(None, Some(0.5)))).unwrap().1["stride"],
+            320
+        );
+        // No Overlap: the recorded stride for the trained tile, as before.
+        assert_eq!(
+            sizes(&m, None, Some(&o(None, None))).unwrap().1["stride"],
+            448
+        );
+        // Full: Image Size, else the model's.
+        assert_eq!(sizes(&m, Some(1280), None).unwrap(), (1280, Value::Null));
+        assert_eq!(sizes(&m, None, None).unwrap(), (640, Value::Null));
+        for bad in [Some(300), Some(1000), Some(1952)] {
+            assert!(sizes(&m, bad, None).is_err(), "{bad:?}");
+            assert!(sizes(&m, None, Some(&o(bad, None))).is_err(), "{bad:?}");
+        }
+        for bad in [-0.1, 0.55, f64::NAN] {
+            assert!(sizes(&m, None, Some(&o(None, Some(bad)))).is_err(), "{bad}");
+        }
+    }
+
     /// A built tiled set (car, bus) and an imported model of `classes`.
     fn env(classes: &[&str]) -> (ft::Env, String) {
         let (e, set) = ft::tiled_env();
@@ -334,6 +411,7 @@ mod tests {
         NewVal {
             model_id: "m".into(),
             set_id: set.into(),
+            imgsz: None,
             slice,
         }
     }
@@ -370,6 +448,28 @@ mod tests {
             "whole val originals"
         );
         assert_eq!(m["slice"]["tile"], 640);
+        // The screen's Image Size and Tile Size reach the worker as imgsz.
+        let full = NewVal {
+            imgsz: Some(1280),
+            ..new(&set, None)
+        };
+        assert_eq!(
+            start_message(&c, &root, "j1", &full, "mps").unwrap()["imgsz"],
+            1280
+        );
+        let tiled = new(
+            &set,
+            Some(SliceOpts {
+                size: Some(960),
+                overlap: Some(0.2),
+                ..opts(0.5)
+            }),
+        );
+        let m = start_message(&c, &root, "j1", &tiled, "mps").unwrap();
+        assert_eq!(
+            (m["imgsz"].clone(), m["slice"]["stride"].clone()),
+            (json!(960), json!(768))
+        );
     }
 
     #[test]

@@ -405,15 +405,12 @@ pub fn start_message(
     }
     let probe: Value = serde_json::from_str(&probe).map_err(|_| unknown())?;
     let frames = probe["frames"].as_u64().ok_or_else(unknown)?;
-    let slice = match &new.slice {
-        Some(o) => validation::slice_message(&model, o)?,
-        None => Value::Null,
-    };
+    let (imgsz, slice) = validation::sizes(&model, None, new.slice.as_ref())?;
     let s = validation::predict_settings();
     let v = json!({
         "kind": "predict-video", "weights": weights, "cleaned": cleaned, "video": video,
         "out": validation::out_dir(root, job),
-        "imgsz": model.imgsz, "conf": s["conf"], "iou": s["iou"], "max_det": s["max_det"],
+        "imgsz": imgsz, "conf": s["conf"], "iou": s["iou"], "max_det": s["max_det"],
         "device": device, "slice": slice, "probe": probe,
         "limits": {
             "max_width": probe::MAX_SIDE,

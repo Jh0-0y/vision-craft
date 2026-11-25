@@ -2023,6 +2023,8 @@ mod tests {
             Some(validation::SliceOpts {
                 match_by: validation::Match::Iou,
                 threshold: 0.5,
+                size: None,
+                overlap: None,
             }),
         ] {
             let np = inference::NewPredict {
@@ -2130,16 +2132,23 @@ mod tests {
 
         // Validate plain and sliced; plain equals Ultralytics' own val.
         let mut scores = vec![];
-        for slice in [
-            None,
-            Some(validation::SliceOpts {
-                match_by: validation::Match::Ios,
-                threshold: 0.5,
-            }),
+        let ios = |size, overlap| validation::SliceOpts {
+            match_by: validation::Match::Ios,
+            threshold: 0.5,
+            size,
+            overlap,
+        };
+        // Then the screen's Image Size and Tile Size · Overlap (P12).
+        for (imgsz, slice) in [
+            (None, None),
+            (None, Some(ios(None, None))),
+            (Some(320), None),
+            (None, Some(ios(Some(320), Some(0.25)))),
         ] {
             let nv = validation::NewVal {
                 model_id: fresh.id.clone(),
                 set_id: coco.clone(),
+                imgsz,
                 slice,
             };
             let vid = format!("val-{}", scores.len());
@@ -2165,6 +2174,14 @@ mod tests {
         }
         let (plain, data) = &scores[0];
         assert_eq!(scores[1].0.mode, "slice");
+        assert_eq!(scores[2].0.settings["imgsz"], 320);
+        assert_eq!(
+            (
+                scores[3].0.settings["imgsz"].clone(),
+                scores[3].0.settings["slice"]["stride"].clone()
+            ),
+            (json!(320), json!(240))
+        );
         assert!(plain.instances > 0);
         let theirs = ultralytics(
             "import sys, json\nfrom ultralytics import YOLO\n\
@@ -2198,7 +2215,7 @@ mod tests {
             validation::repository::list(&t.e.db.lock().unwrap(), &fresh.id)
                 .unwrap()
                 .len(),
-            2
+            4
         );
     }
 }
