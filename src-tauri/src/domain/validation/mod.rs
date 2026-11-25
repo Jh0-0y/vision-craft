@@ -312,6 +312,8 @@ mod tests {
             original_name: None,
             ultralytics: None,
             created_at: 0,
+            name: None,
+            bytes: None,
         }
     }
 

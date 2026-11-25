@@ -853,6 +853,52 @@ mod tests {
     }
 
     #[test]
+    fn deleting_a_run_model_forgets_best_and_last_but_keeps_the_run() {
+        let t = ready();
+        let (id, mut tr) = begin(&t, &new(&t, pre()));
+        let done = finished(&t, &id, false, None);
+        feed(
+            &t,
+            &mut tr,
+            &[Event::Done(done), Event::Status(Status::Done)],
+        );
+        let c = t.e.db.lock().unwrap();
+        let best = repository::detect_models(&c)
+            .unwrap()
+            .into_iter()
+            .find(|m| m.kind == "best")
+            .unwrap();
+        repository::set_model_name(&c, &best.id, "  helmet-v3 ").unwrap();
+        assert_eq!(
+            repository::detect_model(&c, &best.id)
+                .unwrap()
+                .unwrap()
+                .0
+                .name
+                .as_deref(),
+            Some("helmet-v3")
+        );
+        assert!(repository::set_model_name(&c, &best.id, "  ").is_err());
+        let mut files = repository::delete_model(&c, &best.id, 1).unwrap();
+        files.sort();
+        assert_eq!(
+            files,
+            [
+                format!("runs/{id}/weights/best.pt"),
+                format!("runs/{id}/weights/last.pt")
+            ]
+        );
+        assert!(repository::detect_models(&c).unwrap().is_empty());
+        assert!(repository::detect_model(&c, &best.id).unwrap().is_none());
+        assert!(matches!(
+            repository::delete_model(&c, &best.id, 2),
+            Err(AppError::ModelMissing)
+        ));
+        drop(c);
+        assert_eq!(get(&t, &id).state, RunState::Done, "the run stays");
+    }
+
+    #[test]
     fn stopped_runs_keep_or_lose_their_checkpoint() {
         let t = ready();
         // Stopped in epoch 2 after epoch 1 was saved: resumable.

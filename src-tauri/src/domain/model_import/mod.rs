@@ -171,7 +171,7 @@ pub fn register(conn: &Connection, m: &Imported) -> AppResult<Model> {
 /// registered) go away.
 pub fn recover(conn: &Connection, root: &Path) -> AppResult<()> {
     let files: Vec<String> = conn
-        .prepare("SELECT file FROM models WHERE source = 'imported'")?
+        .prepare("SELECT file FROM models WHERE source = 'imported' AND deleted_at IS NULL")?
         .query_map([], |r| r.get(0))?
         .collect::<Result<_, _>>()?;
     // Only our own names, scrub leftovers too (a worker writes `<ID>.pt.scrub.tmp` next to it).
@@ -274,6 +274,26 @@ mod tests {
             .unwrap()
             .unwrap();
         assert!(!cleaned, "the first job scrubs it");
+    }
+
+    #[test]
+    fn an_imported_model_takes_a_unique_name_and_its_delete_lets_recover_sweep_the_file() {
+        use crate::domain::run::repository as repo;
+        let e = env();
+        e.run("m1", passed());
+        e.run("m2", passed());
+        repo::set_model_name(&e.conn, "m1", "factory").unwrap();
+        assert!(repo::set_model_name(&e.conn, "m2", "factory").is_err());
+        repo::set_model_name(&e.conn, "m1", "factory").unwrap(); // its own name again
+        assert_eq!(
+            repo::delete_model(&e.conn, "m2", 1).unwrap(),
+            ["models/m2.pt"]
+        );
+        // The file is left as if removing it failed: opening the workspace again sweeps it.
+        recover(&e.conn, &e.root()).unwrap();
+        assert_eq!(e.models_dir(), ["m1.pt"]);
+        // A deleted model's name is free again.
+        repo::set_model_name(&e.conn, "m1", "other").unwrap();
     }
 
     #[test]

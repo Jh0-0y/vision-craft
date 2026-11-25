@@ -127,6 +127,10 @@ pub struct Model {
     /// Imported only: the version the checkpoint names.
     pub ultralytics: Option<String>,
     pub created_at: i64,
+    /// UI-54 Rename / UI-55 Name; `None` until named (the screen uses the run's or file's).
+    pub name: Option<String>,
+    /// File size; `None` when the file is gone (UI-54 error banner). Only `list_models` fills it.
+    pub bytes: Option<u64>,
 }
 
 /// Shown before training starts; never blocks.

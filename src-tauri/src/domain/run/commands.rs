@@ -176,10 +176,86 @@ pub fn get_run_epochs(state: State<AppState>, id: String) -> AppResult<Vec<Epoch
     with_conn(&state.workspace, |_, c| super::repository::epochs(c, &id))
 }
 
-/// Models that can be start weights (detection only).
+/// Models that can be start weights (detection only), with their file sizes (UI-53·54).
 #[tauri::command]
 pub fn list_models(state: State<AppState>) -> AppResult<Vec<Model>> {
-    with_conn(&state.workspace, |_, c| super::repository::detect_models(c))
+    with_conn(&state.workspace, |ws, c| {
+        let mut models = super::repository::detect_models(c)?;
+        for m in &mut models {
+            m.bytes = workspace::resolve_inside(&ws.root, &m.file)
+                .ok()
+                .and_then(|p| std::fs::metadata(p).ok())
+                .filter(|md| md.is_file())
+                .map(|md| md.len());
+        }
+        Ok(models)
+    })
+}
+
+/// UI-54 Rename, UI-55 Name.
+#[tauri::command]
+pub fn rename_model(state: State<AppState>, id: String, name: String) -> AppResult<()> {
+    with_conn(&state.workspace, |_, c| {
+        super::repository::set_model_name(c, &id, &name)
+    })
+}
+
+/// UI-56: forgets the model (its run's best and last together) and removes its files; the run
+/// and scores stay. Refused while a job may be reading it.
+#[tauri::command]
+pub fn delete_model(app: AppHandle, id: String) -> AppResult<()> {
+    if app.state::<job::Runner>().busy() {
+        return Err(AppError::JobBusy);
+    }
+    let state = app.state::<AppState>();
+    with_conn(&state.workspace, |ws, c| {
+        let files = super::repository::delete_model(c, &id, dataset::now_ms())?;
+        for f in files {
+            // Already gone is fine (UI-54 missing-file banner offers Delete too).
+            if let Ok(p) = workspace::resolve_inside(&ws.root, &f)
+                && let Err(e) = std::fs::remove_file(&p)
+            {
+                log::warn!("model {id}: removing {f} failed: {e}");
+            }
+        }
+        Ok(())
+    })
+}
+
+/// UI-54 Export ▾ best.pt · last.pt: a save panel, then a copy. `false` when cancelled.
+#[tauri::command]
+pub async fn export_model(app: AppHandle, id: String, file_name: String) -> AppResult<bool> {
+    use tauri_plugin_dialog::DialogExt;
+    let state = app.state::<AppState>();
+    let src = with_conn(&state.workspace, |ws, c| {
+        let (m, _) = super::repository::detect_model(c, &id)?.ok_or(AppError::ModelMissing)?;
+        workspace::resolve_inside(&ws.root, &m.file).map_err(|_| AppError::ModelMissing)
+    })?;
+    // The name is the screen's text: keep it a plain file name.
+    let name: String = file_name
+        .chars()
+        .map(|ch| {
+            if "/\\:".contains(ch) || ch.is_control() {
+                '_'
+            } else {
+                ch
+            }
+        })
+        .collect();
+    let Some(dest) = app
+        .dialog()
+        .file()
+        .set_file_name(name)
+        .add_filter("PyTorch", &["pt"])
+        .blocking_save_file()
+        .and_then(|p| p.into_path().ok())
+    else {
+        return Ok(false);
+    };
+    tauri::async_runtime::spawn_blocking(move || std::fs::copy(&src, &dest))
+        .await
+        .map_err(|e| AppError::InvalidInput(e.to_string()))??;
+    Ok(true)
 }
 
 /// Starts the train job and records its events on the run (new and resumed runs alike).

@@ -1,7 +1,7 @@
 //! SQL for training runs and models.
 
 use super::model::{Epoch, Model, Run, RunState};
-use crate::shared::error::AppResult;
+use crate::shared::error::{AppError, AppResult};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
 pub struct NewRow<'a> {
@@ -228,7 +228,7 @@ pub fn insert_model(conn: &Connection, m: &NewModel) -> AppResult<()> {
 
 const MODEL_COLS: &str = "m.id, m.run_id, r.set_id, m.source, m.kind, m.file, m.classes, m.imgsz,
     m.task, m.tile_size, m.tile_stride, m.original_name, m.ultralytics, m.created_at,
-    COALESCE(m.cleaned, r.cleaned, 0)";
+    COALESCE(m.cleaned, r.cleaned, 0), m.name";
 const MODEL_FROM: &str = "models m LEFT JOIN training_runs r ON r.id = m.run_id";
 
 /// Class names by number from a `classes` column (training set or imported shape).
@@ -260,6 +260,8 @@ fn model_row(r: &Row) -> rusqlite::Result<(Model, bool)> {
             original_name: r.get(11)?,
             ultralytics: r.get(12)?,
             created_at: r.get(13)?,
+            name: r.get(15)?,
+            bytes: None,
         },
         r.get(14)?,
     ))
@@ -268,7 +270,7 @@ fn model_row(r: &Row) -> rusqlite::Result<(Model, bool)> {
 /// Detection models: start weights (D2) and what validation and inference use.
 pub fn detect_models(conn: &Connection) -> AppResult<Vec<Model>> {
     let mut st = conn.prepare(&format!(
-        "SELECT {MODEL_COLS} FROM {MODEL_FROM} WHERE m.task = 'detect'
+        "SELECT {MODEL_COLS} FROM {MODEL_FROM} WHERE m.task = 'detect' AND m.deleted_at IS NULL
          ORDER BY m.created_at DESC, m.rowid DESC"
     ))?;
     Ok(st
@@ -281,11 +283,68 @@ pub fn detect_models(conn: &Connection) -> AppResult<Vec<Model>> {
 pub fn detect_model(conn: &Connection, id: &str) -> AppResult<Option<(Model, bool)>> {
     Ok(conn
         .query_row(
-            &format!("SELECT {MODEL_COLS} FROM {MODEL_FROM} WHERE m.id = ?1 AND m.task = 'detect'"),
+            &format!(
+                "SELECT {MODEL_COLS} FROM {MODEL_FROM} WHERE m.id = ?1 AND m.task = 'detect'
+                 AND m.deleted_at IS NULL"
+            ),
             [id],
             model_row,
         )
         .optional()?)
+}
+
+/// UI-54 Rename / UI-55 Name. The screen keeps names unique among what it shows.
+pub fn set_model_name(conn: &Connection, id: &str, name: &str) -> AppResult<()> {
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > 100 {
+        return Err(AppError::InvalidInput("model name".into()));
+    }
+    let taken: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM models WHERE name = ?1 AND id <> ?2 AND deleted_at IS NULL)",
+        params![name, id],
+        |r| r.get(0),
+    )?;
+    if taken {
+        return Err(AppError::InvalidInput("model name taken".into()));
+    }
+    let n = conn.execute(
+        "UPDATE models SET name = ?1 WHERE id = ?2 AND deleted_at IS NULL",
+        params![name, id],
+    )?;
+    if n == 0 {
+        return Err(AppError::ModelMissing);
+    }
+    Ok(())
+}
+
+/// UI-56: a run's model is its best and last together; an imported model is itself.
+/// Marks them deleted and returns their workspace-relative files (the caller removes them).
+pub fn delete_model(conn: &Connection, id: &str, now: i64) -> AppResult<Vec<String>> {
+    let tx = conn.unchecked_transaction()?;
+    let run_id: Option<Option<String>> = tx
+        .query_row(
+            "SELECT run_id FROM models WHERE id = ?1 AND deleted_at IS NULL",
+            [id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let Some(run_id) = run_id else {
+        return Err(AppError::ModelMissing);
+    };
+    let files: Vec<String> = tx
+        .prepare(
+            "SELECT file FROM models WHERE deleted_at IS NULL
+               AND (id = ?1 OR (?2 IS NOT NULL AND run_id = ?2))",
+        )?
+        .query_map(params![id, run_id], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    tx.execute(
+        "UPDATE models SET deleted_at = ?3 WHERE deleted_at IS NULL
+           AND (id = ?1 OR (?2 IS NOT NULL AND run_id = ?2))",
+        params![id, run_id, now],
+    )?;
+    tx.commit()?;
+    Ok(files)
 }
 
 pub struct Imported<'a> {
