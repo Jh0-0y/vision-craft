@@ -9,7 +9,7 @@ import {
 import type { ModelRef, Scope } from "@/domain/autolabel/apis/autolabel.dto";
 import {
   AutolabelBanner,
-  AutolabelEnd,
+  useAutolabelEnd,
 } from "@/domain/autolabel/components/AutolabelRun";
 import AutolabelSheet from "@/domain/autolabel/components/AutolabelSheet";
 import type { useAutolabel } from "@/domain/autolabel/queries/autolabel";
@@ -193,6 +193,15 @@ export default function ImageGrid({
   };
 
   const run = autolabel.live?.datasetId === dataset.id ? autolabel.live : null;
+  // The toast button outlives this render: it must see the images as they are when pressed.
+  const review = useRef(startReview);
+  useEffect(() => {
+    review.current = startReview;
+  });
+  useAutolabelEnd(run, () => {
+    autolabel.clear();
+    review.current();
+  });
   const installedWeights = components.filter(
     (c) => c.kind === "weight" && c.installed === "yes",
   );
@@ -846,16 +855,6 @@ export default function ImageGrid({
             )
           }
           onClose={closeSheet}
-        />
-      )}
-      {run?.end && (
-        <AutolabelEnd
-          live={run}
-          onReview={() => {
-            autolabel.clear();
-            startReview();
-          }}
-          onClose={autolabel.clear}
         />
       )}
       {yolo && (

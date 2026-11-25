@@ -1106,6 +1106,20 @@ export const en = {
       "Auto-label stopped with an error. Boxes of finished images are kept.",
     close: "Close",
   },
+  notify: {
+    title: "Notifications",
+    readAll: "Mark All Read",
+    clear: "Clear",
+    today: "Today",
+    yesterday: "Yesterday",
+    emptyTitle: "No notifications",
+    emptyText: "Jobs that finish or fail are kept here.",
+    open: "Open",
+    trainDone: "Training finished",
+    trainStopped: "Training stopped",
+    valDone: "Scores measured",
+    valFailed: "Could not measure scores",
+  },
   quit: {
     title: "Stop training and quit?",
     withCheckpoint: (current: number, next: number) =>

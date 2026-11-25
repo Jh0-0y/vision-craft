@@ -16,6 +16,7 @@ import {
   TextInput,
 } from "@/shared/components/ui/Field";
 import Icon from "@/shared/components/ui/Icon";
+import useNotifyOnce from "@/shared/hooks/useNotifyOnce";
 import Segmented from "@/shared/components/ui/Segmented";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 import { formatBytes } from "@/utils/bytes";
@@ -55,6 +56,30 @@ export default function VideoImport({
   ].filter((m): m is string => !!m);
   // Statuses not loaded yet: both, as Rust only says which one it checked first.
   const missing = need.length ? need : [v.engine, t.install.ffmpeg];
+  useNotifyOnce(
+    state.step === "finished" ? state : null,
+    () => {
+      const o = state.step === "finished" ? state.outcome : null;
+      const error = state.step === "finished" ? state.error : null;
+      return {
+        tone:
+          o?.kind === "done" ? "ok" : o?.kind === "stopped" ? "info" : "err",
+        icon: "film",
+        title: error
+          ? errorMessage(error, t.errors)
+          : o?.kind === "done"
+            ? v.done(o.images)
+            : o?.kind === "stopped"
+              ? v.stopped
+              : v.failed,
+        text:
+          state.step === "finished" && state.datasetId
+            ? name(state.datasetId)
+            : undefined,
+      };
+    },
+    { toast: false },
+  );
 
   switch (state.step) {
     case "missing":

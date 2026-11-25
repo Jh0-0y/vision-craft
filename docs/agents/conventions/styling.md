@@ -23,7 +23,8 @@ description: CSS를 쓰는 규칙. 화면을 만들거나 스타일을 바꿀 �
   - `Button`(`busy`면 폭 그대로 돌림표, 눌리지 않음), `IconButton`(아이콘만, `label`이 이름과 툴팁. `variant="bar"`는 맨 윗줄의 테두리 없는 단추, `dot`은 새 알림 점) — `Button.tsx`
   - `Field`(이름표 왼쪽 148px, 아래 `help`·`error`·`warning` 한 줄. 좁은 옆 패널은 `stacked`), `TextInput`(`icon`, `busy`, 오류는 `aria-invalid`), `NumberInput`(−/+), `Select`, `Checkbox`, `Radio`, `Switch` — `Field.tsx`
   - `Dialog` — 네이티브 `<dialog>`의 `showModal()`. `kind="sheet"`는 툴바 아래로 내려오는 시트, `kind="alert"`는 앱 아이콘이 있는 작은 확인 창. Esc는 `onClose`, Enter는 footer 마지막 단추(빨간 `destructive`면 안 누름). Enter를 스스로 쓰는 칸은 `preventDefault()`를 부른다.
-  - `ProgressBar`(`done`이면 초록, 실패 색은 없음), `Skeleton`, `EmptyState`, `Toast`(`tone`, `onClose`면 X), `Note`(본문 맨 위 배너, info·warning·danger, `actions`) — `Feedback.tsx`
+  - `ProgressBar`(`done`이면 초록, 실패 색은 없음), `Skeleton`, `EmptyState`, `Toast`(`tone`, `onClose`면 X, `ms`면 남은 시간 막대·올리면 멈춤), `Note`(본문 맨 위 배너, info·warning·danger, `actions`) — `Feedback.tsx`
+  - 토스트·알림함은 직접 그리지 않고 저장소로 보낸다: `useStore(s => s.toast)`(누른 일의 결과, 알림함에 안 남음), `notify()`(긴 작업 끝: 알림함 + 토스트 + OS 알림). 끝난 작업 객체 하나에 한 번은 `useNotifyOnce`. 그리는 곳은 `NotificationCenter.tsx`의 `Toaster`·`NotificationBell` — 4초, 단추가 있거나 실패면 8초, 3개까지
   - `Segmented` — 몇 개 중 하나 고르기
   - `Chip`(거르기 칩, `count`), `Badge`(상태 배지 여섯 색) — `Chip.tsx`
 - 토큰에 없는 부품 크기(px)는 상태표의 "토큰 밖 px"대로 그 부품의 모듈 CSS에 쓴다. 토큰을 더하지 않는다.

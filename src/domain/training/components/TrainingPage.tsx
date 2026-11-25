@@ -34,9 +34,10 @@ import type { AppError } from "@/shared/api/common.dto";
 import Button from "@/shared/components/ui/Button";
 import Dialog from "@/shared/components/ui/Dialog";
 import Icon from "@/shared/components/ui/Icon";
-import { EmptyState, Note, Toast } from "@/shared/components/ui/Feedback";
+import { EmptyState, Note } from "@/shared/components/ui/Feedback";
 import Segmented from "@/shared/components/ui/Segmented";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
+import { useStore } from "@/shared/store/rootStore";
 import { errorMessage } from "@/utils/errorMessage";
 import {
   RUN_CHIP,
@@ -103,7 +104,7 @@ export default function TrainingPage({
   const [watched, setWatched] = useState<string | null>(null);
   const [warnings, setWarnings] = useState<RunWarning[]>([]);
   const [askStop, setAskStop] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
+  const toast = useStore((s) => s.toast);
 
   const running = runs.find((r) => r.state === "running");
   // Any job (another dataset's training, tiles, a validation, an inference) holds the one worker.
@@ -201,7 +202,7 @@ export default function TrainingPage({
         setWarnings([]);
         setWatched(r.id);
       },
-      (e: AppError) => setToast(errorMessage(e, t.errors)),
+      (e: AppError) => toast({ tone: "err", title: errorMessage(e, t.errors) }),
     );
   };
 
@@ -684,9 +685,6 @@ export default function TrainingPage({
     <div className={sets.page}>
       {body}
       {sheet}
-      {toast && (
-        <Toast tone="err" title={toast} onClose={() => setToast(null)} />
-      )}
     </div>
   );
 }

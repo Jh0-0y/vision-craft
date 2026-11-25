@@ -20,8 +20,9 @@ import {
 import type { AppError } from "@/shared/api/common.dto";
 import Button, { IconButton } from "@/shared/components/ui/Button";
 import Dialog from "@/shared/components/ui/Dialog";
-import { EmptyState, Toast } from "@/shared/components/ui/Feedback";
+import { EmptyState } from "@/shared/components/ui/Feedback";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
+import { useStore } from "@/shared/store/rootStore";
 import { formatBytes } from "@/utils/bytes";
 import { errorMessage } from "@/utils/errorMessage";
 import { buildNeedsEngine, canBuild, setChips } from "@/utils/trainingSet";
@@ -65,10 +66,11 @@ export default function TrainingSetsPage({
   const deleteSet = useDeleteSet(session);
   const [view, setView] = useState<View>({ kind: "list" });
   const [confirm, setConfirm] = useState<Confirm | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
   // "Just made" is judged against when the page opened.
   const [now] = useState(() => Date.now());
-  const showError = (e: AppError) => setToast(errorMessage(e, t.errors));
+  const toast = useStore((s) => s.toast);
+  const showError = (e: AppError) =>
+    toast({ tone: "err", title: errorMessage(e, t.errors) });
 
   const build = (item: SetItem | { id: string }, allowCopy = false) => {
     const id = "set" in item ? item.set.id : item.id;
@@ -407,9 +409,6 @@ export default function TrainingSetsPage({
             </>
           }
         />
-      )}
-      {toast && (
-        <Toast tone="err" title={toast} onClose={() => setToast(null)} />
       )}
     </div>
   );

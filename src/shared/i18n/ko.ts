@@ -1067,6 +1067,20 @@ export const ko: Dict = {
     failed: "Auto-label이 오류로 멈췄습니다. 끝난 이미지의 박스는 남습니다.",
     close: "Close",
   },
+  notify: {
+    title: "알림",
+    readAll: "모두 읽음",
+    clear: "지우기",
+    today: "오늘",
+    yesterday: "어제",
+    emptyTitle: "알림이 없습니다",
+    emptyText: "작업이 끝나거나 실패하면 여기에 남습니다.",
+    open: "열기",
+    trainDone: "학습을 마쳤습니다",
+    trainStopped: "학습을 중지했습니다",
+    valDone: "점수를 쟀습니다",
+    valFailed: "점수를 재지 못했습니다",
+  },
   quit: {
     title: "학습을 중지하고 끝낼까요?",
     withCheckpoint: (current: number, next: number) =>

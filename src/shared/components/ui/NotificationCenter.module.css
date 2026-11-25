@@ -1,0 +1,161 @@
+/* app.css .toasts and .ncp (UI 67~69). */
+
+/* Newest on top. A sheet (<dialog> in the top layer) covers it with its scrim. */
+.toasts {
+  position: fixed;
+  right: var(--space-4);
+  bottom: calc(32px + var(--space-4));
+  z-index: var(--z-toast);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+/* In the title bar for now; P5 moves it to the window's top row. */
+.bell {
+  position: absolute;
+  top: 50%;
+  right: var(--space-2);
+  transform: translateY(-50%);
+}
+
+.panel {
+  position: absolute;
+  top: calc(100% + var(--space-1));
+  right: 0;
+  z-index: var(--z-popover);
+  display: flex;
+  flex-direction: column;
+  width: var(--popover-width);
+  max-height: calc(100vh - var(--titlebar-height) - var(--space-4));
+  overflow-x: hidden;
+  overflow-y: auto;
+  border-radius: var(--radius-xl);
+  outline: var(--border-width) solid var(--border);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+  color: var(--text);
+  font-size: var(--type-label-size);
+  font-weight: var(--fw-regular);
+  text-align: left;
+  white-space: normal;
+}
+
+.head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: var(--border-width) solid var(--border);
+  background: var(--surface);
+}
+
+.head b {
+  margin-right: auto;
+  font-size: var(--type-subheading-size);
+  font-weight: var(--fw-semibold);
+}
+
+.group {
+  padding: var(--space-3) var(--space-4) var(--space-1);
+  color: var(--text-muted);
+  font-size: var(--type-caption-size);
+  font-weight: var(--fw-semibold);
+}
+
+.item {
+  display: grid;
+  grid-template-columns: 8px 28px 1fr;
+  align-items: start;
+  gap: var(--space-0h) var(--space-2);
+  padding: var(--space-2) var(--space-4) var(--space-3) var(--space-2);
+}
+
+.item + .item {
+  border-top: var(--border-width) solid var(--border);
+}
+
+.unread {
+  width: 6px;
+  height: 6px;
+  margin-top: calc(var(--space-3) - 1px);
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.ico {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+  color: var(--text-muted);
+}
+
+.ico.ok {
+  background: var(--success-bg);
+  color: var(--success);
+}
+
+.ico.err {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.ico.info {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.tx {
+  display: grid;
+  gap: var(--space-0h);
+  min-width: 0;
+}
+
+.tx b {
+  font-size: var(--type-body-size);
+  font-weight: var(--fw-semibold);
+}
+
+.tx span {
+  color: var(--text-muted);
+}
+
+.meta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-top: var(--space-0h);
+  font-size: var(--type-caption-size);
+}
+
+.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.link:hover {
+  text-decoration: underline;
+}
+
+.none {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-2);
+  padding: var(--space-8) var(--space-4);
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.none b {
+  color: var(--text);
+}

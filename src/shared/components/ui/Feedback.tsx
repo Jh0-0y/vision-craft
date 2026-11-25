@@ -63,23 +63,35 @@ const TOAST_ICON = {
   info: "info",
 } as const;
 
-/** Floating card at the bottom right (H23). The close X is always there when `onClose` is given. */
+/** Card in the `Toaster` stack. The close X is always there when `onClose` is given.
+ * With `ms` a thin bar shows the time left; it stops while hovered or focused and
+ * `onClose` runs when it runs out. */
 export function Toast({
   tone = "ok",
   title,
   text,
   actions,
+  ms,
   onClose,
 }: Readonly<{
   tone?: "ok" | "err" | "info";
   title: ReactNode;
   text?: ReactNode;
   actions?: ReactNode;
+  ms?: number;
   onClose?: () => void;
 }>) {
   const { t } = useI18n();
   return (
     <div className={styles.toast} role="status">
+      {ms !== undefined && (
+        <span
+          className={styles.tm}
+          style={{ animationDuration: `${ms}ms` }}
+          onAnimationEnd={onClose}
+          aria-hidden="true"
+        />
+      )}
       <span className={`${styles.ti} ${styles[tone]}`}>
         <Icon name={TOAST_ICON[tone]} />
       </span>

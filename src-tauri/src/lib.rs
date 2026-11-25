@@ -28,6 +28,7 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(tauri_plugin_notification::init())
         // Main window size and place survive restarts; settings is fixed-size and centered.
         .plugin(
             tauri_plugin_window_state::Builder::new()
@@ -74,6 +75,7 @@ pub fn run() {
             app::quit::quit_after_stop,
             app::autostart::get_autostart,
             app::autostart::set_autostart,
+            app::notify::notify_os,
             app::updater::check_update,
             app::updater::get_update_status,
             app::updater::install_update_and_restart,

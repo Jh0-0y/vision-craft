@@ -75,10 +75,7 @@
 }
 
 .toast {
-  position: fixed;
-  right: var(--space-4);
-  bottom: calc(32px + var(--space-4));
-  z-index: var(--z-toast);
+  position: relative;
   display: flex;
   align-items: flex-start;
   gap: var(--space-3);
@@ -99,9 +96,40 @@
   }
 }
 
+/* Time left (components.html .toast .tm). */
+.tm {
+  position: absolute;
+  left: var(--space-4);
+  bottom: var(--space-0h);
+  height: var(--space-0h);
+  border-radius: var(--radius-full);
+  background: var(--accent);
+  opacity: 0.3;
+  animation: time-left linear forwards;
+}
+
+@keyframes time-left {
+  from {
+    width: calc(100% - var(--space-4) * 2);
+  }
+  to {
+    width: 0;
+  }
+}
+
+.toast:hover .tm,
+.toast:focus-within .tm {
+  animation-play-state: paused;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .toast {
     animation: none;
+  }
+
+  /* Still times out; only the moving bar is hidden. */
+  .tm {
+    visibility: hidden;
   }
 }
 

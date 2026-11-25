@@ -7,6 +7,7 @@ import {
 import Button from "@/shared/components/ui/Button";
 import { ProgressBar } from "@/shared/components/ui/Feedback";
 import Icon from "@/shared/components/ui/Icon";
+import useNotifyOnce from "@/shared/hooks/useNotifyOnce";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 import { errorMessage } from "@/utils/errorMessage";
 import { countRejects } from "@/utils/media";
@@ -28,6 +29,23 @@ export default function ImportBar({
   // queries
   const { event, dismiss } = useImportProgress(session);
   const { cancelImport } = useCancelImport();
+  // The band below shows the end; the inbox keeps it and the OS tells a window in the back.
+  useNotifyOnce(
+    event?.finished ? event : null,
+    () => ({
+      tone: event?.error ? "err" : event?.cancelled ? "info" : "ok",
+      icon: "images",
+      title: !event
+        ? ""
+        : event.error
+          ? errorMessage({ code: event.error, message: "" }, t.errors)
+          : event.cancelled
+            ? t.datasets.importStopped(event.imported)
+            : t.datasets.importDone(event.imported),
+      text: datasets.find((d) => d.id === event?.datasetId)?.name,
+    }),
+    { toast: false },
+  );
 
   if (!event) {
     return null;

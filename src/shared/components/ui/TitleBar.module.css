@@ -1,4 +1,7 @@
+/* Above the body so the notification center can drop over it. */
 .bar {
+  position: relative;
+  z-index: var(--z-popover);
   display: flex;
   flex: none;
   align-items: center;
@@ -14,8 +17,9 @@
   white-space: nowrap;
 }
 
-/* Tauri drags only when the press lands on the bar itself. */
-.bar > * {
+/* Tauri drags only when the press lands on the bar itself (the bell at the end stays pressable). */
+.bar > img,
+.bar > span {
   pointer-events: none;
 }
 

@@ -4,8 +4,9 @@ import styles from "@/domain/autolabel/components/Autolabel.module.css";
 import type { AutolabelLive } from "@/domain/autolabel/queries/autolabel";
 import Button from "@/shared/components/ui/Button";
 import Dialog from "@/shared/components/ui/Dialog";
-import { ProgressBar, Toast } from "@/shared/components/ui/Feedback";
+import { ProgressBar } from "@/shared/components/ui/Feedback";
 import Icon from "@/shared/components/ui/Icon";
+import useNotifyOnce from "@/shared/hooks/useNotifyOnce";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 
 /** C2: the run above the image list, with Stop behind a confirmation. */
@@ -57,50 +58,40 @@ export function AutolabelBanner({
 }
 
 /** C3: how the run ended, with "Start Review" after boxes were added. */
-export function AutolabelEnd({
-  live,
-  onReview,
-  onClose,
-}: Readonly<{
-  live: AutolabelLive;
-  onReview: () => void;
-  onClose: () => void;
-}>) {
+/** The end of a run: a toast with Start Review, the inbox and an OS notification. */
+export function useAutolabelEnd(
+  live: AutolabelLive | null,
+  onReview: () => void,
+) {
   const { t } = useI18n();
   const al = t.autolabel;
-  const end = live.end;
-  if (!end) return null;
-  const { written, boxes, stale, errors } = live.tally;
-  const failed = end.state === "failed" || end.state === "aborted";
-  const skipped = al.skipped(stale, errors);
-  const title = failed
-    ? al.failedTitle
-    : end.stopped
-      ? al.stoppedTitle
-      : al.doneTitle(written, boxes);
-  const text = failed
-    ? end.code === "out_of_memory"
-      ? al.oom
-      : end.code === "checkpoint_rejected"
-        ? al.rejected
-        : al.failed
-    : end.stopped
-      ? al.stoppedText(written)
-      : al.doneText;
-
-  return (
-    <Toast
-      tone={failed ? "err" : "ok"}
-      title={title}
-      text={skipped ? `${text} ${skipped}` : text}
-      onClose={onClose}
-      actions={
-        written > 0 && (
-          <Button variant="primary" onClick={onReview}>
-            {al.startReview}
-          </Button>
-        )
-      }
-    />
-  );
+  useNotifyOnce(live?.end, () => {
+    const end = live!.end!;
+    const { written, boxes, stale, errors } = live!.tally;
+    const failed = end.state === "failed" || end.state === "aborted";
+    const skipped = al.skipped(stale, errors);
+    const text = failed
+      ? end.code === "out_of_memory"
+        ? al.oom
+        : end.code === "checkpoint_rejected"
+          ? al.rejected
+          : al.failed
+      : end.stopped
+        ? al.stoppedText(written)
+        : al.doneText;
+    return {
+      tone: failed ? "err" : end.stopped ? "info" : "ok",
+      icon: "sparkles",
+      title: failed
+        ? al.failedTitle
+        : end.stopped
+          ? al.stoppedTitle
+          : al.doneTitle(written, boxes),
+      text: skipped ? `${text} ${skipped}` : text,
+      actions:
+        written > 0
+          ? [{ label: al.startReview, primary: true, run: onReview }]
+          : undefined,
+    };
+  });
 }

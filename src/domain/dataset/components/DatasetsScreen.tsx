@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from "react";
 
 import { useIsMutating } from "@tanstack/react-query";
 
@@ -39,14 +45,19 @@ import {
 } from "@/domain/engine/queries/engine";
 import { usePickWorkspace } from "@/domain/workspace/queries/workspace";
 import ErrorAlert from "@/shared/components/error/ErrorAlert";
-import { EmptyState, Toast } from "@/shared/components/ui/Feedback";
+import { EmptyState } from "@/shared/components/ui/Feedback";
 import Button from "@/shared/components/ui/Button";
 import Icon from "@/shared/components/ui/Icon";
 import Segmented from "@/shared/components/ui/Segmented";
+import { NotificationBell } from "@/shared/components/ui/NotificationCenter";
 import TitleBar from "@/shared/components/ui/TitleBar";
 import useMenuEvent, { MENU } from "@/shared/hooks/useMenuEvent";
+import useNotifyOnce from "@/shared/hooks/useNotifyOnce";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
+import { useStore } from "@/shared/store/rootStore";
 import type { AppError } from "@/shared/api/common.dto";
+import type { Run } from "@/domain/training/apis/run.dto";
+import { jobFailKey } from "@/utils/modelReject";
 import { errorMessage } from "@/utils/errorMessage";
 
 import { Menu } from "@tauri-apps/api/menu";
@@ -63,7 +74,8 @@ export default function DatasetsScreen({
   const [adding, setAdding] = useState(false);
   const [page, setPage] = useState<"datasets" | "install">("datasets");
   const [missing, setMissing] = useState<"train" | "data" | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+  const toast = useStore((s) => s.toast);
+  const notify = useStore((s) => s.notify);
   /** Dataset whose unlabeled images an end band asked to auto-label; its list opens the sheet. */
   const [labelAsk, setLabelAsk] = useState<string | null>(null);
   const [tab, setTab] = useState<"images" | "sets" | "train" | "infer">(
@@ -104,23 +116,67 @@ export default function DatasetsScreen({
   // Live here, not in the Setup page, so progress survives leaving it (H23 toast too).
   const downloads = useDownloads(
     useCallback(
-      (e: { name: string; error: unknown }) =>
-        !e.error && setToast(t.install.doneComponent(e.name)),
-      [t],
+      (e: { name: string; error: AppError | null }) =>
+        e.error
+          ? e.error.code !== "CANCELLED" &&
+            notify({
+              tone: "err",
+              icon: "download",
+              title: `${e.name} · ${t.install.failed}`,
+              text: errorMessage(e.error, t.errors),
+            })
+          : notify({
+              tone: "ok",
+              icon: "download",
+              title: t.install.doneComponent(e.name),
+            }),
+      [t, notify],
     ),
   );
   const engineInstall = useEngineInstall(
     useCallback(
-      (e: { error: unknown }) => !e.error && setToast(t.install.doneEngine),
-      [t],
+      (e: { error: AppError | null }) =>
+        e.error
+          ? e.error.code !== "CANCELLED" &&
+            notify({
+              tone: "err",
+              icon: "cpu",
+              title: errorMessage(e.error, t.errors),
+            })
+          : notify({ tone: "ok", icon: "cpu", title: t.install.doneEngine }),
+      [t, notify],
     ),
   );
   const engineReady = !!engine?.installed && !engine.updateNeeded;
   const copyStatus = () =>
     void copyEngineStatus().then(
-      () => setToast(t.install.copied),
-      (e: AppError) => setToast(errorMessage(e, t.errors)),
+      // A click's own result: a toast only, not kept in the inbox.
+      () => toast({ tone: "ok", title: t.install.copied }),
+      (e: AppError) => toast({ tone: "err", title: errorMessage(e, t.errors) }),
     );
+
+  const openTraining = (datasetId: string | undefined) => {
+    if (datasetId) setSelectedId(datasetId);
+    setPage("datasets");
+    setTab("train");
+  };
+  useRunEndNotes(runs, (r) =>
+    openTraining(allSets.find((i) => i.set.id === r.setId)?.set.datasetId),
+  );
+  useNotifyOnce(validation.live?.end, () => {
+    const end = validation.live!.end!;
+    const sc = t.scores;
+    return end.state === "done"
+      ? { tone: "ok", icon: "chart-bar", title: t.notify.valDone }
+      : end.state === "killed"
+        ? { tone: "info", icon: "chart-bar", title: sc.stopped }
+        : {
+            tone: "err",
+            icon: "chart-bar",
+            title: t.notify.valFailed,
+            text: sc.failed[jobFailKey(end.code ?? "")],
+          };
+  });
 
   useMenuEvent(MENU.importVideo, () => selected && video.pick(selected.id));
   useMenuEvent(MENU.command, (c) => {
@@ -171,7 +227,9 @@ export default function DatasetsScreen({
 
   return (
     <div className={styles.window}>
-      <TitleBar />
+      <TitleBar>
+        <NotificationBell />
+      </TitleBar>
       <div className={styles.row}>
         <aside className={styles.side} aria-label={t.datasets.title}>
           <div className={styles.sideHead}>
@@ -362,7 +420,6 @@ export default function DatasetsScreen({
             onOpenInstall={() => setPage("install")}
             onAutolabel={askAutolabel}
           />
-          {toast && <Toast title={toast} onClose={() => setToast(null)} />}
           {missing && (
             <EngineMissingDialog
               reason={missing}
@@ -377,6 +434,52 @@ export default function DatasetsScreen({
       </div>
     </div>
   );
+}
+
+/** A run that was running and now is not: the inbox, a toast with Open, and the OS. */
+function useRunEndNotes(runs: Run[], onOpen: (r: Run) => void) {
+  const { t } = useI18n();
+  const notify = useStore((s) => s.notify);
+  const running = useRef(new Set<string>());
+  const ended = useEffectEvent((r: Run) => {
+    const tr = t.training;
+    const at = r.stoppedAtEpoch ?? r.epochsDone;
+    const actions = [
+      { label: t.notify.open, primary: true, run: () => onOpen(r) },
+    ];
+    if (r.state === "done") {
+      notify({
+        tone: "ok",
+        icon: "chart-line",
+        title: t.notify.trainDone,
+        text: tr.lastEpoch(r.epochsDone),
+        actions,
+      });
+    } else if (r.state === "stopped") {
+      notify({
+        tone: "info",
+        icon: "chart-line",
+        title: t.notify.trainStopped,
+        text: tr.lastEpoch(at),
+        actions,
+      });
+    } else {
+      const code = r.failCode as keyof typeof tr.fail | null;
+      notify({
+        tone: "err",
+        icon: "chart-line",
+        title: at > 0 ? tr.failedAt(at) : tr.failedBefore,
+        text: code && code in tr.fail ? tr.fail[code] : undefined,
+        actions,
+      });
+    }
+  });
+  useEffect(() => {
+    for (const r of runs) {
+      if (r.state === "running") running.current.add(r.id);
+      else if (running.current.delete(r.id)) ended(r);
+    }
+  }, [runs]);
 }
 
 /** Highlights while files are dragged over the window; imports them into `datasetId` on drop.
