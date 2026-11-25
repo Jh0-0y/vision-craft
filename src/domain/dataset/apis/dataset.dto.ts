@@ -60,9 +60,25 @@ export interface Rejected {
   code: RejectCode;
 }
 
+/** Mirrors `ImagesPreview` (dataset/commands.rs): a pick or drop before it goes in (UI-11). */
+export interface ImagesPreview {
+  /** The one picked file or folder, else the first. */
+  name: string;
+  picked: number;
+  /** Files found (folders expanded). */
+  files: number;
+  newImages: number;
+  /** Same content as an image already in the project (visible or hidden). */
+  existing: number;
+  /** Same content as a file before it in this pick. */
+  duplicates: number;
+}
+
 /** Payload of `dataset://import` (`ImportEvent` in dataset/commands.rs). */
 export interface ImportEvent {
   jobId: string;
+  /** What is coming in: picked images or a labeled (YOLO) folder. */
+  kind: "files" | "yolo";
   datasetId: string;
   done: number;
   total: number;

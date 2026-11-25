@@ -6,9 +6,11 @@ import type { ImageItem } from "@/domain/dataset/apis/dataset.dto";
 import {
   NO_FILTER,
   applyFilter,
+  chipCounts,
   countStates,
   pickState,
   sortImages,
+  sources,
   stateDisabled,
   toggleClass,
 } from "./imageFilter.ts";
@@ -35,41 +37,59 @@ const img = (
   timeMs: null,
 });
 
-const images = [
+const images: ImageItem[] = [
   img("a", "labeled", ["car"]),
   img("b", "labeled", ["person", "car"], false),
   img("c", "labeled", ["bike"]),
   img("d", "none"),
   img("e", "negative", [], false),
+  img("f", "negative"),
+  { ...img("g", "labeled", ["car"]), source: "video", sourceName: "cam.mp4" },
 ];
 const ids = (f: typeof NO_FILTER) => applyFilter(images, f).map((i) => i.id);
 
-void test("review state filter and counts", () => {
-  assert.deepEqual(ids(NO_FILTER), ["a", "b", "c", "d", "e"]);
-  assert.deepEqual(ids(pickState(NO_FILTER, "none")), ["d"]);
-  assert.deepEqual(ids(pickState(NO_FILTER, "unreviewed")), ["b", "e"]);
-  assert.deepEqual(ids(pickState(NO_FILTER, "reviewed")), ["a", "c"]);
+void test("Objects, Empty and Not Reviewed (ADR-012 decision 7)", () => {
+  assert.deepEqual(ids(NO_FILTER), ["a", "b", "c", "d", "e", "f", "g"]);
+  assert.deepEqual(ids(pickState(NO_FILTER, "objects")), ["a", "c", "g"]);
+  assert.deepEqual(ids(pickState(NO_FILTER, "empty")), ["f"]);
+  assert.deepEqual(ids(pickState(NO_FILTER, "nr")), ["b", "d", "e"]);
   assert.deepEqual(countStates(images), {
-    all: 5,
-    none: 1,
-    unreviewed: 2,
-    reviewed: 2,
+    all: 7,
+    objects: 3,
+    empty: 1,
+    nr: 3,
   });
 });
 
-void test("classes match any and leave no-labels", () => {
-  let f = pickState(NO_FILTER, "none");
+void test("classes match any and leave Empty", () => {
+  let f = pickState(NO_FILTER, "empty");
   f = toggleClass(f, "person");
   assert.equal(f.state, "all");
   f = toggleClass(f, "bike");
   assert.deepEqual(ids(f), ["b", "c"]);
-  assert.ok(stateDisabled(f, "none"));
-  assert.ok(!stateDisabled(f, "reviewed"));
-  assert.equal(pickState(f, "none"), f);
-  assert.deepEqual(ids(pickState(f, "reviewed")), ["c"]);
+  assert.ok(stateDisabled(f, "empty"));
+  assert.ok(!stateDisabled(f, "objects"));
+  assert.equal(pickState(f, "empty"), f);
+  assert.deepEqual(ids(pickState(f, "objects")), ["c"]);
   f = toggleClass(toggleClass(f, "person"), "bike");
   assert.deepEqual(f.classIds, []);
-  assert.ok(!stateDisabled(f, "none"));
+  assert.ok(!stateDisabled(f, "empty"));
+});
+
+void test("source filter, and chips count what the other filters leave", () => {
+  assert.deepEqual(sources(images), ["files", "video:cam.mp4"]);
+  const f = { ...NO_FILTER, source: "video:cam.mp4" };
+  assert.deepEqual(ids(f), ["g"]);
+  assert.deepEqual(chipCounts(images, { ...f, state: "nr" }), {
+    all: 1,
+    objects: 1,
+    empty: 0,
+    nr: 0,
+  });
+  assert.deepEqual(ids({ ...NO_FILTER, source: "files", classIds: ["car"] }), [
+    "a",
+    "b",
+  ]);
 });
 
 void test("sorts", () => {

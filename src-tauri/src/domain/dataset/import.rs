@@ -293,6 +293,46 @@ fn store_one(
     Ok(Stored::New(id))
 }
 
+/// What importing a pick would do (UI-11). Unreadable files count as new: the import rejects them.
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Preview {
+    pub files: usize,
+    pub new_images: usize,
+    /// Same content as an image of the dataset, visible or hidden: not added again.
+    pub existing: usize,
+    /// Same content as a file before it in the pick: only the first goes in.
+    pub duplicates: usize,
+}
+
+/// Counts a pick from its files' hashes ([`sha256_file`], `None` when unreadable). The dataset's
+/// hashes must be filled first ([`fill_hashes`]).
+pub fn preview(
+    conn: &Connection,
+    dataset_id: &str,
+    hashes: &[Option<String>],
+) -> AppResult<Preview> {
+    let mut p = Preview {
+        files: hashes.len(),
+        ..Preview::default()
+    };
+    let mut seen = HashSet::new();
+    for sha in hashes {
+        let Some(sha) = sha else {
+            p.new_images += 1;
+            continue;
+        };
+        if !seen.insert(sha) {
+            p.duplicates += 1;
+        } else if repository::find_by_hash(conn, dataset_id, sha)?.is_some() {
+            p.existing += 1;
+        } else {
+            p.new_images += 1;
+        }
+    }
+    Ok(p)
+}
+
 pub(crate) fn sha256_file(p: &Path) -> std::io::Result<String> {
     use sha2::{Digest, Sha256};
     let mut h = Sha256::new();
@@ -764,6 +804,36 @@ mod tests {
                 &mut no_hook
             )
             .is_err()
+        );
+    }
+
+    #[test]
+    fn preview_counts_new_existing_and_repeats() {
+        let mut e = env();
+        let a = put(&e, "a.png", &encode(Format::Png, 16, 12));
+        let b = put(&e, "b.png", &encode(Format::Png, 20, 12));
+        let cancel = AtomicBool::new(false);
+        run(
+            &e.root,
+            &mut e.conn,
+            &e.ds,
+            std::slice::from_ref(&a),
+            SOURCE_FILES,
+            &cancel,
+            |_| (),
+            &mut no_hook,
+        )
+        .unwrap();
+        let hash = |p: &PathBuf| sha256_file(p).ok();
+        let hashes = [hash(&a), hash(&b), hash(&b), None];
+        assert_eq!(
+            preview(&e.conn, &e.ds, &hashes).unwrap(),
+            Preview {
+                files: 4,
+                new_images: 2,
+                existing: 1,
+                duplicates: 1,
+            }
         );
     }
 }

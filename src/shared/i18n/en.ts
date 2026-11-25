@@ -104,6 +104,102 @@ export const en = {
     importImages: "Import Images…",
     importLabeled: "Import Labeled Data…",
   },
+  images: {
+    title: "Images",
+    tools: "Image filters",
+    chips: {
+      all: "All",
+      objects: "Objects",
+      empty: "Empty",
+      nr: "Not Reviewed",
+    },
+    chipHints: {
+      all: "",
+      objects: "Reviewed, with boxes",
+      empty: "Reviewed, no boxes",
+      nr: "Not checked by a person yet",
+    },
+    source: (v: string) => `Source: ${v}`,
+    all: "All",
+    sourceFiles: "Added Images",
+    sourceYolo: (name: string) => `YOLO: ${name}`,
+    klass: (v: string) => `Class: ${v}`,
+    classes: (n: number) => `${n} classes`,
+    sort: (v: string) => `Sort: ${v}`,
+    search: "Search",
+    boxes: (n: number) => (n === 1 ? "1 box" : `${n} boxes`),
+    missing: "No file",
+    import: "Import",
+    importItems: {
+      video: ["Video…", "Extract frames as images"],
+      images: ["Images…", "Photo files and folders"],
+      labeled: ["Labeled Data…", "YOLO folder (images + .txt)"],
+    },
+    nrBanner: (n: number) =>
+      `${n.toLocaleString("en-US")} Not Reviewed — double-click a photo or review from the first. Previous and Next stay in this filter.`,
+    reviewFirst: "Review from First",
+    allReviewedTitle: "Nothing left to review",
+    allReviewedText:
+      "Every image is Reviewed. New images and Auto-label results gather in Not Reviewed.",
+    newSet: "New Training Set…",
+    showAll: "Show All",
+    noneTitle: (filter: string) => `No ${filter} images`,
+    noneText: "Clear the filters to see every image.",
+    clearFilters: "Clear Filters",
+    selected: (n: number) => `${n.toLocaleString("en-US")} selected`,
+    selectAllFiltered: (n: number) =>
+      `Select All Filtered (${n.toLocaleString("en-US")})`,
+    markReviewed: "Mark Reviewed",
+    markNotReviewed: "Mark Not Reviewed",
+    autolabel: "Auto-label…",
+    autolabelSelected: "Auto-label Selected…",
+    hide: "Hide",
+    clearSelection: "Clear Selection",
+    open: "Open",
+    info: {
+      source: "Source",
+      classes: "Classes",
+      size: "Size",
+      imported: "Imported",
+      frame: (time: string, n: number) =>
+        `${time} · frame ${n.toLocaleString("en-US")}`,
+    },
+    banner: {
+      files: "Importing Images",
+      yolo: "Importing Labeled Data",
+      count: (done: number, total: number) =>
+        `${done.toLocaleString("en-US")} / ${total.toLocaleString("en-US")}`,
+      cancel: "Cancel",
+    },
+    done: "Import finished",
+    stopped: "Import cancelled",
+    partial: (n: number) =>
+      n === 1 ? "1 file couldn't be read" : `${n} files couldn't be read`,
+    doneText: (imported: number, skipped: number) =>
+      `${imported.toLocaleString("en-US")} added` +
+      (skipped > 0
+        ? ` · ${skipped.toLocaleString("en-US")} same images skipped`
+        : ""),
+    showImages: "Show Images",
+    sheet: {
+      title: "Import Images",
+      files: "Files",
+      choose: "Choose…",
+      found: (n: number) =>
+        `${n.toLocaleString("en-US")} files · subfolders included`,
+      picked: (name: string, n: number) =>
+        n > 1 ? `${name} and ${n - 1} more` : name,
+      est: (total: number, add: number, skip: number) =>
+        `Of ${total.toLocaleString("en-US")}, ${add.toLocaleString("en-US")} new images` +
+        (skip > 0
+          ? `; ${skip.toLocaleString("en-US")} already here are skipped.`
+          : "."),
+      estNote: "All come in as Not Reviewed.",
+      count: (n: number) => `${n.toLocaleString("en-US")} images`,
+      cancel: "Cancel",
+      import: "Import",
+    },
+  },
   datasets: {
     datasetCount: (n: number) => (n === 1 ? "1 dataset" : `${n} datasets`),
     workspaceMenu: "Workspace menu",

@@ -12,7 +12,8 @@ import {
   importYolo,
   listDatasets,
   listImages,
-  pickAndImport,
+  pickImages,
+  previewDropped,
   pickYoloFolder,
   renameDataset,
 } from "@/domain/dataset/apis/dataset";
@@ -20,6 +21,7 @@ import type {
   ClassTarget,
   Dataset,
   ImageItem,
+  ImagesPreview,
   ImportEvent,
   Project,
   YoloPreview,
@@ -123,22 +125,28 @@ export function useHideImages(session: string) {
   return { hide: mutate, isLoading: isPending };
 }
 
-export function usePickAndImport() {
-  const { mutate, isPending } = useMutation<string | null, AppError, string>({
-    mutationKey: ["dataset", "pickAndImport"],
-    mutationFn: pickAndImport,
+/** Picks image files, or counts a drop (`dropped`), for the Import Images sheet. */
+export function usePickImages() {
+  const { mutate, isPending } = useMutation<
+    ImagesPreview | null,
+    AppError,
+    { datasetId: string; dropped: boolean }
+  >({
+    mutationKey: ["dataset", "pickImages"],
+    mutationFn: ({ datasetId, dropped }) =>
+      dropped ? previewDropped(datasetId) : pickImages(datasetId),
   });
 
-  return { pickAndImport: mutate, isLoading: isPending };
+  return { pickImages: mutate, isPicking: isPending };
 }
 
 export function useImportDropped() {
-  const { mutate } = useMutation<string | null, AppError, string>({
+  const { mutate, isPending } = useMutation<string | null, AppError, string>({
     mutationKey: ["dataset", "importDropped"],
     mutationFn: importDropped,
   });
 
-  return { importDropped: mutate };
+  return { importDropped: mutate, isStarting: isPending };
 }
 
 export function usePickYoloFolder() {

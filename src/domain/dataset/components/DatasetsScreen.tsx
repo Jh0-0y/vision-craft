@@ -11,7 +11,8 @@ import { useIsMutating } from "@tanstack/react-query";
 
 import styles from "@/domain/dataset/components/Datasets.module.css";
 import { useAutolabel } from "@/domain/autolabel/queries/autolabel";
-import ImageGrid from "@/domain/dataset/components/ImageGrid";
+import ImageGrid, { type ListAsk } from "@/domain/dataset/components/ImageGrid";
+import ImportImagesSheet from "@/domain/dataset/components/ImportImagesSheet";
 import InferencePage from "@/domain/inference/components/InferencePage";
 import TrainingPage from "@/domain/training/components/TrainingPage";
 import TrainingSetsPage from "@/domain/training/components/TrainingSetsPage";
@@ -28,10 +29,14 @@ import { busyJob, progressOf } from "@/utils/trainingRun";
 import ImportBar from "@/domain/dataset/components/ImportBar";
 import VideoImport from "@/domain/video/components/VideoImport";
 import { useVideoImport } from "@/domain/video/queries/video";
-import { DROPPED_EVENT } from "@/domain/dataset/apis/dataset.dto";
+import {
+  DROPPED_EVENT,
+  type ImagesPreview,
+} from "@/domain/dataset/apis/dataset.dto";
 import {
   useDatasets,
   useImportDropped,
+  usePickImages,
   useProject,
 } from "@/domain/dataset/queries/dataset";
 import {
@@ -117,6 +122,14 @@ export default function DatasetsScreen({
     setLabelAsk(datasetId);
   };
   const [creatingSet, setCreatingSet] = useState(false);
+  /** UI-11 sheet: picked or dropped files, counted. */
+  const [imagesSheet, setImagesSheet] = useState<ImagesPreview | null>(null);
+  const [listAsk, setListAsk] = useState<ListAsk | null>(null);
+  const showList = (state: ListAsk["state"]) => {
+    setPage("datasets");
+    setTab("images");
+    setListAsk((a) => ({ state, n: (a?.n ?? 0) + 1 }));
+  };
 
   // queries
   const { datasets } = useDatasets(session);
@@ -127,7 +140,21 @@ export default function DatasetsScreen({
   const { workspace } = useWorkspace();
   const projectPath = workspace?.kind === "open" ? workspace.path : "";
   const selected = datasets.find((d) => d.id === selectedId) ?? datasets[0];
-  const dropping = useDropImport(selected?.id);
+  const { pickImages, isPicking } = usePickImages();
+  const { importDropped, isStarting } = useImportDropped();
+  const askImages = (dropped: boolean) => {
+    if (!selected) return;
+    pickImages(
+      { datasetId: selected.id, dropped },
+      { onSuccess: (p) => p && setImagesSheet(p) },
+    );
+  };
+  const dropping = useDropImport(() => {
+    if (document.querySelector("dialog[open]")) return;
+    setPage("datasets");
+    setTab("images");
+    askImages(true);
+  });
   const { runs } = useRuns(session);
   const models = useModels(session);
   const { classes } = useClasses(session, selected?.id ?? "");
@@ -214,6 +241,7 @@ export default function DatasetsScreen({
   }, []);
 
   useMenuEvent(MENU.importVideo, () => selected && video.pick(selected.id));
+  useMenuEvent(MENU.importImages, () => askImages(false));
   useMenuEvent(MENU.command, (c) => {
     if (c === "new_project") {
       if (document.querySelector("dialog[open]")) return;
@@ -409,19 +437,22 @@ export default function DatasetsScreen({
           </div>
         </aside>
         <main className={styles.main}>
-          <header className={styles.toolbar}>
-            {page === "install" ? (
-              <div className={styles.title}>
-                <b>{t.install.title}</b>
-                <span>{t.install.cardCount(2)}</span>
-              </div>
-            ) : (
-              <div className={styles.title}>
-                <b>{selected ? t.shell.items[tab] : "VisionCraft"}</b>
-                {selected && <span>{counts[tab]}</span>}
-              </div>
-            )}
-          </header>
+          <ImportBar session={session} onShowImages={() => showList("nr")} />
+          {!(page === "datasets" && selected && tab === "images") && (
+            <header className={styles.toolbar}>
+              {page === "install" ? (
+                <div className={styles.title}>
+                  <b>{t.install.title}</b>
+                  <span>{t.install.cardCount(2)}</span>
+                </div>
+              ) : (
+                <div className={styles.title}>
+                  <b>{selected ? t.shell.items[tab] : "VisionCraft"}</b>
+                  {selected && <span>{counts[tab]}</span>}
+                </div>
+              )}
+            </header>
+          )}
           <ErrorAlert />
           {page === "install" ? (
             <>
@@ -493,6 +524,12 @@ export default function DatasetsScreen({
               autolabel={autolabel}
               busy={busy !== null}
               onImportVideo={() => video.pick(selected.id)}
+              onImportImages={() => askImages(false)}
+              onNewSet={() => {
+                setTab("sets");
+                setCreatingSet(true);
+              }}
+              listAsk={listAsk}
               firstRun={fresh.firstRun}
               startYolo={fresh.yolo}
               askAutolabel={labelAsk === selected.id}
@@ -502,11 +539,6 @@ export default function DatasetsScreen({
             <PickDataset session={session} candidates={project.candidates} />
           ) : null}
           {page === "install" && dropOverlay}
-          <ImportBar
-            session={session}
-            datasets={datasets}
-            onAutolabel={askAutolabel}
-          />
           <VideoImport
             video={video}
             datasets={datasets}
@@ -517,6 +549,23 @@ export default function DatasetsScreen({
             <NewProjectSheet
               yolo={projectSheet === "yolo"}
               onClose={() => setProjectSheet(null)}
+            />
+          )}
+          {imagesSheet && selected && (
+            <ImportImagesSheet
+              preview={imagesSheet}
+              picking={isPicking}
+              starting={isStarting}
+              onChoose={() => askImages(false)}
+              onImport={() =>
+                importDropped(selected.id, {
+                  onSuccess: () => {
+                    setImagesSheet(null);
+                    showList("all");
+                  },
+                })
+              }
+              onClose={() => setImagesSheet(null)}
             />
           )}
           {missing && (
@@ -581,11 +630,11 @@ function useRunEndNotes(runs: Run[], onOpen: (r: Run) => void) {
   }, [runs]);
 }
 
-/** Highlights while files are dragged over the window; imports them into `datasetId` on drop.
- * The page never sees the paths: Rust keeps them and only says how many arrived. */
-function useDropImport(datasetId: string | undefined) {
+/** Highlights while files are dragged over the window; `onDrop` when they land. The page never
+ * sees the paths: Rust keeps them and only says how many arrived. */
+function useDropImport(onDrop: () => void) {
   const [dropping, setDropping] = useState(false);
-  const { importDropped } = useImportDropped();
+  const dropped = useEffectEvent(onDrop);
 
   useEffect(() => {
     const unlisten = getCurrentWebview().onDragDropEvent((e) => {
@@ -600,17 +649,13 @@ function useDropImport(datasetId: string | undefined) {
   useEffect(() => {
     const unlisten = getCurrentWebviewWindow().listen<number>(
       DROPPED_EVENT,
-      () => {
-        if (datasetId) {
-          importDropped(datasetId);
-        }
-      },
+      () => dropped(),
     );
 
     return () => {
       void unlisten.then((fn) => fn());
     };
-  }, [datasetId, importDropped]);
+  }, []);
 
   return dropping;
 }

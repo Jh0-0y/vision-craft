@@ -2,6 +2,7 @@ import type {
   ClassTarget,
   Dataset,
   ImageItem,
+  ImagesPreview,
   Project,
   YoloPreview,
 } from "@/domain/dataset/apis/dataset.dto";
@@ -38,12 +39,18 @@ export async function listImages(datasetId: string, search: string) {
   return call<ImageItem[]>("list_images", { datasetId, search });
 }
 
-/** Opens the file picker. Resolves to the job ID, or `null` when the user cancels. */
-export async function pickAndImport(datasetId: string) {
-  return call<string | null>("pick_and_import", { datasetId });
+/** Opens the file picker and counts the files against the dataset (UI-11); Rust keeps them for
+ * `importDropped`. `null` when the user cancels. */
+export async function pickImages(datasetId: string) {
+  return call<ImagesPreview | null>("pick_images", { datasetId });
 }
 
-/** Imports what was last dropped on this window. `null` when nothing is waiting. */
+/** Counts what was last dropped on this window, leaving it for `importDropped`. */
+export async function previewDropped(datasetId: string) {
+  return call<ImagesPreview | null>("preview_dropped", { datasetId });
+}
+
+/** Imports what was last dropped on (or picked for) this window. `null` when nothing is waiting. */
 export async function importDropped(datasetId: string) {
   return call<string | null>("import_dropped", { datasetId });
 }

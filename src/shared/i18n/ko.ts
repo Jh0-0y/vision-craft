@@ -103,6 +103,101 @@ export const ko: Dict = {
     importImages: "이미지 넣기…",
     importLabeled: "라벨링된 데이터 넣기…",
   },
+  images: {
+    title: "이미지",
+    tools: "이미지 거르기",
+    chips: {
+      all: "전체",
+      objects: "객체 있음",
+      empty: "비어 있음",
+      nr: "미검수",
+    },
+    chipHints: {
+      all: "",
+      objects: "검수했고 박스가 있음",
+      empty: "검수했고 박스가 없음",
+      nr: "아직 사람이 확인하지 않음",
+    },
+    source: (v: string) => `출처: ${v}`,
+    all: "전체",
+    sourceFiles: "직접 넣은 사진",
+    sourceYolo: (name: string) => `YOLO: ${name}`,
+    klass: (v: string) => `클래스: ${v}`,
+    classes: (n: number) => `${n}개`,
+    sort: (v: string) => `정렬: ${v}`,
+    search: "검색",
+    boxes: (n: number) => `박스 ${n}`,
+    missing: "파일 없음",
+    import: "가져오기",
+    importItems: {
+      video: ["동영상…", "프레임을 뽑아 이미지로 넣기"],
+      images: ["사진…", "사진 파일·폴더"],
+      labeled: ["라벨링된 데이터…", "YOLO 폴더(이미지 + .txt)"],
+    },
+    nrBanner: (n: number) =>
+      `미검수 ${n.toLocaleString("ko-KR")}장 — 사진을 두 번 누르거나 첫 장부터 검수하세요. 이전·다음은 이 거르기 안에서 넘깁니다.`,
+    reviewFirst: "첫 장부터 검수",
+    allReviewedTitle: "검수할 이미지가 없습니다",
+    allReviewedText:
+      "모든 이미지를 검수했습니다. 새 이미지를 넣거나 오토라벨을 돌리면 미검수에 모입니다.",
+    newSet: "새 학습 데이터…",
+    showAll: "모두 보기",
+    noneTitle: (filter: string) => `${filter}인 이미지가 없습니다`,
+    noneText: "거르기를 풀면 모든 이미지를 봅니다.",
+    clearFilters: "거르기 풀기",
+    selected: (n: number) => `${n.toLocaleString("ko-KR")}장 선택`,
+    selectAllFiltered: (n: number) =>
+      `거른 것 모두 고르기 (${n.toLocaleString("ko-KR")})`,
+    markReviewed: "검수 완료로",
+    markNotReviewed: "미검수로",
+    autolabel: "오토라벨…",
+    autolabelSelected: "고른 것 오토라벨…",
+    hide: "숨기기",
+    clearSelection: "선택 해제",
+    open: "열기",
+    info: {
+      source: "출처",
+      classes: "클래스",
+      size: "크기",
+      imported: "넣은 때",
+      frame: (time: string, n: number) =>
+        `${time} · 프레임 ${n.toLocaleString("ko-KR")}`,
+    },
+    banner: {
+      files: "사진 넣는 중",
+      yolo: "라벨링된 데이터 넣는 중",
+      count: (done: number, total: number) =>
+        `${done.toLocaleString("ko-KR")} / ${total.toLocaleString("ko-KR")}장`,
+      cancel: "취소",
+    },
+    done: "가져오기를 마쳤습니다",
+    stopped: "가져오기를 취소했습니다",
+    partial: (n: number) => `${n}개 파일을 읽지 못했습니다`,
+    doneText: (imported: number, skipped: number) =>
+      `${imported.toLocaleString("ko-KR")}장을 넣었습니다` +
+      (skipped > 0
+        ? ` · 같은 이미지 ${skipped.toLocaleString("ko-KR")}장 건너뜀`
+        : ""),
+    showImages: "이미지 보기",
+    sheet: {
+      title: "사진 넣기",
+      files: "파일",
+      choose: "고르기…",
+      found: (n: number) =>
+        `파일 ${n.toLocaleString("ko-KR")}개 · 하위 폴더 포함`,
+      picked: (name: string, n: number) =>
+        n > 1 ? `${name} 외 ${n - 1}개` : name,
+      est: (total: number, add: number, skip: number) =>
+        `${total.toLocaleString("ko-KR")}장 중 새 이미지 ${add.toLocaleString("ko-KR")}장` +
+        (skip > 0
+          ? `, 이미 있는 ${skip.toLocaleString("ko-KR")}장은 건너뜁니다.`
+          : "입니다."),
+      estNote: "모두 미검수로 들어옵니다.",
+      count: (n: number) => `${n.toLocaleString("ko-KR")}장`,
+      cancel: "취소",
+      import: "가져오기",
+    },
+  },
   datasets: {
     datasetCount: (n: number) => `데이터셋 ${n}개`,
     workspaceMenu: "작업 폴더 메뉴",

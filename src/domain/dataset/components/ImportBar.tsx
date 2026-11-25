@@ -1,4 +1,4 @@
-import type { Dataset } from "@/domain/dataset/apis/dataset.dto";
+import type { ImportEvent } from "@/domain/dataset/apis/dataset.dto";
 import styles from "@/domain/dataset/components/Datasets.module.css";
 import {
   useCancelImport,
@@ -6,130 +6,88 @@ import {
 } from "@/domain/dataset/queries/dataset";
 import Button from "@/shared/components/ui/Button";
 import { ProgressBar } from "@/shared/components/ui/Feedback";
-import Icon from "@/shared/components/ui/Icon";
 import useNotifyOnce from "@/shared/hooks/useNotifyOnce";
+import type { Dict } from "@/shared/i18n";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 import { errorMessage } from "@/utils/errorMessage";
 import { countRejects } from "@/utils/media";
 
-/** H04: floating band with the running import, then what was imported and why files were skipped. */
+/** Import progress band across the top of the main area (UI-11 ①); the end goes to a toast and
+ * the inbox with Show Images (UI-11, UI-15). */
 export default function ImportBar({
   session,
-  datasets,
-  onAutolabel,
+  onShowImages,
 }: Readonly<{
   session: string;
-  datasets: Dataset[];
-  /** "Auto-label Unlabeled" on the end band (prototype toast). */
-  onAutolabel: (datasetId: string) => void;
+  /** Show Images: the list, filtered to Not Reviewed. */
+  onShowImages: () => void;
 }>) {
   // hooks
   const { t } = useI18n();
 
   // queries
-  const { event, dismiss } = useImportProgress(session);
+  const { event } = useImportProgress(session);
   const { cancelImport } = useCancelImport();
-  // The band below shows the end; the inbox keeps it and the OS tells a window in the back.
-  useNotifyOnce(
-    event?.finished ? event : null,
-    () => ({
-      tone: event?.error ? "err" : event?.cancelled ? "info" : "ok",
-      icon: "images",
-      title: !event
-        ? ""
-        : event.error
-          ? errorMessage({ code: event.error, message: "" }, t.errors)
-          : event.cancelled
-            ? t.datasets.importStopped(event.imported)
-            : t.datasets.importDone(event.imported),
-      text: datasets.find((d) => d.id === event?.datasetId)?.name,
-    }),
-    { toast: false },
+  useNotifyOnce(event?.finished ? event : null, () =>
+    endNote(event!, t, onShowImages),
   );
 
-  if (!event) {
+  if (!event || event.finished) {
     return null;
   }
+  const b = t.images.banner;
 
-  const name = datasets.find((d) => d.id === event.datasetId)?.name ?? "";
-  const skipped = event.rejectedCount > 0 && (
-    <span className={styles.warn}>
-      <Icon name="alert-triangle" size="sm" />
-      {t.datasets.skippedCount(event.rejectedCount)}
-    </span>
-  );
-
-  if (!event.finished) {
-    return (
-      <div className={`${styles.progress} ${styles.running}`} role="status">
-        <Icon name="upload" size="lg" />
-        <div className={styles.progressText}>
-          <b>{t.datasets.importingInto(name)}</b>
-          <span>{t.datasets.progress(event.done, event.total)}</span>
-        </div>
+  return (
+    <div className={styles.importBand} role="status">
+      <b>{b[event.kind]}</b>
+      <span className={styles.num}>{b.count(event.done, event.total)}</span>
+      <span className={styles.bar}>
         <ProgressBar
           value={event.done}
           max={event.total}
-          label={t.datasets.importingInto(name)}
+          label={b[event.kind]}
         />
-        {skipped}
-        <Button onClick={() => cancelImport()}>{t.datasets.stop}</Button>
-      </div>
-    );
-  }
-
-  const rejects = countRejects(event.rejected ?? []);
-
-  return (
-    <div className={styles.progress} role="status">
-      <Icon name={event.error ? "alert-circle" : "check-circle"} size="md" />
-      <div className={styles.progressText}>
-        <b>
-          {event.error
-            ? errorMessage({ code: event.error, message: "" }, t.errors)
-            : event.cancelled
-              ? t.datasets.importStopped(event.imported)
-              : t.datasets.importDone(event.imported)}
-        </b>
-        {event.existing + event.hidden + event.duplicates > 0 && (
-          <span>
-            {t.datasets.importAgain(
-              event.existing,
-              event.hidden,
-              event.duplicates,
-            )}
-          </span>
-        )}
-        {event.attached + event.replaced + event.differ > 0 && (
-          <span>
-            {t.datasets.importLabels(
-              event.attached,
-              event.replaced,
-              event.differ,
-            )}
-          </span>
-        )}
-        {rejects.length > 0 && (
-          <span>
-            {t.datasets.skipped(event.rejectedCount)}{" "}
-            {rejects
-              .map(([code, n]) => `${t.datasets.rejects[code]} (${n})`)
-              .join(", ")}
-          </span>
-        )}
-      </div>
-      {!event.error && event.imported > 0 && (
-        <Button
-          icon="sparkles"
-          onClick={() => {
-            onAutolabel(event.datasetId);
-            dismiss();
-          }}
-        >
-          {t.autolabel.openUnlabeled}
-        </Button>
-      )}
-      <Button onClick={dismiss}>{t.errors.dismiss}</Button>
+      </span>
+      <span className={styles.grow} />
+      <Button onClick={() => cancelImport()}>{b.cancel}</Button>
     </div>
   );
+}
+
+/** The end of an import as a notification. Unread files are named by reason in the text. */
+function endNote(e: ImportEvent, t: Dict, onShowImages: () => void) {
+  const im = t.images;
+  const actions = [{ label: im.showImages, primary: true, run: onShowImages }];
+  if (e.error) {
+    return {
+      tone: "err" as const,
+      icon: "images" as const,
+      title: errorMessage({ code: e.error, message: "" }, t.errors),
+    };
+  }
+  const skipped = e.existing + e.hidden + e.duplicates;
+  const labels = t.datasets.importLabels(e.attached, e.replaced, e.differ);
+  const text = [im.doneText(e.imported, skipped), labels]
+    .filter(Boolean)
+    .join(" · ");
+  if (e.rejectedCount > 0) {
+    const why = countRejects(e.rejected ?? [])
+      .map(([code, n]) => `${t.datasets.rejects[code]} (${n})`)
+      .join(", ");
+    return {
+      tone: "err" as const,
+      icon: "images" as const,
+      title: im.partial(e.rejectedCount),
+      text: `${text}. ${why}`,
+      actions,
+    };
+  }
+
+  return {
+    tone: e.cancelled ? ("info" as const) : ("ok" as const),
+    icon: "images" as const,
+    title: e.cancelled ? im.stopped : im.done,
+    text,
+    actions,
+  };
 }

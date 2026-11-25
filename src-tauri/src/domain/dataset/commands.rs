@@ -87,6 +87,8 @@ pub struct Imports {
 struct ImportEvent<'a> {
     job_id: &'a str,
     dataset_id: &'a str,
+    /// `files` or `yolo`: what is coming in.
+    kind: &'static str,
     done: usize,
     total: usize,
     imported: usize,
@@ -110,6 +112,7 @@ impl<'a> ImportEvent<'a> {
     fn new(
         job_id: &'a str,
         dataset_id: &'a str,
+        kind: &'static str,
         p: &'a Progress,
         finished: bool,
         error: Option<&'static str>,
@@ -117,6 +120,7 @@ impl<'a> ImportEvent<'a> {
         Self {
             job_id,
             dataset_id,
+            kind,
             done: p.done,
             total: p.total,
             imported: p.imported,
@@ -141,9 +145,25 @@ impl<'a> ImportEvent<'a> {
     }
 }
 
-/// Native file picker (multi-select). `None` when the user cancels, else the job ID.
+/// What importing the picked or dropped files would do (UI-11). The paths stay in Rust.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImagesPreview {
+    /// The one picked file or folder's name, else the first one's.
+    name: String,
+    picked: usize,
+    #[serde(flatten)]
+    counts: import::Preview,
+}
+
+/// Native file picker (multi-select). Keeps the files for [`import_dropped`] like a drop and
+/// counts them against `dataset_id`. `None` when the user cancels.
 #[tauri::command]
-pub async fn pick_and_import(app: AppHandle, dataset_id: String) -> AppResult<Option<String>> {
+pub async fn pick_images(
+    app: AppHandle,
+    window: Window,
+    dataset_id: String,
+) -> AppResult<Option<ImagesPreview>> {
     let Some(picked) = app
         .dialog()
         .file()
@@ -152,11 +172,58 @@ pub async fn pick_and_import(app: AppHandle, dataset_id: String) -> AppResult<Op
     else {
         return Ok(None);
     };
-    let paths = picked
+    let paths: Vec<PathBuf> = picked
         .into_iter()
         .filter_map(|p| p.into_path().ok())
         .collect();
-    start(&app, dataset_id, paths).map(Some)
+    app.state::<Imports>()
+        .dropped
+        .lock()
+        .unwrap()
+        .insert(window.label().to_owned(), paths.clone());
+    preview_paths(&app, &dataset_id, &paths).map(Some)
+}
+
+/// Counts the files last dropped on the calling window, leaving them for [`import_dropped`].
+#[tauri::command]
+pub async fn preview_dropped(
+    app: AppHandle,
+    window: Window,
+    dataset_id: String,
+) -> AppResult<Option<ImagesPreview>> {
+    let paths = app
+        .state::<Imports>()
+        .dropped
+        .lock()
+        .unwrap()
+        .get(window.label())
+        .cloned();
+    match paths {
+        Some(paths) => preview_paths(&app, &dataset_id, &paths).map(Some),
+        None => Ok(None),
+    }
+}
+
+fn preview_paths(app: &AppHandle, dataset_id: &str, paths: &[PathBuf]) -> AppResult<ImagesPreview> {
+    let files = import::expand(paths);
+    // Hashed without the DB, on this command's own connection after.
+    let hashes: Vec<Option<String>> = files.iter().map(|f| import::sha256_file(f).ok()).collect();
+    let root = {
+        let state = app.state::<AppState>();
+        let guard = state.workspace.read().unwrap();
+        guard.as_ref().ok_or(AppError::NoWorkspace)?.root.clone()
+    };
+    let mut conn = workspace::open_conn(&root)?;
+    import::fill_hashes(&root, &mut conn, Some(dataset_id))?;
+    Ok(ImagesPreview {
+        name: paths
+            .first()
+            .and_then(|p| p.file_name())
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+        picked: paths.len(),
+        counts: import::preview(&conn, dataset_id, &hashes)?,
+    })
 }
 
 /// Imports the files last dropped on the calling window. `None` when nothing is waiting.
@@ -213,21 +280,26 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
 
 fn start(app: &AppHandle, dataset_id: String, paths: Vec<PathBuf>) -> AppResult<String> {
     let ds = dataset_id.clone();
-    start_with(app, dataset_id, move |root, conn, cancel, progress| {
-        let files = import::expand(&paths);
-        // Images from before hashes existed must be found too.
-        import::fill_hashes(root, conn, Some(&ds))?;
-        import::run(
-            root,
-            conn,
-            &ds,
-            &files,
-            import::SOURCE_FILES,
-            cancel,
-            progress,
-            &mut |_, _, _, _| Ok(Applied::None),
-        )
-    })
+    start_with(
+        app,
+        dataset_id,
+        import::SOURCE_FILES,
+        move |root, conn, cancel, progress| {
+            let files = import::expand(&paths);
+            // Images from before hashes existed must be found too.
+            import::fill_hashes(root, conn, Some(&ds))?;
+            import::run(
+                root,
+                conn,
+                &ds,
+                &files,
+                import::SOURCE_FILES,
+                cancel,
+                progress,
+                &mut |_, _, _, _| Ok(Applied::None),
+            )
+        },
+    )
 }
 
 type Work = dyn FnOnce(&Path, &mut Connection, &AtomicBool, &mut dyn FnMut(&Progress)) -> AppResult<Progress>
@@ -237,6 +309,7 @@ type Work = dyn FnOnce(&Path, &mut Connection, &AtomicBool, &mut dyn FnMut(&Prog
 fn start_with(
     app: &AppHandle,
     dataset_id: String,
+    kind: &'static str,
     work: impl FnOnce(
         &Path,
         &mut Connection,
@@ -272,7 +345,10 @@ fn start_with(
         let result = work(&root, &mut conn, &cancel, &mut |p| {
             if last.elapsed() >= EMIT_EVERY {
                 last = Instant::now();
-                let _ = app.emit(IMPORT, ImportEvent::new(&job, &dataset_id, p, false, None));
+                let _ = app.emit(
+                    IMPORT,
+                    ImportEvent::new(&job, &dataset_id, kind, p, false, None),
+                );
             }
         });
         // Clear before the last event so a new import can start as soon as the page hears it.
@@ -280,14 +356,14 @@ fn start_with(
         let _ = match result {
             Ok(p) => app.emit(
                 IMPORT,
-                ImportEvent::new(&job, &dataset_id, &p, true, None).cancelled(cancelled()),
+                ImportEvent::new(&job, &dataset_id, kind, &p, true, None).cancelled(cancelled()),
             ),
             Err(e) => {
                 log::error!("import {job} failed: {e}");
                 let empty = Progress::default();
                 app.emit(
                     IMPORT,
-                    ImportEvent::new(&job, &dataset_id, &empty, true, Some(e.code())),
+                    ImportEvent::new(&job, &dataset_id, kind, &empty, true, Some(e.code())),
                 )
             }
         };
@@ -443,20 +519,25 @@ fn start_yolo(
         )));
     }
     let ds = dataset_id.clone();
-    start_with(app, dataset_id, move |root, conn, cancel, progress| {
-        let work = |conn: &mut Connection| {
-            let class_ids = {
-                let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-                let ids = labeling::resolve_targets(&tx, &ds, &targets)?;
-                tx.commit()?;
-                ids
+    start_with(
+        app,
+        dataset_id,
+        "yolo",
+        move |root, conn, cancel, progress| {
+            let work = |conn: &mut Connection| {
+                let class_ids = {
+                    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+                    let ids = labeling::resolve_targets(&tx, &ds, &targets)?;
+                    tx.commit()?;
+                    ids
+                };
+                yolo::import(root, conn, &ds, &scan, &class_ids, opts, cancel, progress)
             };
-            yolo::import(root, conn, &ds, &scan, &class_ids, opts, cancel, progress)
-        };
-        let result = work(conn);
-        if result.is_err() && new_dataset {
-            discard_empty(conn, &ds);
-        }
-        result
-    })
+            let result = work(conn);
+            if result.is_err() && new_dataset {
+                discard_empty(conn, &ds);
+            }
+            result
+        },
+    )
 }

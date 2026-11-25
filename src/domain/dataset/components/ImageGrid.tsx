@@ -21,12 +21,11 @@ import type {
   ImageItem,
   YoloPreview,
 } from "@/domain/dataset/apis/dataset.dto";
-import styles from "@/domain/dataset/components/Datasets.module.css";
+import styles from "@/domain/dataset/components/Images.module.css";
 import YoloImport from "@/domain/dataset/components/YoloImport";
 import {
   useHideImages,
   useImages,
-  usePickAndImport,
   usePickYoloFolder,
 } from "@/domain/dataset/queries/dataset";
 import LabelingScreen, {
@@ -38,22 +37,25 @@ import {
   useSetReviewed,
 } from "@/domain/labeling/queries/labeling";
 import Button, { IconButton } from "@/shared/components/ui/Button";
-import { EmptyState, Note } from "@/shared/components/ui/Feedback";
+import { Badge, Chip } from "@/shared/components/ui/Chip";
+import { EmptyState } from "@/shared/components/ui/Feedback";
 import Icon from "@/shared/components/ui/Icon";
-import Segmented from "@/shared/components/ui/Segmented";
 import useMenuEvent, { MENU } from "@/shared/hooks/useMenuEvent";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 import {
   type ImageFilter,
   NO_FILTER,
   SORT_KEYS,
+  STATES,
   type SortKey,
   type StateFilter,
   applyFilter,
-  countStates,
+  chipCounts,
+  imageState,
   pickState,
-  reviewState,
+  sourceKey,
   sortImages,
+  sources,
   stateDisabled,
   toggleClass,
 } from "@/utils/imageFilter";
@@ -73,16 +75,8 @@ import { Menu } from "@tauri-apps/api/menu";
 
 // Windows webviews only load custom protocols through the http://<scheme>.localhost form.
 const windows = navigator.userAgent.includes("Windows");
-const STATES: StateFilter[] = ["all", "none", "unreviewed", "reviewed"];
 /** A press that moves less than this is a click, not a drag box. */
 const DRAG_PX = 4;
-
-/** Result of a bulk review change, shown above the grid. */
-interface ReviewNotice {
-  reviewed: boolean;
-  changed: number;
-  unlabeled: number;
-}
 
 /** m:ss of a video frame. */
 function clock(ms: number) {
@@ -95,6 +89,12 @@ function baseName(path: string) {
   return path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 }
 
+/** A filter asked from outside the list (an import's Show Images, an end toast); `n` repeats it. */
+export interface ListAsk {
+  state: StateFilter;
+  n: number;
+}
+
 export default function ImageGrid({
   session,
   dataset,
@@ -102,6 +102,9 @@ export default function ImageGrid({
   autolabel,
   busy,
   onImportVideo,
+  onImportImages,
+  onNewSet,
+  listAsk,
   firstRun = false,
   startYolo = false,
   askAutolabel,
@@ -113,13 +116,18 @@ export default function ImageGrid({
   autolabel: ReturnType<typeof useAutolabel>;
   /** Another job holds the runner (one job at a time). */
   busy: boolean;
-  /** Starts S04 for this dataset; the flow lives above the grid. */
+  /** Starts the video import for this dataset; the flow lives above the grid. */
   onImportVideo: () => void;
-  /** An import's end band asked to auto-label this dataset's unlabeled images. */
+  /** Opens the Import Images sheet (UI-11), which lives above the grid like a drop. */
+  onImportImages: () => void;
+  /** UI-24 New Training Set…. */
+  onNewSet: () => void;
+  listAsk: ListAsk | null;
   /** A project made a moment ago: the empty screen is the first-data step (UI-03). */
   firstRun?: boolean;
   /** Start from YOLO Folder: open the labeled-data import once (ADR-012 decision 5). */
   startYolo?: boolean;
+  /** An end band asked to auto-label this dataset's unlabeled images. */
   askAutolabel: boolean;
   onAsked: () => void;
   /** Drop highlight (H03), laid over the list area below the list tools. */
@@ -131,8 +139,6 @@ export default function ImageGrid({
   const [filter, setFilter] = useState<ImageFilter>(NO_FILTER);
   const [sort, setSort] = useState<SortKey>("imported");
   const [sel, setSel] = useState<Selection>(NO_SELECTION);
-  const [refused, setRefused] = useState(0);
-  const [reviewNotice, setReviewNotice] = useState<ReviewNotice | null>(null);
   /** Drag box in grid content coordinates, while dragging. */
   const [box, setBox] = useState<Rect | null>(null);
   const gridRef = useRef<HTMLDivElement>(null);
@@ -160,7 +166,6 @@ export default function ImageGrid({
     useDeferredValue(search),
   );
   const { classes } = useClasses(session, dataset.id);
-  const { pickAndImport, isLoading: isPicking } = usePickAndImport();
   const { hide, isLoading: isHiding } = useHideImages(session);
   const { setNegative } = useSetNegative(session);
   const { setReviewed, isSettingReviewed } = useSetReviewed(session);
@@ -168,6 +173,7 @@ export default function ImageGrid({
   const models = useModels(session);
   const { components } = useComponents();
   const { sets: datasetSets } = useTrainingSets(session, dataset.id);
+  const im = t.images;
 
   const pickYolo = () =>
     pickYoloFolder(dataset.id, {
@@ -189,30 +195,37 @@ export default function ImageGrid({
   const order = shown.map((i) => i.id);
   const selectedIds = new Set(within(sel, order));
   const visibleSelected = shown.filter((i) => selectedIds.has(i.id));
-  const counts = countStates(images);
-  const shownCounts = countStates(visibleSelected);
+  const counts = chipCounts(images, filter);
+  const nrOnly = filter.state === "nr";
 
-  /** A new filter starts with nothing selected (prototype #images). */
+  /** A new filter starts with nothing selected (prototype `setFlt`). */
   const changeFilter = (f: ImageFilter) => {
     setFilter(f);
     setSel(NO_SELECTION);
   };
+  // Show Images and the like, asked from outside (adjusted while rendering, once per ask).
+  const [askedList, setAskedList] = useState(0);
+  if (listAsk && listAsk.n !== askedList) {
+    setAskedList(listAsk.n);
+    changeFilter({ ...NO_FILTER, state: listAsk.state });
+    setOpened(null);
+  }
   const open = (id: string) => setOpened({ id, ids: order });
-  /** "Start review": the unreviewed images, in list order, from the first. */
-  const startReview = () => {
-    const f = { ...NO_FILTER, state: "unreviewed" as const };
+  /** UI-20 Review from First: the picked Not Reviewed image, else the first; n/N stay in the list. */
+  const reviewFirst = () => {
+    const f = { ...filter, state: "nr" as const };
     const ids = sortImages(applyFilter(images, f), sort).map((i) => i.id);
+    if (ids.length === 0) return;
+    const one = visibleSelected.length === 1 ? visibleSelected[0].id : null;
     changeFilter(f);
-    if (ids.length > 0) {
-      setOpened({ id: ids[0], ids });
-    }
+    setOpened({ id: one && ids.includes(one) ? one : ids[0], ids });
   };
 
   const run = autolabel.live?.datasetId === dataset.id ? autolabel.live : null;
   // The toast button outlives this render: it must see the images as they are when pressed.
-  const review = useRef(startReview);
+  const review = useRef(reviewFirst);
   useEffect(() => {
-    review.current = startReview;
+    review.current = reviewFirst;
   });
   useAutolabelEnd(run, () => {
     autolabel.clear();
@@ -235,6 +248,7 @@ export default function ImageGrid({
     autolabel.reset();
     setLabelSheet({ scope, ids, model });
   };
+  const unlabeled = images.filter((i) => i.labelState === "none").length;
   // An end band's "Auto-label Unlabeled" opens the sheet like the toolbar does.
   const sheet =
     labelSheet ??
@@ -251,19 +265,38 @@ export default function ImageGrid({
   const [filteredRun, setFilteredRun] = useState<string | null>(null);
   if (run?.end && run.tally.written > 0 && filteredRun !== run.id) {
     setFilteredRun(run.id);
-    setFilter({ ...NO_FILTER, state: "unreviewed" });
+    setFilter({ ...NO_FILTER, state: "nr" });
     setSel(NO_SELECTION);
   }
 
+  /** Reviewed: an image without labels becomes Empty (a negative revision, ADR-012 decision 8);
+   * the rest only flip `reviewed`. Not Reviewed flips `reviewed` back. */
   const markReviewed = (targets: ImageItem[], reviewed: boolean) => {
-    if (targets.length === 0) {
-      return;
-    }
-    setReviewed(
-      { datasetId: dataset.id, imageIds: targets.map((i) => i.id), reviewed },
-      { onSuccess: (r) => setReviewNotice({ reviewed, ...r }) },
+    const ids = (pick: (i: ImageItem) => boolean) =>
+      targets.filter(pick).map((i) => i.id);
+    const flip = ids((i) =>
+      reviewed ? !i.reviewed && i.labelState !== "none" : i.reviewed,
     );
+    const empty = reviewed ? ids((i) => i.labelState === "none") : [];
+    const done = () => setSel(NO_SELECTION);
+    if (flip.length > 0) {
+      setReviewed(
+        { datasetId: dataset.id, imageIds: flip, reviewed },
+        { onSuccess: done },
+      );
+    }
+    if (empty.length > 0) {
+      setNegative(
+        { datasetId: dataset.id, imageIds: empty, negative: true },
+        { onSuccess: done },
+      );
+    }
   };
+  const hideImages = (targets: ImageItem[]) =>
+    hide(
+      { datasetId: dataset.id, imageIds: targets.map((i) => i.id) },
+      { onSuccess: () => setSel(NO_SELECTION) },
+    );
 
   /** Starts a drag box on empty grid space; a press without a drag clears the selection. */
   const startBox = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -320,31 +353,38 @@ export default function ImageGrid({
     window.addEventListener("pointerup", up);
   };
 
-  /** Marks the images negative, or unmarks them when all already are (⇧N toggles). */
-  const markNegative = (targets: ImageItem[]) => {
-    if (targets.length === 0) {
-      return;
-    }
-    setNegative(
-      {
-        datasetId: dataset.id,
-        imageIds: targets.map((i) => i.id),
-        negative: !targets.every((i) => i.labelState === "negative"),
-      },
-      { onSuccess: (r) => setRefused(r.refused) },
-    );
-  };
-
+  /** UI-09 context menu; a right-click outside the selection picks that image first. */
   const showMenu = async (img: ImageItem) => {
-    const targets = selectedIds.has(img.id) ? visibleSelected : [img];
-    const allNegative = targets.every((i) => i.labelState === "negative");
-    const states = new Set(targets.map(reviewState));
+    const inSel = selectedIds.has(img.id);
+    if (!inSel)
+      setSel(
+        click(NO_SELECTION, order, img.id, { toggle: false, shift: false }),
+      );
+    const targets = inSel ? visibleSelected : [img];
     const menu = await Menu.new({
       items: [
-        { id: "open", text: t.datasets.openImage, action: () => open(img.id) },
+        {
+          id: "open",
+          text: im.open,
+          accelerator: "Enter",
+          action: () => open(img.id),
+        },
+        {
+          id: "reviewed",
+          text: im.markReviewed,
+          enabled: targets.some((i) => !i.reviewed),
+          action: () => markReviewed(targets, true),
+        },
+        {
+          id: "unreviewed",
+          text: im.markNotReviewed,
+          enabled: targets.some((i) => i.reviewed),
+          action: () => markReviewed(targets, false),
+        },
+        { item: "Separator" as const },
         {
           id: "autolabel",
-          text: t.autolabel.openMenu,
+          text: im.autolabelSelected,
           enabled: !autolabel.running,
           action: () =>
             openAutolabel(
@@ -352,41 +392,14 @@ export default function ImageGrid({
               targets.map((i) => i.id),
             ),
         },
-        {
-          id: "reviewed",
-          text: t.datasets.review.markReviewed,
-          enabled: states.has("unreviewed"),
-          action: () => markReviewed(targets, true),
-        },
-        {
-          id: "unreviewed",
-          text: t.datasets.review.markUnreviewed,
-          enabled: states.has("reviewed"),
-          action: () => markReviewed(targets, false),
-        },
-        {
-          id: "negative",
-          text: allNegative
-            ? t.datasets.unmarkNegative
-            : t.datasets.markNegative,
-          accelerator: "Shift+N",
-          // Boxes and negative never go together.
-          enabled:
-            allNegative || targets.some((i) => i.labelState !== "labeled"),
-          action: () => markNegative(targets),
-        },
-        {
-          id: "hide",
-          text: t.datasets.hide,
-          action: () =>
-            hide({ datasetId: dataset.id, imageIds: targets.map((i) => i.id) }),
-        },
+        { item: "Separator" as const },
+        { id: "hide", text: im.hide, action: () => hideImages(targets) },
       ],
     });
     await menu.popup();
   };
 
-  // ⇧N and the menu bar item act on the selection while the list is showing.
+  // Keys act on the list while it is showing (UI-08 keyboard).
   useEffect(() => {
     if (opened) {
       return;
@@ -395,6 +408,15 @@ export default function ImageGrid({
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f") {
         e.preventDefault();
         searchRef.current?.focus();
+        return;
+      }
+      if (document.querySelector("dialog[open]")) {
+        return;
+      }
+      if (e.key === "Escape") {
+        // Esc: the selection first, then the search.
+        if (visibleSelected.length > 0) setSel(NO_SELECTION);
+        else if (search) setSearch("");
         return;
       }
       if (typingIn(e.target)) {
@@ -409,22 +431,16 @@ export default function ImageGrid({
         setSel(all(order));
         return;
       }
-      if (e.metaKey || e.ctrlKey || e.altKey) {
+      if (e.metaKey || e.ctrlKey || e.altKey || e.key !== "Enter") {
         return;
       }
-      if (e.shiftKey && e.key.toLowerCase() === "n") {
-        markNegative(visibleSelected);
-      } else if (e.key === "Enter" && visibleSelected.length > 0) {
-        open(visibleSelected[0].id);
-      } else if (e.key === "Escape" && visibleSelected.length > 0) {
-        setSel(NO_SELECTION);
-      }
+      if (nrOnly) reviewFirst();
+      else if (visibleSelected.length === 1) open(visibleSelected[0].id);
     };
     window.addEventListener("keydown", onKey);
 
     return () => window.removeEventListener("keydown", onKey);
   });
-  useMenuEvent(MENU.importImages, () => pickAndImport(dataset.id));
   useMenuEvent(MENU.importYolo, () => !opened && pickYolo());
 
   if (opened) {
@@ -445,19 +461,45 @@ export default function ImageGrid({
     );
   }
 
-  const filtering = filter.state !== "all" || filter.classIds.length > 0;
+  const filtering =
+    filter.state !== "all" ||
+    filter.classIds.length > 0 ||
+    filter.source !== null;
+
+  const sourceName = (key: string) => {
+    if (key === "files") return im.sourceFiles;
+    const [kind, ...name] = key.split(":");
+    const path = name.join(":");
+    return kind === "video" ? path : im.sourceYolo(baseName(path));
+  };
+  const sourceMenu = async () => {
+    const menu = await Menu.new({
+      items: [null, ...sources(images)].map((k) => ({
+        id: k ?? "all",
+        text: k === null ? im.all : sourceName(k),
+        checked: filter.source === k,
+        action: () => changeFilter({ ...filter, source: k }),
+      })),
+    });
+    await menu.popup();
+  };
 
   const classMenu = async () => {
     const menu = await Menu.new({
-      items:
-        classes.length === 0
-          ? [{ id: "none", text: t.datasets.filter.allClasses, enabled: false }]
-          : classes.map((c) => ({
-              id: c.id,
-              text: `${c.name}  ${c.imageCount}`,
-              checked: filter.classIds.includes(c.id),
-              action: () => changeFilter(toggleClass(filter, c.id)),
-            })),
+      items: [
+        {
+          id: "all",
+          text: im.all,
+          checked: filter.classIds.length === 0,
+          action: () => changeFilter({ ...filter, classIds: [] }),
+        },
+        ...classes.map((c) => ({
+          id: c.id,
+          text: `${c.name}  ${c.imageCount}`,
+          checked: filter.classIds.includes(c.id),
+          action: () => changeFilter(toggleClass(filter, c.id)),
+        })),
+      ],
     });
     await menu.popup();
   };
@@ -475,281 +517,204 @@ export default function ImageGrid({
   };
 
   const importMenu = async () => {
+    const items = im.importItems;
     const menu = await Menu.new({
       items: [
-        {
-          id: "images",
-          text: t.datasets.importImages,
-          enabled: !isPicking,
-          action: () => pickAndImport(dataset.id),
-        },
+        { id: "video", text: items.video[0], action: onImportVideo },
+        { id: "images", text: items.images[0], action: onImportImages },
         {
           id: "yolo",
-          text: t.datasets.yolo.open,
+          text: items.labeled[0],
           enabled: !isReading,
           action: pickYolo,
         },
-        { id: "video", text: t.video.open, action: onImportVideo },
       ],
     });
     await menu.popup();
   };
 
   const emptyDataset = !isLoading && images.length === 0 && !search;
+  const many = visibleSelected.length > 1;
+  const one = visibleSelected.length === 1 ? visibleSelected[0] : null;
+  const className = new Map(classes.map((c) => [c.id, c.name]));
+  const filterName =
+    filter.state !== "all"
+      ? im.chips[filter.state]
+      : filter.classIds.length > 0
+        ? filter.classIds.map((c) => className.get(c) ?? "").join(", ")
+        : filter.source
+          ? sourceName(filter.source)
+          : "";
 
   return (
     <>
-      {!emptyDataset && (
-        <div
-          className={styles.listHead}
-          role="toolbar"
-          aria-label={t.datasets.listTools}
+      <header className={styles.head}>
+        <h2>
+          {im.title}
+          <span>{dataset.imageCount.toLocaleString()}</span>
+        </h2>
+        <span className={styles.grow} />
+        <Button
+          icon="sparkles"
+          disabled={autolabel.running || images.length === 0}
+          onClick={() =>
+            openAutolabel(
+              visibleSelected.length > 0
+                ? "selected"
+                : unlabeled > 0
+                  ? "unlabeled"
+                  : "all",
+              visibleSelected.map((i) => i.id),
+            )
+          }
         >
-          <Segmented
-            label={t.datasets.stateFilter}
-            value={filter.state}
-            onChange={(s) => changeFilter(pickState(filter, s))}
-            options={STATES.map((s) => ({
-              value: s,
-              label: `${t.datasets.filter[s]} ${counts[s].toLocaleString()}`,
-              disabled: stateDisabled(filter, s),
-              title:
-                s === "unreviewed"
-                  ? t.datasets.filter.unreviewedHint
-                  : s === "reviewed"
-                    ? t.datasets.filter.reviewedHint
-                    : undefined,
-            }))}
-          />
-          <Button
-            icon="tag"
+          {t.autolabel.open}
+        </Button>
+        <Button
+          variant="primary"
+          icon="plus"
+          aria-haspopup="menu"
+          onClick={() => void importMenu()}
+        >
+          {im.import}
+          <Icon name="chevron-down" size="sm" />
+        </Button>
+      </header>
+      {!emptyDataset && (
+        <div className={styles.fbar} role="toolbar" aria-label={im.tools}>
+          {STATES.map((st) => (
+            <Chip
+              key={st}
+              pressed={filter.state === st}
+              count={counts[st]}
+              disabled={stateDisabled(filter, st)}
+              title={im.chipHints[st] || undefined}
+              onClick={() => changeFilter(pickState(filter, st))}
+            >
+              {im.chips[st]}
+            </Chip>
+          ))}
+          <span className={styles.grow} />
+          <button
+            type="button"
+            className={styles.sel}
             aria-haspopup="menu"
-            className={filter.classIds.length > 0 ? styles.on : undefined}
+            aria-pressed={filter.source !== null}
+            onClick={() => void sourceMenu()}
+          >
+            {im.source(filter.source ? sourceName(filter.source) : im.all)}
+            <Icon name="chevron-down" size="sm" />
+          </button>
+          <button
+            type="button"
+            className={styles.sel}
+            aria-haspopup="menu"
+            aria-pressed={filter.classIds.length > 0}
             onClick={() => void classMenu()}
           >
-            {filter.classIds.length === 0
-              ? t.datasets.filter.allClasses
-              : t.datasets.filter.classes(filter.classIds.length)}
+            {im.klass(
+              filter.classIds.length === 0
+                ? im.all
+                : filter.classIds.length === 1
+                  ? (className.get(filter.classIds[0]) ?? "")
+                  : im.classes(filter.classIds.length),
+            )}
             <Icon name="chevron-down" size="sm" />
-          </Button>
-          <Button
-            icon="sliders"
+          </button>
+          <button
+            type="button"
+            className={styles.sel}
             aria-haspopup="menu"
-            aria-label={`${t.datasets.sort.label}: ${t.datasets.sort[sort]}`}
-            className={sort !== "imported" ? styles.on : undefined}
             onClick={() => void sortMenu()}
           >
-            {t.datasets.sort[sort]}
+            {im.sort(t.datasets.sort[sort])}
             <Icon name="chevron-down" size="sm" />
-          </Button>
-          {filtering && (
-            <IconButton
-              icon="close"
-              label={t.datasets.filter.clear}
-              onClick={() => changeFilter(NO_FILTER)}
-            />
-          )}
-          <div className={styles.spacer} />
+          </button>
           <label className={styles.search}>
             <Icon name="search" size="sm" />
             <input
               ref={searchRef}
               type="search"
-              aria-label={t.datasets.search}
-              placeholder={t.datasets.search}
+              aria-label={im.search}
+              placeholder={im.search}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
-            {!search && <kbd>⌘F</kbd>}
           </label>
-          <Button
-            icon="sparkles"
-            disabled={autolabel.running}
-            onClick={() =>
-              openAutolabel(
-                visibleSelected.length > 0
-                  ? "selected"
-                  : counts.none > 0
-                    ? "unlabeled"
-                    : "all",
-                visibleSelected.map((i) => i.id),
-              )
-            }
-          >
-            {t.autolabel.open}
-          </Button>
-          <Button
-            variant="primary"
-            icon="plus"
-            aria-haspopup="menu"
-            onClick={() => void importMenu()}
-          >
-            {t.datasets.importMenu}
-            <Icon name="chevron-down" size="sm" />
+        </div>
+      )}
+      {!emptyDataset && nrOnly && counts.nr > 0 && (
+        <div className={styles.banner} role="note">
+          <Icon name="clipboard-check" size="sm" />
+          <span className={styles.grow}>{im.nrBanner(counts.nr)}</span>
+          <Button variant="primary" onClick={reviewFirst}>
+            {im.reviewFirst} <kbd>↵</kbd>
           </Button>
         </div>
       )}
-      {!emptyDataset && (
-        <div
-          className={`${styles.selBar} ${visibleSelected.length === 0 ? styles.quiet : ""}`}
-          role="toolbar"
-          aria-label={t.datasets.select.count(visibleSelected.length)}
-        >
-          {visibleSelected.length === 0 ? (
-            <>
-              <span>
-                {t.datasets.select.shown(shown.length)}
-                {filtering &&
-                  ` · ${t.datasets.select.filtered(images.length - shown.length)}`}
-              </span>
-              <Button
-                variant="plain"
-                disabled={shown.length === 0}
-                onClick={() => setSel(all(order))}
-              >
-                {t.datasets.select.selectAll} <kbd>⌘A</kbd>
-              </Button>
-              <span className={styles.spacer} />
-              <span className={styles.selHint}>{t.datasets.select.hint}</span>
-            </>
-          ) : (
-            <>
-              <b>{t.datasets.select.count(visibleSelected.length)}</b>
-              {visibleSelected.length < shown.length && (
-                <Button variant="plain" onClick={() => setSel(all(order))}>
-                  {t.datasets.select.allFiltered(shown.length)}
-                </Button>
-              )}
-              <Button
-                icon="sparkles"
-                disabled={autolabel.running}
-                onClick={() =>
-                  openAutolabel(
-                    "selected",
-                    visibleSelected.map((i) => i.id),
-                  )
-                }
-              >
-                {t.autolabel.openSelected}
-              </Button>
-              <Button
-                icon="check"
-                disabled={isSettingReviewed || shownCounts.unreviewed === 0}
-                onClick={() => markReviewed(visibleSelected, true)}
-              >
-                {t.datasets.review.markReviewed}
-              </Button>
-              <Button
-                disabled={isSettingReviewed || shownCounts.reviewed === 0}
-                onClick={() => markReviewed(visibleSelected, false)}
-              >
-                {t.datasets.review.markUnreviewed}
-              </Button>
-              <Button
-                disabled={isHiding}
-                onClick={() =>
-                  hide(
-                    {
-                      datasetId: dataset.id,
-                      imageIds: visibleSelected.map((i) => i.id),
-                    },
-                    { onSuccess: () => setSel(NO_SELECTION) },
-                  )
-                }
-              >
-                {t.datasets.hideSelected(visibleSelected.length)}
-              </Button>
-              <span className={styles.spacer} />
-              <Button variant="plain" onClick={() => setSel(NO_SELECTION)}>
-                {t.datasets.select.clear}
-              </Button>
-            </>
-          )}
-        </div>
+      {run && !run.end && (
+        <AutolabelBanner live={run} onStop={() => void autolabel.stop()} />
       )}
       <div className={styles.body}>
         <div className={styles.listArea}>
-          {run && !run.end && (
-            <AutolabelBanner live={run} onStop={() => void autolabel.stop()} />
-          )}
-          {reviewNotice && (
-            <div className={styles.notice}>
-              <Note>
-                {reviewNotice.reviewed
-                  ? t.datasets.review.markedReviewed(reviewNotice.changed)
-                  : t.datasets.review.markedUnreviewed(reviewNotice.changed)}
-                {reviewNotice.unlabeled > 0 &&
-                  ` ${t.datasets.review.skippedUnlabeled(reviewNotice.unlabeled)}`}{" "}
-                <Button variant="plain" onClick={() => setReviewNotice(null)}>
-                  {t.errors.dismiss}
-                </Button>
-              </Note>
-            </div>
-          )}
-          {refused > 0 && (
-            <div className={styles.notice}>
-              <Note tone="warning">
-                {t.datasets.negativeRefused(refused)}{" "}
-                <Button variant="plain" onClick={() => setRefused(0)}>
-                  {t.errors.dismiss}
-                </Button>
-              </Note>
-            </div>
-          )}
           {emptyDataset ? (
-            <div className={styles.fill}>
-              <EmptyState
-                icon="image"
-                title={firstRun ? t.project.firstTitle : t.project.emptyTitle}
-                text={firstRun ? t.project.firstBody : t.project.emptyBody}
-                actions={
-                  <>
-                    <Button
-                      variant="primary"
-                      icon="film"
-                      onClick={onImportVideo}
-                    >
-                      {t.project.importVideo}
-                    </Button>
-                    <Button
-                      icon="images"
-                      busy={isPicking}
-                      onClick={() => pickAndImport(dataset.id)}
-                    >
-                      {t.project.importImages}
-                    </Button>
-                    <Button
-                      icon="database-plus"
-                      busy={isReading}
-                      onClick={pickYolo}
-                    >
-                      {t.project.importLabeled}
-                    </Button>
-                  </>
-                }
-              />
-            </div>
+            <EmptyState
+              icon="image"
+              title={firstRun ? t.project.firstTitle : t.project.emptyTitle}
+              text={firstRun ? t.project.firstBody : t.project.emptyBody}
+              actions={
+                <>
+                  <Button variant="primary" icon="film" onClick={onImportVideo}>
+                    {t.project.importVideo}
+                  </Button>
+                  <Button icon="images" onClick={onImportImages}>
+                    {t.project.importImages}
+                  </Button>
+                  <Button
+                    icon="database-plus"
+                    busy={isReading}
+                    onClick={pickYolo}
+                  >
+                    {t.project.importLabeled}
+                  </Button>
+                </>
+              }
+            />
+          ) : !isLoading && shown.length === 0 && nrOnly && !search ? (
+            <EmptyState
+              icon="check-circle"
+              title={im.allReviewedTitle}
+              text={im.allReviewedText}
+              actions={
+                <>
+                  <Button
+                    variant="primary"
+                    icon="list-checks"
+                    onClick={onNewSet}
+                  >
+                    {im.newSet}
+                  </Button>
+                  <Button onClick={() => changeFilter(NO_FILTER)}>
+                    {im.showAll}
+                  </Button>
+                </>
+              }
+            />
           ) : !isLoading && shown.length === 0 ? (
-            <div className={styles.fill}>
-              <EmptyState
-                icon="search"
-                title={
-                  filtering ? t.datasets.filter.noResults : t.datasets.noMatches
-                }
-                text={
-                  filter.state === "unreviewed" && filter.classIds.length === 0
-                    ? t.datasets.noUnreviewed
-                    : undefined
-                }
-                actions={
-                  filtering && (
-                    <Button onClick={() => changeFilter(NO_FILTER)}>
-                      {t.datasets.filter.clear}
-                    </Button>
-                  )
-                }
-              />
-            </div>
+            <EmptyState
+              icon={filtering ? "filter" : "search"}
+              title={
+                filtering ? im.noneTitle(filterName) : t.datasets.noMatches
+              }
+              text={filtering ? im.noneText : undefined}
+              actions={
+                filtering && (
+                  <Button onClick={() => changeFilter(NO_FILTER)}>
+                    {im.clearFilters}
+                  </Button>
+                )
+              }
+            />
           ) : isLoading ? (
             <div
               className={styles.grid}
@@ -758,10 +723,8 @@ export default function ImageGrid({
             >
               {Array.from({ length: 12 }, (_, i) => (
                 <div key={i} className={styles.thumb} aria-hidden="true">
-                  <div className={`${styles.pic} ${styles.skel}`} />
-                  <div className={styles.meta}>
-                    <span className={styles.skelBar} />
-                  </div>
+                  <span className={`${styles.pic} ${styles.skel}`} />
+                  <div className={styles.cap} />
                 </div>
               ))}
             </div>
@@ -772,66 +735,55 @@ export default function ImageGrid({
               aria-label={t.datasets.imageCount(shown.length)}
               onPointerDown={startBox}
             >
-              {shown.map((img) => (
-                <button
-                  key={img.id}
-                  data-id={img.id}
-                  type="button"
-                  className={styles.thumb}
-                  aria-pressed={selectedIds.has(img.id)}
-                  aria-label={`${img.originalName}, ${badgeText(img)}${reviewText(img) ? `, ${reviewText(img)}` : ""}`}
-                  onClick={(e) =>
-                    setSel(
-                      click(sel, order, img.id, {
-                        toggle: e.metaKey || e.ctrlKey,
-                        shift: e.shiftKey,
-                      }),
-                    )
-                  }
-                  onDoubleClick={() => open(img.id)}
-                  onContextMenu={(e) => {
-                    e.preventDefault();
-                    void showMenu(img);
-                  }}
-                >
-                  <div className={styles.pic}>
+              {shown.map((img) => {
+                const nr = imageState(img) === "nr";
+                return (
+                  <button
+                    key={img.id}
+                    data-id={img.id}
+                    type="button"
+                    className={`${styles.thumb} ${nr ? styles.nr : ""}`}
+                    aria-pressed={selectedIds.has(img.id)}
+                    aria-label={`${img.originalName}, ${stateText(img)}`}
+                    onClick={(e) =>
+                      setSel(
+                        click(sel, order, img.id, {
+                          toggle: e.metaKey || e.ctrlKey,
+                          shift: e.shiftKey,
+                        }),
+                      )
+                    }
+                    onDoubleClick={() =>
+                      nrOnly
+                        ? setOpened({ id: img.id, ids: order })
+                        : open(img.id)
+                    }
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      void showMenu(img);
+                    }}
+                  >
                     <img
+                      className={styles.pic}
                       src={mediaUrl(session, img.id, { thumb: true, windows })}
                       alt=""
                       loading="lazy"
                       width={img.width}
                       height={img.height}
                     />
-                    {reviewState(img) !== "none" && (
-                      <span
-                        className={`${styles.pill} ${img.reviewed ? styles.ok : styles.warnPill}`}
-                      >
-                        {img.reviewed && <Icon name="check" size="sm" />}
-                        {reviewText(img)}
-                      </span>
-                    )}
-                  </div>
-                  <div className={styles.meta}>
-                    <span className={styles.nameRow}>
-                      <span className={styles.srcDot} title={sourceText(img)} />
+                    <span className={styles.cap}>
                       <span className={styles.name} title={img.originalName}>
                         {img.originalName}
                       </span>
-                    </span>
-                    <span
-                      className={`${styles.badge} ${styles[img.labelState]}`}
-                    >
-                      {img.labelState === "negative" && (
-                        <Icon name="circle" size="sm" />
+                      {nr && !nrOnly ? (
+                        <Badge tone="warn">{im.chips.nr}</Badge>
+                      ) : (
+                        <span className={styles.muted}>{stateText(img)}</span>
                       )}
-                      {badgeText(img)}
                     </span>
-                  </div>
-                </button>
-              ))}
-              <div className={styles.foot}>
-                {t.datasets.filter.result(shown.length)}
-              </div>
+                  </button>
+                );
+              })}
               {box && (
                 <div
                   className={styles.marquee}
@@ -845,11 +797,63 @@ export default function ImageGrid({
               )}
             </div>
           )}
+          {many && (
+            <div
+              className={styles.selfloat}
+              role="toolbar"
+              aria-label={im.selected(visibleSelected.length)}
+            >
+              <b>{im.selected(visibleSelected.length)}</b>
+              {visibleSelected.length < shown.length && (
+                <button
+                  type="button"
+                  className={styles.link}
+                  onClick={() => setSel(all(order))}
+                >
+                  {im.selectAllFiltered(shown.length)}
+                </button>
+              )}
+              <span className={styles.vs} />
+              <Button
+                icon="check"
+                busy={isSettingReviewed}
+                disabled={!visibleSelected.some((i) => !i.reviewed)}
+                onClick={() => markReviewed(visibleSelected, true)}
+              >
+                {im.markReviewed}
+              </Button>
+              <Button
+                icon="sparkles"
+                disabled={autolabel.running}
+                onClick={() =>
+                  openAutolabel(
+                    "selected",
+                    visibleSelected.map((i) => i.id),
+                  )
+                }
+              >
+                {im.autolabel}
+              </Button>
+              <Button
+                icon="eye-off"
+                disabled={isHiding}
+                onClick={() => hideImages(visibleSelected)}
+              >
+                {im.hide}
+              </Button>
+              <span className={styles.vs} />
+              <IconButton
+                icon="close"
+                label={im.clearSelection}
+                onClick={() => setSel(NO_SELECTION)}
+              />
+            </div>
+          )}
           {overlay}
         </div>
-        {!emptyDataset && (
-          <aside className={styles.info} aria-label={t.datasets.info.review}>
-            {infoPanel()}
+        {one && (
+          <aside className={styles.insp} aria-label={one.originalName}>
+            {inspector(one)}
           </aside>
         )}
       </div>
@@ -859,7 +863,7 @@ export default function ImageGrid({
           datasetId={dataset.id}
           scope={sheet.scope}
           selectedIds={sheet.ids}
-          unlabeledCount={counts.none}
+          unlabeledCount={unlabeled}
           allCount={images.length}
           models={models}
           weights={installedWeights}
@@ -892,109 +896,65 @@ export default function ImageGrid({
     </>
   );
 
-  function reviewText(img: ImageItem) {
-    const st = reviewState(img);
-
-    return st === "none" ? "" : t.datasets.review[st];
+  /** Boxes, or Empty for a reviewed image without any. */
+  function stateText(img: ImageItem) {
+    return imageState(img) === "empty"
+      ? im.chips.empty
+      : im.boxes(img.shapeCount);
   }
 
-  function sourceText(img: ImageItem) {
-    const src = t.datasets.source;
-    if (img.source === "video" && img.sourceName) {
-      return src.video(
-        img.sourceName,
-        clock(img.timeMs ?? 0),
-        img.frameNo ?? 0,
-      );
-    }
-    if (img.sourceName) {
-      return src.yolo(baseName(img.sourceName));
-    }
-
-    return src.files;
-  }
-
-  function infoPanel() {
-    const info = t.datasets.info;
-    if (visibleSelected.length === 1) {
-      const img = visibleSelected[0];
-      const st = reviewState(img);
-      const rows: [string, string][] = [
-        [info.size, `${img.width} × ${img.height}`],
-        [info.boxes, badgeText(img)],
-        [
-          info.review,
-          st === "none"
-            ? "—"
-            : st === "reviewed"
-              ? t.datasets.review.reviewed
-              : img.human
-                ? info.unreviewedHuman
-                : info.unreviewedAuto,
-        ],
-        [t.datasets.source.label, sourceText(img)],
-      ];
-
-      return (
-        <>
-          <h3 className={styles.infoTitle} title={img.originalName}>
-            {img.originalName}
-          </h3>
-          <dl className={styles.infoRows}>
-            {rows.map(([k, v]) => (
-              <div key={k}>
-                <dt>{k}</dt>
-                <dd>{v}</dd>
-              </div>
-            ))}
-          </dl>
-        </>
-      );
-    }
-    const many = visibleSelected.length > 1;
-    const c = many ? shownCounts : counts;
-    const boxes = (many ? visibleSelected : images).reduce(
-      (n, i) => n + i.shapeCount,
-      0,
-    );
-
+  /** UI-08 inspector: one picked image. */
+  function inspector(img: ImageItem) {
+    const nr = imageState(img) === "nr";
+    const names = img.classIds.map((c) => className.get(c) ?? "").join(", ");
     return (
       <>
-        <h3 className={styles.infoTitle}>
-          {many ? info.selected(visibleSelected.length) : info.thisDataset}
-        </h3>
-        <dl className={styles.infoRows}>
-          {(["none", "unreviewed", "reviewed"] as const).map((k) => (
-            <div key={k}>
-              <dt>{t.datasets.filter[k]}</dt>
-              <dd>{c[k].toLocaleString()}</dd>
-            </div>
-          ))}
-          <div>
-            <dt>{info.boxes}</dt>
-            <dd>{boxes.toLocaleString()}</dd>
+        <img
+          className={styles.pv}
+          src={mediaUrl(session, img.id, { thumb: true, windows })}
+          alt=""
+          width={img.width}
+          height={img.height}
+        />
+        <div>
+          <div className={styles.fn}>{img.originalName}</div>
+          <div className={styles.stateRow}>
+            <Badge tone={nr ? "warn" : "ok"}>
+              {nr ? im.chips.nr : t.datasets.review.reviewed}
+            </Badge>
+            <span className={styles.muted}>{im.boxes(img.shapeCount)}</span>
           </div>
+        </div>
+        <dl className={styles.kv}>
+          <dt>{im.info.source}</dt>
+          <dd>
+            {img.sourceName ? sourceName(sourceKey(img)) : im.sourceFiles}
+            {img.source === "video" && (
+              <div className={styles.muted}>
+                {im.info.frame(clock(img.timeMs ?? 0), img.frameNo ?? 0)}
+              </div>
+            )}
+          </dd>
+          {names && (
+            <>
+              <dt>{im.info.classes}</dt>
+              <dd>{names}</dd>
+            </>
+          )}
+          <dt>{im.info.size}</dt>
+          <dd>{`${img.width}×${img.height}`}</dd>
+          <dt>{im.info.imported}</dt>
+          <dd>
+            {new Date(img.importedAt).toLocaleString(undefined, {
+              month: "short",
+              day: "numeric",
+              hour: "2-digit",
+              minute: "2-digit",
+            })}
+          </dd>
         </dl>
-        {many ? (
-          <p className={styles.muted}>{info.selectHint}</p>
-        ) : (
-          counts.unreviewed > 0 && (
-            <div className={styles.reviewCard}>
-              <b>{info.unreviewedCard(counts.unreviewed)}</b>
-              <p className={styles.muted}>{info.unreviewedCardText}</p>
-              <Button variant="primary" onClick={startReview}>
-                {info.startReview}
-              </Button>
-            </div>
-          )
-        )}
+        <Button onClick={() => open(img.id)}>{im.open}</Button>
       </>
     );
-  }
-
-  function badgeText(img: ImageItem) {
-    return img.labelState === "labeled"
-      ? t.datasets.labelCount(img.shapeCount)
-      : t.datasets.filter[img.labelState];
   }
 }

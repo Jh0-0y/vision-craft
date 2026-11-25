@@ -848,3 +848,42 @@ button.item:active {
   font-size: var(--type-heading-size);
   font-variant-numeric: tabular-nums;
 }
+/* UI-11 Files row: what was picked, then Choose…. */
+.pickRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.pickName {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--font-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Import progress band across the top of the main area (.banner.prog.acc). */
+.importBand {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-4);
+  border-bottom: var(--border-width) solid var(--border);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: var(--type-label-size);
+}
+.importBand b {
+  color: var(--text);
+  font-weight: var(--fw-semibold);
+}
+.importBand .num {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.importBand .bar {
+  flex: 0 1 280px;
+  min-width: 80px;
+}
