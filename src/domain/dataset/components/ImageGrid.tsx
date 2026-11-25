@@ -133,7 +133,8 @@ export default function ImageGrid({
   /** Opens the Import Images sheet (UI-11), which lives above the grid like a drop. */
   onImportImages: () => void;
   /** Picks a YOLO folder; its sheet lives above the grid so the menu and Classes reach it. */
-  onImportLabeled: () => void;
+  /** `zip`: pick a .zip instead of a folder (F11). */
+  onImportLabeled: (zip?: boolean) => void;
   readingLabeled: boolean;
   /** UI-24 New Training Set…. */
   onNewSet: () => void;
@@ -534,11 +535,23 @@ export default function ImageGrid({
       items: [
         { id: "video", text: items.video[0], action: onImportVideo },
         { id: "images", text: items.images[0], action: onImportImages },
+        // F11: a submenu, since one OS picker can't take a folder and a file.
         {
           id: "yolo",
-          text: items.labeled[0],
+          text: items.labeledMenu,
           enabled: !readingLabeled,
-          action: onImportLabeled,
+          items: [
+            {
+              id: "yolo-folder",
+              text: items.labeledFolder,
+              action: () => onImportLabeled(false),
+            },
+            {
+              id: "yolo-zip",
+              text: items.labeledZip,
+              action: () => onImportLabeled(true),
+            },
+          ],
         },
       ],
     });
@@ -701,7 +714,7 @@ export default function ImageGrid({
                   <Button
                     icon="database-plus"
                     busy={readingLabeled}
-                    onClick={onImportLabeled}
+                    onClick={() => onImportLabeled()}
                   >
                     {t.project.importLabeled}
                   </Button>

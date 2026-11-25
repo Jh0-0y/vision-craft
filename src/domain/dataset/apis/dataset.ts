@@ -54,6 +54,12 @@ export async function previewDropped(datasetId: string) {
   return call<ImagesPreview | null>("preview_dropped", { datasetId });
 }
 
+/** What was last dropped on this window as labeled data (F11): one zip or one labeled folder.
+ * `null` when it isn't: the photo sheet takes it. */
+export async function previewDroppedYolo(datasetId: string | null) {
+  return call<YoloPreview | null>("preview_dropped_yolo", { datasetId });
+}
+
 /** Imports what was last dropped on (or picked for) this window. `null` when nothing is waiting. */
 export async function importDropped(datasetId: string) {
   return call<string | null>("import_dropped", { datasetId });

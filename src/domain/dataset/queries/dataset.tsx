@@ -18,6 +18,7 @@ import {
   pickImages,
   previewDropped,
   pickYoloFolder,
+  previewDroppedYolo,
   renameDataset,
 } from "@/domain/dataset/apis/dataset";
 import type {
@@ -161,10 +162,13 @@ export function usePickYoloFolder() {
   const { mutate, isPending } = useMutation<
     YoloPreview | null,
     AppError,
-    { datasetId: string | null; zip: boolean }
+    { datasetId: string | null; zip: boolean; dropped?: boolean }
   >({
     mutationKey: ["dataset", "pickYoloFolder"],
-    mutationFn: pickYoloFolder,
+    mutationFn: ({ datasetId, zip, dropped }) =>
+      dropped
+        ? previewDroppedYolo(datasetId)
+        : pickYoloFolder({ datasetId, zip }),
   });
 
   return { pickYoloFolder: mutate, isReading: isPending };

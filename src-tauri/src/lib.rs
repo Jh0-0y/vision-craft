@@ -107,6 +107,7 @@ pub fn run() {
             workspace::commands::reveal_project,
             dataset::commands::get_project,
             dataset::commands::copy_rejects,
+            dataset::commands::preview_dropped_yolo,
             dataset::commands::choose_dataset,
             dataset::commands::list_datasets,
             dataset::commands::create_dataset,

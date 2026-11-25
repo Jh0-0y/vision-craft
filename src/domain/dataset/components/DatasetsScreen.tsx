@@ -222,7 +222,17 @@ export default function DatasetsScreen({
     if (document.querySelector("dialog[open]")) return;
     setPage("datasets");
     setTab("images");
-    askImages(true);
+    if (!selected) return;
+    // One zip or labeled folder opens the labeled-data sheet (F11); anything else, photos.
+    pickYoloFolder(
+      { datasetId: selected.id, zip: false, dropped: true },
+      {
+        onSuccess: (p) =>
+          p
+            ? setYolo((y) => ({ n: (y?.n ?? 0) + 1, preview: p }))
+            : askImages(true),
+      },
+    );
   });
   const { runs } = useRuns(session);
   const models = useModels(session);
@@ -414,9 +424,9 @@ export default function DatasetsScreen({
 
   useMenuEvent(MENU.importVideo, () => selected && video.pick(selected.id));
   useMenuEvent(MENU.importImages, () => askImages(false));
-  useMenuEvent(MENU.importYolo, () => {
+  useMenuEvent(MENU.importYolo, (p) => {
     if (document.querySelector("dialog[open]")) return;
-    pickYolo();
+    pickYolo(p === "zip");
   });
   useMenuEvent(MENU.command, (c) => {
     if (c === "new_project") {
@@ -826,7 +836,7 @@ export default function DatasetsScreen({
               onViewComponents={() => void openSettings("components")}
               onImportVideo={() => video.pick(selected.id)}
               onImportImages={() => askImages(false)}
-              onImportLabeled={() => pickYolo()}
+              onImportLabeled={(zip) => pickYolo(zip)}
               readingLabeled={isReading}
               onNewSet={() => {
                 setTab("sets");

@@ -420,6 +420,46 @@ pub async fn pick_yolo_folder(
     let chosen = picked
         .into_path()
         .map_err(|e| AppError::InvalidInput(e.to_string()))?;
+    read_yolo(&app, &window, dataset_id, chosen, zip).map(Some)
+}
+
+/// The files last dropped on the calling window as labeled data (F11): one `.zip`, or one
+/// folder that [`yolo::looks_labeled`]. `None` otherwise: they go to the photo sheet.
+#[tauri::command]
+pub async fn preview_dropped_yolo(
+    app: AppHandle,
+    window: Window,
+    dataset_id: Option<String>,
+) -> AppResult<Option<YoloPreview>> {
+    let paths = app
+        .state::<Imports>()
+        .dropped
+        .lock()
+        .unwrap()
+        .get(window.label())
+        .cloned()
+        .unwrap_or_default();
+    let [one] = paths.as_slice() else {
+        return Ok(None);
+    };
+    let zip = one.is_file()
+        && one
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("zip"));
+    if !zip && !(one.is_dir() && yolo::looks_labeled(one)) {
+        return Ok(None);
+    }
+    read_yolo(&app, &window, dataset_id, one.clone(), zip).map(Some)
+}
+
+/// Reads a picked or dropped folder (or zip, unpacked first) and keeps it for the import.
+fn read_yolo(
+    app: &AppHandle,
+    window: &Window,
+    dataset_id: Option<String>,
+    chosen: PathBuf,
+    zip: bool,
+) -> AppResult<YoloPreview> {
     let folder_name = chosen
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -442,11 +482,11 @@ pub async fn pick_yolo_folder(
     } else {
         yolo::scan(&chosen)
     };
-    Ok(Some(match read {
+    Ok(match read {
         Ok(scan) => {
             let hashes = yolo::hash_items(&scan);
             let against = match dataset_id {
-                Some(ds) => Some(against(&app, &ds, &scan, &hashes)?),
+                Some(ds) => Some(against(app, &ds, &scan, &hashes)?),
                 None => None,
             };
             let preview = YoloPreview {
@@ -475,7 +515,7 @@ pub async fn pick_yolo_folder(
             duplicates: 0,
             against: None,
         },
-    }))
+    })
 }
 
 fn against(

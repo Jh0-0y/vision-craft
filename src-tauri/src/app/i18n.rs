@@ -45,9 +45,11 @@ pub(crate) const TEXTS: &[(&str, &str, &str)] = &[
     ("import_video", "Import Video…", "동영상 넣기…"),
     (
         "import_labeled",
-        "Import Labeled Data…",
-        "라벨 있는 데이터 넣기…",
+        "Import Labeled Data",
+        "라벨링된 데이터 넣기",
     ),
+    ("import_labeled_folder", "Folder…", "폴더…"),
+    ("import_labeled_zip", "Zip File…", "Zip 파일…"),
     ("export", "Export…", "내보내기…"),
     (
         "reveal_project",

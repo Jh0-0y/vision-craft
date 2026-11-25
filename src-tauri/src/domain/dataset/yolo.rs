@@ -224,6 +224,24 @@ enum Names {
 }
 
 /// `data.yaml` first, else the first YAML file at the top of the folder.
+/// A dropped folder is labeled data (F11) when it has a YAML or `classes.txt` at its top, or a
+/// `labels` folder; otherwise its images go to the photo sheet.
+pub fn looks_labeled(dir: &Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    entries.filter_map(Result::ok).any(|e| {
+        let p = e.path();
+        let name = e.file_name();
+        let file = e.file_type().is_ok_and(|t| t.is_file());
+        let dir = e.file_type().is_ok_and(|t| t.is_dir());
+        (file
+            && (name == "classes.txt"
+                || matches!(p.extension().and_then(OsStr::to_str), Some("yaml" | "yml"))))
+            || (dir && name == "labels")
+    })
+}
+
 fn read_names(root: &Path) -> Result<Vec<String>, Problem> {
     let mut yamls: Vec<PathBuf> = std::fs::read_dir(root)
         .map_err(|_| Problem::NoDataYaml)?
@@ -628,6 +646,27 @@ pub fn compare(
         }
     }
     Ok(a)
+}
+
+#[cfg(test)]
+mod looks_labeled_tests {
+    use super::looks_labeled;
+
+    #[test]
+    fn yaml_classes_or_labels_folder() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path();
+        std::fs::write(p.join("a.jpg"), b"").unwrap();
+        assert!(!looks_labeled(p), "images only");
+        std::fs::create_dir(p.join("labels")).unwrap();
+        assert!(looks_labeled(p));
+        std::fs::remove_dir(p.join("labels")).unwrap();
+        std::fs::write(p.join("data.yml"), b"").unwrap();
+        assert!(looks_labeled(p));
+        std::fs::remove_file(p.join("data.yml")).unwrap();
+        std::fs::write(p.join("classes.txt"), b"").unwrap();
+        assert!(looks_labeled(p));
+    }
 }
 
 #[cfg(test)]

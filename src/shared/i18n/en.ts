@@ -209,6 +209,9 @@ export const en = {
       video: ["Video…", "Extract frames as images"],
       images: ["Images…", "Photo files and folders"],
       labeled: ["Labeled Data…", "YOLO folder (images + .txt)"],
+      labeledMenu: "Labeled Data",
+      labeledFolder: "Folder…",
+      labeledZip: "Zip File…",
     },
     nrBanner: (n: number) =>
       `${n.toLocaleString("en-US")} Not Reviewed — double-click a photo or review from the first. Previous and Next stay in this filter.`,

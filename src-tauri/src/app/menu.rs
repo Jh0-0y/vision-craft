@@ -31,6 +31,8 @@ pub enum E {
     Os(&'static str),
     /// Class › 1~9.
     Classes,
+    /// Import Labeled Data › Folder… / Zip File… (F11: one OS picker can't take both).
+    Labeled,
     Sep,
 }
 
@@ -89,7 +91,7 @@ const FILE_TOP: &[E] = &[
     Sep,
     Cmd("import_images", Some("CmdOrCtrl+I")),
     Cmd("import_video", Some("CmdOrCtrl+Shift+I")),
-    Cmd("import_labeled", None),
+    Labeled,
     Cmd("export", None),
     Sep,
 ];
@@ -272,6 +274,19 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
                 )?),
                 Os(id) => Box::new(os_item(app, id, l.t(id))?),
                 Sep => Box::new(PredefinedMenuItem::separator(app)?),
+                Labeled => {
+                    let kids = ["import_labeled_folder", "import_labeled_zip"]
+                        .map(|id| MenuItem::with_id(app, id, l.t(id), true, None::<&str>));
+                    let [a, b] = kids;
+                    let (a, b) = (a?, b?);
+                    Box::new(Submenu::with_id_and_items(
+                        app,
+                        "import_labeled",
+                        l.t("import_labeled"),
+                        enabled("import_labeled", c),
+                        &[&a, &b],
+                    )?)
+                }
                 Classes => {
                     let classes = (1..=9)
                         .map(|n| {
@@ -344,7 +359,8 @@ pub fn on_event(app: &AppHandle, event: MenuEvent) {
         }
         "close_window" => window::close_focused(app),
         "import_images" => send(IMPORT_IMAGES, ""),
-        "import_labeled" => send(IMPORT_YOLO, ""),
+        "import_labeled_folder" => send(IMPORT_YOLO, ""),
+        "import_labeled_zip" => send(IMPORT_YOLO, "zip"),
         "import_video" => send(IMPORT_VIDEO, ""),
         "zoom_in" => send(ZOOM, "in"),
         "zoom_out" => send(ZOOM, "out"),
@@ -431,6 +447,7 @@ mod tests {
                         Key(id, m, w) => format!("{id} [{}]", if mac { m } else { w }),
                         Os(id) => format!("{id}(os)"),
                         Classes => "class›".into(),
+                        Labeled => "import_labeled›".into(),
                         Sep => "-".into(),
                     })
                     .collect();
@@ -441,7 +458,7 @@ mod tests {
 
     #[test]
     fn mac_menus_match_the_board() {
-        let file = "new_project CmdOrCtrl+N · open_project · start_from_yolo · - · import_images CmdOrCtrl+I · import_video CmdOrCtrl+Shift+I · import_labeled · export · -";
+        let file = "new_project CmdOrCtrl+N · open_project · start_from_yolo · - · import_images CmdOrCtrl+I · import_video CmdOrCtrl+Shift+I · import_labeled› · export · -";
         let view = "zoom_in [⌘+] · zoom_out [⌘−] · zoom_fit [⌘0] · - · show_inspector CmdOrCtrl+Alt+I · - · nav_images CmdOrCtrl+1 · nav_classes CmdOrCtrl+2 · nav_sets CmdOrCtrl+3 · nav_training CmdOrCtrl+4 · nav_validation CmdOrCtrl+5 · nav_compare CmdOrCtrl+6 · nav_models CmdOrCtrl+7 · nav_inference CmdOrCtrl+8";
         let train = "train: new_training_set · start_training CmdOrCtrl+R · auto_label";
         let help = "help: help_app · copy_engine_status · open_log_folder";
@@ -493,6 +510,15 @@ mod tests {
                 for e in items {
                     if let Cmd(id, _) | Key(id, _, _) | Os(id) = e {
                         assert!(!l.t(id).is_empty(), "{id}");
+                    }
+                    if e == Labeled {
+                        for id in [
+                            "import_labeled",
+                            "import_labeled_folder",
+                            "import_labeled_zip",
+                        ] {
+                            assert!(!l.t(id).is_empty(), "{id}");
+                        }
                     }
                 }
             }

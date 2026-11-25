@@ -207,6 +207,9 @@ export const ko: Dict = {
       video: ["동영상…", "프레임을 뽑아 이미지로 넣기"],
       images: ["사진…", "사진 파일·폴더"],
       labeled: ["라벨링된 데이터…", "YOLO 폴더(이미지 + .txt)"],
+      labeledMenu: "라벨링된 데이터",
+      labeledFolder: "폴더…",
+      labeledZip: "Zip 파일…",
     },
     nrBanner: (n: number) =>
       `미검수 ${n.toLocaleString("ko-KR")}장 — 사진을 두 번 누르거나 첫 장부터 검수하세요. 이전·다음은 이 거르기 안에서 넘깁니다.`,
