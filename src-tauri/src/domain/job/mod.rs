@@ -34,6 +34,8 @@ pub struct Spec {
     pub cwd: PathBuf,
     /// `jobs/logs`; one stderr file per job, the newest 20 kept.
     pub log_dir: PathBuf,
+    /// Appends stderr to this file instead (a run's `train.log`, kept with the run).
+    pub log_file: Option<PathBuf>,
     /// The whole environment; see [`worker_env`].
     pub env: Vec<(&'static str, OsString)>,
     pub expect: Expect,
@@ -183,7 +185,10 @@ impl Runner {
             return Err(AppError::JobBusy);
         }
         std::fs::create_dir_all(&spec.cwd)?;
-        let log = open_log(&spec.log_dir, &spec.id)?;
+        let log = match &spec.log_file {
+            Some(p) => File::options().create(true).append(true).open(p)?,
+            None => open_log(&spec.log_dir, &spec.id)?,
+        };
 
         let mut cmd = Command::new(&spec.program);
         cmd.args(&spec.args)
@@ -513,6 +518,7 @@ pub(crate) mod tests {
             args: vec![path.into()],
             cwd: dir.join("cwd"),
             log_dir: dir.join("logs"),
+            log_file: None,
             env: worker_env(dir),
             expect: Expect {
                 lock_sha256: LOCK.into(),
@@ -893,6 +899,7 @@ while read line; do :; done"#,
             args: vec![],
             cwd: dir.path().join("cwd"),
             log_dir: dir.path().join("logs"),
+            log_file: None,
             env: vec![],
             expect: Expect {
                 lock_sha256: LOCK.into(),
@@ -903,6 +910,24 @@ while read line; do :; done"#,
         assert!(matches!(runner.start(spec, |_| {}), Err(AppError::JobBusy)));
         runner.kill_now();
         assert_eq!(final_status(&rx), Status::Aborted);
+    }
+
+    #[test]
+    fn a_log_file_is_appended_to_and_leaves_the_log_folder_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("train.log");
+        std::fs::write(&file, "before\n").unwrap();
+        let runner = Runner::default();
+        let mut spec = spec_in(dir.path(), &script("echo oops >&2"));
+        spec.log_file = Some(file.clone());
+        let (tx, rx) = mpsc::channel();
+        let tx = Mutex::new(tx);
+        runner
+            .start(spec, move |e| tx.lock().unwrap().send(e).unwrap())
+            .unwrap();
+        final_status(&rx);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "before\noops\n");
+        assert!(!dir.path().join("logs").exists());
     }
 
     #[test]
@@ -986,6 +1011,7 @@ while read line; do :; done"#,
             args: vec!["-I".into(), worker.into()],
             cwd: dir.path().join("cwd"),
             log_dir: dir.path().join("logs"),
+            log_file: None,
             env: worker_env(dir.path()),
             expect: Expect {
                 lock_sha256: "test".into(),

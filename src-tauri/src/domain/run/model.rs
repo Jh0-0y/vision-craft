@@ -28,6 +28,12 @@ pub struct NewRun {
     /// Ultralytics `batch`: a size, or -1 for auto.
     pub batch: i32,
     pub seed: u32,
+    /// UI-37 Advanced: Ultralytics train args changed from their defaults ([`super::ADVANCED`]).
+    #[serde(default)]
+    pub advanced: serde_json::Map<String, serde_json::Value>,
+    /// `cpu`, or `None` for the engine's own device.
+    #[serde(default)]
+    pub device: Option<String>,
 }
 
 /// How a run ended (plan method 6, "끝난 뒤 상태").
@@ -90,6 +96,10 @@ pub struct Run {
     pub fail_reason: Option<String>,
     pub created_at: i64,
     pub ended_at: Option<i64>,
+    /// Advanced settings it was started with (empty when none).
+    pub advanced: serde_json::Map<String, serde_json::Value>,
+    /// mAP50-95 of the epoch best.pt comes from (Ultralytics fitness), once a val ran.
+    pub best_map: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -122,9 +132,13 @@ pub struct Model {
 /// Shown before training starts; never blocks.
 /// One finished epoch's metrics (`epoch_end`).
 #[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Epoch {
     pub epoch: u32,
+    /// Numbers only: losses, precision, recall, mAP50, mAP50-95 and `lr` (param group 0).
     pub metrics: serde_json::Map<String, serde_json::Value>,
+    /// The worker's `per_class` of that epoch's val, when it sent one.
+    pub per_class: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]

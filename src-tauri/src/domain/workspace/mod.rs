@@ -91,6 +91,27 @@ pub fn reveal(root: &Path) -> AppResult<()> {
     Ok(())
 }
 
+/// Shows `p` selected in Finder / Explorer (its folder elsewhere).
+pub fn reveal_file(p: &Path) -> AppResult<()> {
+    let mut cmd = if cfg!(target_os = "macos") {
+        let mut c = std::process::Command::new("open");
+        c.arg("-R").arg(p);
+        c
+    } else if cfg!(windows) {
+        let mut arg = std::ffi::OsString::from("/select,");
+        arg.push(p);
+        let mut c = std::process::Command::new("explorer");
+        c.arg(arg);
+        c
+    } else {
+        let mut c = std::process::Command::new("xdg-open");
+        c.arg(p.parent().unwrap_or(p));
+        c
+    };
+    cmd.spawn()?;
+    Ok(())
+}
+
 /// Opens a connection to the workspace DB. Long jobs (imports) use their own one.
 pub fn open_conn(root: &Path) -> AppResult<Connection> {
     let conn = db::open(&root.join(DB_FILE), db::WORKSPACE)?;

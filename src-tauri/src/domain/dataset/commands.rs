@@ -723,23 +723,7 @@ pub fn reveal_export(exports: State<Exports>) -> AppResult<()> {
     let Some(p) = exports.last.lock().unwrap().clone() else {
         return Ok(());
     };
-    let mut cmd = if cfg!(target_os = "macos") {
-        let mut c = std::process::Command::new("open");
-        c.arg("-R").arg(&p);
-        c
-    } else if cfg!(windows) {
-        let mut arg = std::ffi::OsString::from("/select,");
-        arg.push(&p);
-        let mut c = std::process::Command::new("explorer");
-        c.arg(arg);
-        c
-    } else {
-        let mut c = std::process::Command::new("xdg-open");
-        c.arg(p.parent().unwrap_or(&p));
-        c
-    };
-    cmd.spawn()?;
-    Ok(())
+    crate::domain::workspace::reveal_file(&p)
 }
 
 /// `<dir>/<base>`, or `<base> 2`, `<base> 3`… when taken.

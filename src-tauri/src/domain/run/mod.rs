@@ -25,6 +25,105 @@ pub fn run_dir(root: &Path, id: &str) -> PathBuf {
     root.join(RUNS_DIR).join(id)
 }
 
+/// The run's Ultralytics output (job stderr), next to its weights (UI-45).
+pub const LOG_FILE: &str = "train.log";
+/// The log screen shows this much of the end (a long run's log keeps growing).
+pub const LOG_SHOWN: u64 = 2 * 1024 * 1024;
+/// Plot pictures are a few hundred KB; a bigger one is not Ultralytics'.
+const PLOT_MAX: u64 = 16 * 1024 * 1024;
+
+/// A run id as [`crate::domain::dataset::new_id`] makes them: it is a folder name.
+fn run_dir_of(root: &Path, id: &str) -> AppResult<PathBuf> {
+    if id.len() == 32
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+    {
+        Ok(run_dir(root, id))
+    } else {
+        Err(AppError::InvalidInput("run id".into()))
+    }
+}
+
+/// The end of `train.log` as plain text: colour codes dropped, a line Ultralytics redrew with
+/// `\r` shown as its last state. `None` before the run wrote one.
+pub fn read_log(root: &Path, id: &str) -> AppResult<Option<String>> {
+    use std::io::{Read, Seek, SeekFrom};
+    let path = run_dir_of(root, id)?.join(LOG_FILE);
+    let Ok(mut f) = std::fs::File::open(&path) else {
+        return Ok(None);
+    };
+    let len = f.metadata()?.len();
+    f.seek(SeekFrom::Start(len.saturating_sub(LOG_SHOWN)))?;
+    let mut bytes = Vec::new();
+    f.read_to_end(&mut bytes)?;
+    Ok(Some(plain_log(&String::from_utf8_lossy(&bytes))))
+}
+
+fn plain_log(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut chars = raw.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\u{1b}' {
+            // CSI: ESC [ params final-byte
+            if chars.peek() == Some(&'[') {
+                chars.next();
+                for c in chars.by_ref() {
+                    if ('@'..='~').contains(&c) {
+                        break;
+                    }
+                }
+            }
+            continue;
+        }
+        out.push(c);
+    }
+    out.split('\n')
+        .map(|l| {
+            let l = l.strip_suffix('\r').unwrap_or(l);
+            l.rsplit('\r').find(|s| !s.trim().is_empty()).unwrap_or("")
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Plot pictures right in the run folder (not `weights/`), by name, sorted.
+pub fn plots(root: &Path, id: &str) -> AppResult<Vec<String>> {
+    let dir = run_dir_of(root, id)?;
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return Ok(Vec::new());
+    };
+    let mut names: Vec<String> = entries
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|n| is_plot(n))
+        .collect();
+    names.sort();
+    Ok(names)
+}
+
+fn is_plot(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    (lower.ends_with(".png") || lower.ends_with(".jpg"))
+        && !name.contains(['/', '\\'])
+        && !name.starts_with('.')
+}
+
+/// One of [`plots`]: a plain file (no link) in the run folder.
+pub fn read_plot(root: &Path, id: &str, name: &str) -> AppResult<Vec<u8>> {
+    let refuse = || AppError::InvalidInput("plot".into());
+    if !is_plot(name) {
+        return Err(refuse());
+    }
+    let p = run_dir_of(root, id)?.join(name);
+    let meta = std::fs::symlink_metadata(&p).map_err(|_| refuse())?;
+    if !meta.is_file() || meta.len() > PLOT_MAX {
+        return Err(refuse());
+    }
+    Ok(std::fs::read(p)?)
+}
+
 fn checkpoint(root: &Path, id: &str) -> PathBuf {
     run_dir(root, id).join("weights").join("checkpoint.pt")
 }
@@ -55,6 +154,10 @@ pub fn prepare(
     }
     if new.batch == 0 || new.batch < -1 {
         return Err(AppError::InvalidInput("batch is a size or -1".into()));
+    }
+    let bad = advanced_problems(&new.advanced, new.epochs);
+    if !bad.is_empty() {
+        return Err(AppError::InvalidInput(bad.join(", ")));
     }
     let set = training::repository::get(conn, &new.set_id)?
         .ok_or_else(|| AppError::InvalidInput("unknown training set".into()))?;
@@ -99,9 +202,10 @@ pub fn prepare(
             (p, cleaned, format!("model:{id}"))
         }
         StartWeights::Checkpoint { run_id } => {
-            // Only a run that can't resume: the worker scrubs this file in place before opening it.
+            // Only a run that can't resume (a failed one never does): the worker scrubs this file
+            // in place before opening it, which would end a stopped run's resume.
             let run = repository::get(conn, run_id)?
-                .filter(|r| r.state == RunState::CannotResume)
+                .filter(|r| matches!(r.state, RunState::CannotResume | RunState::Failed))
                 .ok_or(AppError::WeightsMissing)?;
             let p = checkpoint(root, &run.id);
             if !p.is_file() {
@@ -129,6 +233,57 @@ pub fn prepare(
     })
 }
 
+/// Advanced train args a new run may change, with their ranges (same table as the worker's
+/// `train.ADVANCED`, which checks again). `None` high means no upper bound.
+pub const ADVANCED: &[(&str, Adv)] = &[
+    ("patience", Adv::Int(0, None)),
+    ("workers", Adv::Int(0, Some(16))),
+    ("lr0", Adv::Float(0.0, 1.0)),
+    ("lrf", Adv::Float(0.0, 1.0)),
+    ("cos_lr", Adv::Bool),
+    ("close_mosaic", Adv::Int(0, None)),
+    ("fliplr", Adv::Float(0.0, 1.0)),
+    ("flipud", Adv::Float(0.0, 1.0)),
+    ("degrees", Adv::Float(0.0, 180.0)),
+    ("scale", Adv::Float(0.0, 1.0)),
+    ("mosaic", Adv::Float(0.0, 1.0)),
+    ("mixup", Adv::Float(0.0, 1.0)),
+    ("optimizer", Adv::Optimizer),
+];
+pub const OPTIMIZERS: &[&str] = &["auto", "SGD", "AdamW", "Adam", "MuSGD"];
+
+#[derive(Debug, Clone, Copy)]
+pub enum Adv {
+    Int(i64, Option<i64>),
+    Float(f64, f64),
+    Bool,
+    Optimizer,
+}
+
+/// The advanced keys that are unknown or out of range, as `advanced.<key>`.
+pub fn advanced_problems(adv: &Map<String, Value>, epochs: u32) -> Vec<String> {
+    let mut bad = Vec::new();
+    for (k, v) in adv {
+        let ok = match ADVANCED.iter().find(|(n, _)| n == k).map(|(_, a)| *a) {
+            None => false,
+            Some(Adv::Bool) => v.is_boolean(),
+            Some(Adv::Optimizer) => v.as_str().is_some_and(|o| OPTIMIZERS.contains(&o)),
+            Some(Adv::Int(lo, hi)) => v
+                .as_i64()
+                .is_some_and(|n| n >= lo && hi.is_none_or(|h| n <= h)),
+            // lr0 = 0 never learns (the worker refuses it too).
+            Some(Adv::Float(lo, hi)) => v
+                .as_f64()
+                .is_some_and(|n| n >= lo && n <= hi && !(k == "lr0" && n == 0.0)),
+        };
+        let ok = ok && (k != "close_mosaic" || v.as_u64().is_some_and(|n| n <= epochs as u64));
+        if !ok {
+            bad.push(format!("advanced.{k}"));
+        }
+    }
+    bad
+}
+
 /// The new-run start message (plan "시작 메시지"); `max_bytes` is added by `engine::job_spec`.
 pub fn start_message(
     root: &Path,
@@ -148,7 +303,12 @@ pub fn start_message(
         "epochs": new.epochs, "imgsz": new.imgsz, "batch": new.batch, "seed": new.seed,
         "device": device,
     });
-    let Value::Object(m) = v else { unreachable!() };
+    let Value::Object(mut m) = v else {
+        unreachable!()
+    };
+    if !new.advanced.is_empty() {
+        m.insert("advanced".into(), Value::Object(new.advanced.clone()));
+    }
     m
 }
 
@@ -168,9 +328,22 @@ pub fn yolo_command(start: &Map<String, Value>) -> String {
             format!("'{}'", s.replace('\'', r"'\''"))
         }
     };
+    let advanced: String = start
+        .get("advanced")
+        .and_then(Value::as_object)
+        .map(|a| {
+            a.iter()
+                .map(|(k, v)| match v {
+                    Value::String(s) => format!(" {k}={s}"),
+                    Value::Bool(b) => format!(" {k}={}", if *b { "True" } else { "False" }),
+                    v => format!(" {k}={v}"),
+                })
+                .collect()
+        })
+        .unwrap_or_default();
     format!(
         "yolo detect train data={} model={} project={} name={} exist_ok=True epochs={} imgsz={} \
-         batch={} seed={} device={}",
+         batch={} seed={} device={}{advanced}",
         q("data"),
         q("weights"),
         q("project"),
@@ -374,8 +547,25 @@ impl Tracker {
             Event::Hello(h) => repository::set_ultralytics(conn, &self.id, &h.ultralytics)?,
             Event::Progress(m) => {
                 if let Some(epoch) = as_u32(m.get("epoch_end")) {
-                    if let Some(metrics) = m.get("metrics").filter(|v| v.is_object()) {
-                        repository::put_epoch(conn, &self.id, epoch, &metrics.to_string())?;
+                    if let Some(metrics) = m.get("metrics").and_then(Value::as_object) {
+                        let mut kept = metrics.clone();
+                        // Param group 0 is the one Ultralytics logs as lr/pg0 (UI-42 LR chart).
+                        if let Some(lr) = m
+                            .get("lr")
+                            .and_then(|l| l.get("pg0"))
+                            .filter(|v| v.is_number())
+                        {
+                            kept.insert("lr".into(), lr.clone());
+                        }
+                        if let Some(pc) = m.get("per_class").filter(|v| v.is_array()) {
+                            kept.insert("per_class".into(), pc.clone());
+                        }
+                        repository::put_epoch(
+                            conn,
+                            &self.id,
+                            epoch,
+                            &Value::Object(kept).to_string(),
+                        )?;
                     }
                     let at = m.get("checkpoint").and_then(Value::as_str).map(Path::new);
                     if at == Some(checkpoint(&self.root, &self.id).as_path()) {
@@ -516,6 +706,8 @@ mod tests {
             imgsz: 320,
             batch: 4,
             seed: 0,
+            advanced: Map::new(),
+            device: None,
         }
     }
 
@@ -535,6 +727,8 @@ mod tests {
     fn begin(t: &T, n: &NewRun) -> (String, Tracker) {
         let p = prep(t, n).unwrap();
         let id = crate::domain::dataset::new_id();
+        let advanced =
+            (!n.advanced.is_empty()).then(|| Value::Object(n.advanced.clone()).to_string());
         repository::insert(
             &t.e.db.lock().unwrap(),
             &repository::NewRow {
@@ -549,6 +743,7 @@ mod tests {
                 variant: "mac-arm64",
                 lock_sha256: "abc",
                 classes: &p.classes,
+                advanced: advanced.as_deref(),
                 created_at: 1,
             },
         )
@@ -823,6 +1018,81 @@ mod tests {
     }
 
     #[test]
+    fn epochs_keep_lr_and_per_class_and_the_list_names_the_best_map() {
+        let t = ready();
+        let (id, mut tr) = begin(&t, &new(&t, pre()));
+        let ck = checkpoint(&t.e.root(), &id);
+        let end = |n: u32, m50: f64, m95: f64| {
+            let Value::Object(m) = json!({"epoch_end": n, "checkpoint": ck,
+                "metrics": {"mAP50": m50, "mAP50-95": m95},
+                "lr": {"pg0": 0.01, "pg1": 0.02},
+                "per_class": [{"cls": 0, "name": "ball", "p": 0.5, "r": 0.4, "ap50": 0.3,
+                               "ap": 0.2, "instances": 7}]})
+            else {
+                unreachable!()
+            };
+            Event::Progress(m)
+        };
+        let list = |t: &T| repository::list(&t.e.db.lock().unwrap()).unwrap()[0].best_map;
+        assert_eq!(list(&t), None);
+        // Ultralytics fitness 0.1·mAP50 + 0.9·mAP50-95: epoch 2 wins on mAP50-95.
+        feed(
+            &t,
+            &mut tr,
+            &[end(1, 0.9, 0.1), end(2, 0.5, 0.3), end(3, 0.1, 0.2)],
+        );
+        assert_eq!(list(&t), Some(0.3));
+        let got = repository::epochs(&t.e.db.lock().unwrap(), &id).unwrap();
+        assert_eq!(
+            Value::Object(got[0].metrics.clone()),
+            json!({"mAP50": 0.9, "mAP50-95": 0.1, "lr": 0.01})
+        );
+        assert_eq!(got[0].per_class.as_ref().unwrap()[0]["instances"], 7);
+    }
+
+    #[test]
+    fn the_log_reads_as_plain_text_and_only_plots_come_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let id = "0123456789abcdef0123456789abcdef";
+        assert_eq!(read_log(dir.path(), id).unwrap(), None);
+        let run = run_dir(dir.path(), id);
+        std::fs::create_dir_all(run.join("weights")).unwrap();
+        std::fs::write(
+            run.join(LOG_FILE),
+            "\u{1b}[34m\u{1b}[1mtrain:\u{1b}[0m ok\n  1/2  10%\r  1/2  50%\r  1/2 100%\r\nend\n",
+        )
+        .unwrap();
+        assert_eq!(
+            read_log(dir.path(), id).unwrap().unwrap(),
+            "train: ok\n  1/2 100%\nend\n"
+        );
+        for bad in ["../x", "ABCDEF0123456789abcdef0123456789", "abc"] {
+            assert!(read_log(dir.path(), bad).is_err(), "{bad}");
+            assert!(plots(dir.path(), bad).is_err(), "{bad}");
+        }
+        std::fs::write(run.join("results.png"), b"png").unwrap();
+        std::fs::write(run.join("val_batch0_pred.jpg"), b"jpg").unwrap();
+        std::fs::write(run.join("results.csv"), b"csv").unwrap();
+        std::fs::write(run.join("weights").join("w.png"), b"no").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink("/etc/hosts", run.join("link.png")).unwrap();
+        assert_eq!(
+            plots(dir.path(), id).unwrap(),
+            ["results.png", "val_batch0_pred.jpg"]
+        );
+        assert_eq!(read_plot(dir.path(), id, "results.png").unwrap(), b"png");
+        for bad in [
+            "link.png",
+            "results.csv",
+            "weights/w.png",
+            "../x.png",
+            "none.png",
+        ] {
+            assert!(read_plot(dir.path(), id, bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
     fn epochs_keep_their_metrics_and_a_resume_rewrites_the_cut_ones() {
         let t = ready();
         let (id, mut tr) = begin(&t, &new(&t, pre()));
@@ -852,6 +1122,16 @@ mod tests {
         std::fs::write(&ck, b"pt").unwrap();
         // Still running (and later stopped or cut): it may resume, so its checkpoint stays put.
         assert!(matches!(prep(&t, &from()), Err(AppError::WeightsMissing)));
+        for state in ["stopped", "cut", "done"] {
+            set_state(&t, &id, state, Some(2));
+            assert!(
+                matches!(prep(&t, &from()), Err(AppError::WeightsMissing)),
+                "{state}"
+            );
+        }
+        // A failed run never resumes (UI-42a: New Training from These Weights, last.pt).
+        set_state(&t, &id, "failed", Some(2));
+        assert!(prep(&t, &from()).is_ok());
         t.e.db
             .lock()
             .unwrap()
@@ -1079,6 +1359,8 @@ mod tests {
             imgsz: 640,
             batch: 16,
             seed: 0,
+            advanced: Map::new(),
+            device: None,
         };
         let p = Prepared {
             weights: "/data/components/weights/yolo26n.pt".into(),
@@ -1102,6 +1384,68 @@ mod tests {
         let mut odd = start.clone();
         odd["project"] = json!("/my runs/it's");
         assert!(yolo_command(&odd).contains(r"project='/my runs/it'\''s'"));
+    }
+
+    #[test]
+    fn advanced_settings_go_to_the_worker_and_the_command() {
+        let adv = json!({"patience": 50, "optimizer": "AdamW", "lr0": 0.01, "cos_lr": true});
+        let n = NewRun {
+            set_id: "s1".into(),
+            weights: StartWeights::Pretrained {
+                file: "y.pt".into(),
+            },
+            epochs: 10,
+            imgsz: 640,
+            batch: -1,
+            seed: 0,
+            advanced: adv.as_object().unwrap().clone(),
+            device: None,
+        };
+        let p = Prepared {
+            weights: "/w/y.pt".into(),
+            cleaned: true,
+            start_weights: String::new(),
+            classes: String::new(),
+            warnings: vec![],
+        };
+        let start = start_message(Path::new("/ws"), "r1", &n, &p, "cpu");
+        assert_eq!(start["advanced"], adv);
+        assert!(
+            yolo_command(&start)
+                .ends_with("device=cpu cos_lr=True lr0=0.01 optimizer=AdamW patience=50")
+        );
+    }
+
+    #[test]
+    fn advanced_ranges() {
+        let bad = |v: Value, epochs| advanced_problems(v.as_object().unwrap(), epochs);
+        let ok = json!({"patience": 0, "workers": 16, "optimizer": "auto", "lr0": 1, "lrf": 0.01,
+            "fliplr": 0, "flipud": 1.0, "degrees": 180, "scale": 0.5, "mosaic": 1, "mixup": 0,
+            "close_mosaic": 10, "cos_lr": false});
+        assert!(bad(ok, 10).is_empty());
+        let wrong = json!({"workers": 17, "lr0": 0, "optimizer": "Lion", "patience": -1,
+            "degrees": 181, "close_mosaic": 11, "scale": "0.5", "cos_lr": 1, "box": 7.5,
+            "mixup": 1.01});
+        let mut got = bad(wrong, 10);
+        got.sort();
+        assert_eq!(
+            got,
+            [
+                "box",
+                "close_mosaic",
+                "cos_lr",
+                "degrees",
+                "lr0",
+                "mixup",
+                "optimizer",
+                "patience",
+                "scale",
+                "workers"
+            ]
+            .map(|k| format!("advanced.{k}"))
+        );
+        // A float is not a whole number of epochs.
+        assert_eq!(bad(json!({"patience": 5.0}), 10), ["advanced.patience"]);
     }
 
     #[test]
@@ -1399,10 +1743,13 @@ mod tests {
         let runner = crate::domain::job::Runner::default();
         let (tx, rx) = std::sync::mpsc::channel();
         let tx = Mutex::new(tx);
+        // As start_training does: Ultralytics' output into the run's train.log.
+        let mut spec = real.spec(&tr.id, start);
+        let dir = run_dir(&t.e.root(), &tr.id);
+        std::fs::create_dir_all(&dir).unwrap();
+        spec.log_file = Some(dir.join(LOG_FILE));
         runner
-            .start(real.spec(&tr.id, start), move |ev| {
-                tx.lock().unwrap().send(ev).unwrap()
-            })
+            .start(spec, move |ev| tx.lock().unwrap().send(ev).unwrap())
             .unwrap();
         let mut first = None;
         loop {
@@ -1446,10 +1793,12 @@ mod tests {
             drive_real(&t, &real, &mut tr, start, &|_, _| {})
         };
 
-        // Stop in the middle of epoch 2 of 3.
+        // Stop in the middle of epoch 2 of 3 (with two UI-37 Advanced settings).
         let mut n = new(&t, pre());
         n.batch = 2;
         n.epochs = 3;
+        n.advanced =
+            serde_json::from_value(serde_json::json!({"patience": 5, "mosaic": 0.5})).unwrap();
         let p = prep(&t, &n).unwrap();
         let (id, mut tr) = begin(&t, &n);
         let stopped = std::sync::atomic::AtomicBool::new(false);
@@ -1480,6 +1829,21 @@ mod tests {
             (RunState::Done, Some(2), 3),
             "{r:?}"
         );
+        // UI-45·44·42: one train.log for both starts, plots, lr and per-class scores per epoch.
+        let log = read_log(&root, &id).unwrap().unwrap();
+        assert!(log.matches("Ultralytics").count() >= 2, "{log}");
+        assert!(
+            log.contains("mosaic=0.5") && log.contains("patience=5"),
+            "{log}"
+        );
+        assert!(!plots(&root, &id).unwrap().is_empty());
+        let es = repository::epochs(&t.e.db.lock().unwrap(), &id).unwrap();
+        assert!(
+            es.iter()
+                .all(|e| e.metrics.contains_key("lr") && e.per_class.is_some()),
+            "{es:?}"
+        );
+        assert_eq!(get(&t, &id).advanced, n.advanced);
 
         // Killed right after epoch 2 of 4 (as when the app dies).
         n.epochs = 4;

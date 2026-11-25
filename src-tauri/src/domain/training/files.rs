@@ -1092,6 +1092,7 @@ pub(crate) mod tests {
                 args: vec!["-I".into(), "-B".into(), worker.into()],
                 cwd: self.data.path().join("cwd"),
                 log_dir: self.data.path().join("logs"),
+                log_file: None,
                 env: job::worker_env(self.data.path()),
                 expect: Expect {
                     lock_sha256: self.lock_sha256.clone(),

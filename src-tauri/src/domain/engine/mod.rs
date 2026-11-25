@@ -277,6 +277,7 @@ pub fn job_spec(
         ],
         cwd: paths.data.join("jobs").join("cwd"),
         log_dir: paths.data.join("jobs").join("logs"),
+        log_file: None,
         env: job::worker_env(&paths.data),
         expect: expect(paths, v)?,
         start,

@@ -25,7 +25,15 @@ pub fn start_training(app: AppHandle, new: NewRun) -> AppResult<Started> {
             .find(|c| c.kind == components::Kind::Weight && c.filename == file)
             .map(|c| components::dest(&paths.data, c))
     };
+    // UI-37 Device: the engine's own device or the CPU.
+    let device = match new.device.as_deref() {
+        None => installed.device.clone(),
+        Some(d) if d == "cpu" || d == installed.device => d.to_string(),
+        Some(_) => return Err(AppError::InvalidInput("device".into())),
+    };
     let id = dataset::new_id();
+    let advanced = (!new.advanced.is_empty())
+        .then(|| serde_json::Value::Object(new.advanced.clone()).to_string());
     let (root, prepared) = with_conn(&state.workspace, |ws, c| {
         let p = super::prepare(c, &ws.root, &new, &pretrained)?;
         super::repository::insert(
@@ -38,18 +46,23 @@ pub fn start_training(app: AppHandle, new: NewRun) -> AppResult<Started> {
                 imgsz: new.imgsz,
                 batch: new.batch,
                 seed: new.seed,
-                device: &installed.device,
+                device: &device,
                 variant: installed.variant.dir(),
                 lock_sha256: &installed.lock_sha256,
                 classes: &p.classes,
+                advanced: advanced.as_deref(),
                 created_at: dataset::now_ms(),
             },
         )?;
         Ok((ws.root.clone(), p))
     })?;
-    let start = super::start_message(&root, &id, &new, &prepared, &installed.device);
+    let start = super::start_message(&root, &id, &new, &prepared, &device);
     let command = super::yolo_command(&start);
-    let spec = engine::job_spec(&paths, installed.variant, id.clone(), start);
+    with_conn(&state.workspace, |_, c| {
+        super::repository::set_command(c, &id, &command)
+    })?;
+    let spec = engine::job_spec(&paths, installed.variant, id.clone(), start)
+        .map(|s| with_log(s, &root, &id));
 
     let tracker = Tracker::new(root, id.clone(), false, new.imgsz, None);
     if let Err(e) = spec.and_then(|spec| launch(&app, tracker, spec)) {
@@ -63,6 +76,93 @@ pub fn start_training(app: AppHandle, new: NewRun) -> AppResult<Started> {
         warnings: prepared.warnings,
         command,
     })
+}
+
+/// The run's Ultralytics output goes to `runs/<id>/train.log`, a resume appending (UI-45).
+fn with_log(mut spec: job::Spec, root: &std::path::Path, id: &str) -> job::Spec {
+    let dir = super::run_dir(root, id);
+    if std::fs::create_dir_all(&dir).is_ok() {
+        spec.log_file = Some(dir.join(super::LOG_FILE));
+    }
+    spec
+}
+
+/// UI-37 before Start: what `start_training` would refuse (`SET_FILES_MISSING`,
+/// `NO_TRAIN_BOXES`, `WEIGHTS_MISSING`, ...) or warn about, without starting anything.
+#[tauri::command]
+pub fn check_training_start(app: AppHandle, new: NewRun) -> AppResult<Vec<super::RunWarning>> {
+    let state = app.state::<AppState>();
+    let paths = engine::commands::paths(&app)?;
+    let catalog = components::catalog(&paths.resources)?;
+    let pretrained = |file: &str| {
+        catalog
+            .iter()
+            .find(|c| c.kind == components::Kind::Weight && c.filename == file)
+            .map(|c| components::dest(&paths.data, c))
+    };
+    with_conn(&state.workspace, |ws, c| {
+        Ok(super::prepare(c, &ws.root, &new, &pretrained)?.warnings)
+    })
+}
+
+/// UI-45: the run's log as text, the last [`super::LOG_SHOWN`] bytes of it.
+#[tauri::command]
+pub fn get_run_log(state: State<AppState>, id: String) -> AppResult<Option<String>> {
+    let root = with_conn(&state.workspace, |ws, _| Ok(ws.root.clone()))?;
+    super::read_log(&root, &id)
+}
+
+/// UI-45 Copy: the whole log on the clipboard.
+#[tauri::command]
+pub fn copy_run_log(app: AppHandle, id: String) -> AppResult<()> {
+    use tauri_plugin_clipboard_manager::ClipboardExt;
+    let state = app.state::<AppState>();
+    let root = with_conn(&state.workspace, |ws, _| Ok(ws.root.clone()))?;
+    let text = super::read_log(&root, &id)?.unwrap_or_default();
+    app.clipboard()
+        .write_text(text)
+        .map_err(|e| AppError::InvalidInput(e.to_string()))
+}
+
+/// UI-45 Reveal in Finder: the log file selected in Finder / Explorer.
+#[tauri::command]
+pub fn reveal_run_log(state: State<AppState>, id: String) -> AppResult<()> {
+    let root = with_conn(&state.workspace, |ws, _| Ok(ws.root.clone()))?;
+    let dir = super::run_dir(&root, &id);
+    let log = dir.join(super::LOG_FILE);
+    crate::domain::workspace::reveal_file(if log.is_file() { &log } else { &dir })
+}
+
+/// UI-46 Copy as yolo Command: the command the run was started with.
+#[tauri::command]
+pub fn copy_run_command(app: AppHandle, id: String) -> AppResult<()> {
+    use tauri_plugin_clipboard_manager::ClipboardExt;
+    let state = app.state::<AppState>();
+    let command = with_conn(&state.workspace, |_, c| super::repository::command(c, &id))?
+        .ok_or_else(|| AppError::InvalidInput("no command".into()))?;
+    app.clipboard()
+        .write_text(command)
+        .map_err(|e| AppError::InvalidInput(e.to_string()))
+}
+
+/// UI-44: the plot pictures Ultralytics left right in the run folder, by file name.
+#[tauri::command]
+pub fn list_run_plots(state: State<AppState>, id: String) -> AppResult<Vec<String>> {
+    let root = with_conn(&state.workspace, |ws, _| Ok(ws.root.clone()))?;
+    super::plots(&root, &id)
+}
+
+/// One plot's bytes (a name [`list_run_plots`] gave; anything else is refused).
+#[tauri::command]
+pub fn read_run_plot(
+    state: State<AppState>,
+    id: String,
+    name: String,
+) -> AppResult<tauri::ipc::Response> {
+    let root = with_conn(&state.workspace, |ws, _| Ok(ws.root.clone()))?;
+    Ok(tauri::ipc::Response::new(super::read_plot(
+        &root, &id, &name,
+    )?))
 }
 
 #[tauri::command]
@@ -148,8 +248,9 @@ pub fn resume_training(app: AppHandle, id: String) -> AppResult<Run> {
         Ok((ws.root.clone(), old))
     })?;
     let start = super::resume_message(&root, &old, &installed.device);
+    let spec = engine::job_spec(&paths, installed.variant, id.clone(), start)
+        .map(|s| with_log(s, &root, &id));
     let tracker = Tracker::new(root, id.clone(), true, old.imgsz, old.checkpoint_epoch);
-    let spec = engine::job_spec(&paths, installed.variant, id.clone(), start);
     if let Err(e) = spec.and_then(|spec| launch(&app, tracker, spec)) {
         // The start error is the one to show; a failed restore is only logged.
         if let Err(r) = with_conn(&state.workspace, |_, c| super::repository::restore(c, &old)) {

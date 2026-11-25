@@ -16,14 +16,16 @@ pub struct NewRow<'a> {
     pub variant: &'a str,
     pub lock_sha256: &'a str,
     pub classes: &'a str,
+    /// JSON object, or `None` when no advanced setting changed.
+    pub advanced: Option<&'a str>,
     pub created_at: i64,
 }
 
 pub fn insert(conn: &Connection, r: &NewRow) -> AppResult<()> {
     conn.execute(
         "INSERT INTO training_runs (id, set_id, start_weights, epochs, imgsz, batch, seed, device,
-           variant, lock_sha256, classes, state, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 'running', ?12)",
+           variant, lock_sha256, classes, state, created_at, advanced)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 'running', ?12, ?13)",
         params![
             r.id,
             r.set_id,
@@ -36,10 +38,31 @@ pub fn insert(conn: &Connection, r: &NewRow) -> AppResult<()> {
             r.variant,
             r.lock_sha256,
             r.classes,
-            r.created_at
+            r.created_at,
+            r.advanced
         ],
     )?;
     Ok(())
+}
+
+/// Kept once the start message is known (the run's row is in before it).
+pub fn set_command(conn: &Connection, id: &str, command: &str) -> AppResult<()> {
+    conn.execute(
+        "UPDATE training_runs SET command = ?2 WHERE id = ?1",
+        params![id, command],
+    )?;
+    Ok(())
+}
+
+pub fn command(conn: &Connection, id: &str) -> AppResult<Option<String>> {
+    Ok(conn
+        .query_row(
+            "SELECT command FROM training_runs WHERE id = ?1",
+            [id],
+            |r| r.get(0),
+        )
+        .optional()?
+        .flatten())
 }
 
 pub fn delete(conn: &Connection, id: &str) -> AppResult<()> {
@@ -49,7 +72,12 @@ pub fn delete(conn: &Connection, id: &str) -> AppResult<()> {
 
 const RUN_COLS: &str = "id, set_id, start_weights, epochs, imgsz, batch, seed, device, ultralytics,
     state, stopped_at_epoch, checkpoint_epoch, epochs_done, cleaned, fail_code, fail_reason,
-    created_at, ended_at";
+    created_at, ended_at, advanced,
+    (SELECT json_extract(e.metrics, '$.\"mAP50-95\"') FROM run_epochs e
+      WHERE e.run_id = training_runs.id AND json_extract(e.metrics, '$.mAP50') IS NOT NULL
+      ORDER BY 0.1 * json_extract(e.metrics, '$.mAP50')
+             + 0.9 * COALESCE(json_extract(e.metrics, '$.\"mAP50-95\"'), 0) DESC, e.epoch DESC
+      LIMIT 1)";
 
 fn run_row(r: &Row) -> rusqlite::Result<Run> {
     Ok(Run {
@@ -71,6 +99,11 @@ fn run_row(r: &Row) -> rusqlite::Result<Run> {
         fail_reason: r.get(15)?,
         created_at: r.get(16)?,
         ended_at: r.get(17)?,
+        advanced: r
+            .get::<_, Option<String>>(18)?
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default(),
+        best_map: r.get(19)?,
     })
 }
 
@@ -340,9 +373,13 @@ pub fn epochs(conn: &Connection, run_id: &str) -> AppResult<Vec<Epoch>> {
     let mut out = Vec::new();
     for row in rows {
         let (epoch, metrics) = row?;
+        let mut metrics: serde_json::Map<String, serde_json::Value> =
+            serde_json::from_str(&metrics).unwrap_or_default();
+        let per_class = metrics.remove("per_class");
         out.push(Epoch {
             epoch,
-            metrics: serde_json::from_str(&metrics).unwrap_or_default(),
+            metrics,
+            per_class,
         });
     }
     Ok(out)
