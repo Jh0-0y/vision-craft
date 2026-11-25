@@ -10,9 +10,6 @@ export async function getWorkspace() {
   return call<WorkspaceStatus>("get_workspace");
 }
 
-export async function createDefaultWorkspace() {
-  return call<WorkspaceStatus>("create_default_workspace");
-}
 
 /** Open Project…: only an existing project opens. `null` when the user cancels the picker. */
 export async function pickWorkspace() {
@@ -33,9 +30,9 @@ export async function newProject({
   return call<WorkspaceStatus>("new_project", { location, name });
 }
 
-/** New Project's default Location: the one set in Settings, else `~/VisionCraft`. */
+/** New Project's Location: the last one used or set in Settings; null until one is picked. */
 export async function projectLocation() {
-  return call<string>("project_location");
+  return call<string | null>("project_location");
 }
 
 /** `null` when the user cancels the picker. */

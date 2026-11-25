@@ -37,17 +37,6 @@ pub fn get_workspace(state: State<AppState>) -> AppResult<WorkspaceStatus> {
     super::status(&state.db.lock().unwrap(), &state.workspace)
 }
 
-/// First-run default: `~/Documents/VisionCraft`.
-#[tauri::command]
-pub fn create_default_workspace(app: AppHandle) -> AppResult<WorkspaceStatus> {
-    let dir = app
-        .path()
-        .document_dir()
-        .map_err(|e| AppError::InvalidInput(e.to_string()))?
-        .join("VisionCraft");
-    switch_to(&app, &dir)
-}
-
 /// Open Project… (native folder picker, run from Rust so the page gets no dialog/fs permission).
 /// Only an existing project opens; New Project makes new ones. `None` when the user cancels.
 /// Async so the blocking dialog stays off the main thread.
@@ -67,27 +56,25 @@ pub fn open_project(app: AppHandle, path: String) -> AppResult<WorkspaceStatus> 
     switch(&app, super::open_existing(Path::new(&path))?)
 }
 
-/// New Project's Create (UI-05): `<location>/<name>`, then open it.
+/// New Project's Create (UI-05): `<location>/<name>`, then open it. The location is kept as the
+/// next New Project's (the same value as Settings › Project "New Projects Location").
 #[tauri::command]
 pub fn new_project(app: AppHandle, location: String, name: String) -> AppResult<WorkspaceStatus> {
     refuse_busy(&app)?;
-    switch(&app, super::create_project(Path::new(&location), &name)?)
+    let opened = switch(&app, super::create_project(Path::new(&location), &name)?)?;
+    let state = app.state::<AppState>();
+    app_settings::set(&state.db.lock().unwrap(), LOCATION_KEY, &location)?;
+    Ok(opened)
 }
 
 /// App DB key: Settings › Project "New Projects Location" (UI-62).
 const LOCATION_KEY: &str = "project_location";
 
-/// New Project's default Location: the one set in Settings, else `~/VisionCraft`.
+/// New Project's Location: the last one used or set in Settings. `None` until the user picks
+/// one: the app never chooses or makes a projects folder itself (decided 2026-11-25).
 #[tauri::command]
-pub fn project_location(app: AppHandle, state: State<AppState>) -> AppResult<String> {
-    if let Some(p) = app_settings::get(&state.db.lock().unwrap(), LOCATION_KEY)? {
-        return Ok(p);
-    }
-    let home = app
-        .path()
-        .home_dir()
-        .map_err(|e| AppError::InvalidInput(e.to_string()))?;
-    Ok(home.join("VisionCraft").to_string_lossy().into_owned())
+pub fn project_location(state: State<AppState>) -> AppResult<Option<String>> {
+    app_settings::get(&state.db.lock().unwrap(), LOCATION_KEY)
 }
 
 /// Settings › Project "Change…": picks and keeps the New Projects Location. `None` when cancelled.
@@ -160,7 +147,7 @@ fn pick_folder(app: &AppHandle) -> Option<PathBuf> {
 
 /// Opening a workspace sweeps its leftovers (model `.scrub.tmp`, copies, job folders) and a
 /// running job records into the open one, so neither may happen under a job or an import (P5 review).
-fn refuse_busy(app: &AppHandle) -> AppResult<()> {
+pub(crate) fn refuse_busy(app: &AppHandle) -> AppResult<()> {
     if app.state::<crate::domain::job::Runner>().busy()
         || app
             .state::<crate::domain::dataset::commands::Imports>()
@@ -170,11 +157,6 @@ fn refuse_busy(app: &AppHandle) -> AppResult<()> {
         return Err(AppError::JobBusy);
     }
     Ok(())
-}
-
-fn switch_to(app: &AppHandle, dir: &std::path::Path) -> AppResult<WorkspaceStatus> {
-    refuse_busy(app)?;
-    switch(app, super::open_or_create(dir)?)
 }
 
 fn switch(app: &AppHandle, ws: super::Workspace) -> AppResult<WorkspaceStatus> {

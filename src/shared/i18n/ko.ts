@@ -29,6 +29,7 @@ export const ko: Dict = {
     reveal: "Finder에서 보기",
     revealWin: "탐색기에서 보기",
     newLocation: "새 프로젝트 위치",
+    noLocation: "정하지 않음",
     change: "바꾸기…",
     locationHelp:
       "동기화 폴더(iCloud Drive·Dropbox)나 네트워크 드라이브는 피하세요.",
@@ -103,7 +104,6 @@ export const ko: Dict = {
     changeNote: "작업 폴더를 바꾸면 그 폴더를 다시 엽니다.",
     firstRunTitle: "작업 폴더를 골라 주세요",
     firstRunBody: "VisionCraft는 데이터셋, 라벨, 모델을 한 폴더에 모아 둡니다.",
-    defaultLocation: "문서 › VisionCraft",
     createHere: "이 위치에 만들기",
     pickOther: "다른 폴더 고르기…",
     openExisting: "이미 있는 작업 폴더 열기…",
@@ -137,6 +137,8 @@ export const ko: Dict = {
     location: "위치",
     choose: "고르기…",
     willMake: "이 폴더를 만듭니다:",
+    noLocation: "위치를 고르세요",
+    pickLocation: "프로젝트를 만들 폴더를 고르세요.",
     syncNote:
       "iCloud Drive·Dropbox 같은 동기화 폴더나 네트워크 드라이브는 피하세요. 프로젝트 DB가 깨질 수 있습니다.",
     startWith: "시작",

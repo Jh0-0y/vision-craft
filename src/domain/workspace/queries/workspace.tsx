@@ -5,7 +5,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Dataset } from "@/domain/dataset/apis/dataset.dto";
 import {
   changeProjectLocation,
-  createDefaultWorkspace,
   forgetRecentProject,
   getWorkspace,
   listHiddenDatasets,
@@ -54,18 +53,6 @@ export function useWorkspace() {
   return { workspace: data, isLoading, retry: refetch, isRetrying: isFetching };
 }
 
-export function useCreateDefaultWorkspace() {
-  const queryClient = useQueryClient();
-
-  const { mutate, isPending } = useMutation<WorkspaceStatus, AppError>({
-    mutationKey: ["workspace", "createDefault"],
-    mutationFn: createDefaultWorkspace,
-    onSuccess: (data) => queryClient.setQueryData(WORKSPACE_QUERY_KEY, data),
-  });
-
-  return { createDefault: mutate, isLoading: isPending };
-}
-
 /** Open Project…, a Recent row and New Project all switch the open project. */
 function useSwitch<V>(
   key: string,
@@ -80,6 +67,8 @@ function useSwitch<V>(
       if (data) {
         queryClient.setQueryData(WORKSPACE_QUERY_KEY, data);
         void queryClient.invalidateQueries({ queryKey: RECENT_QUERY_KEY });
+        // New Project keeps its location for the next one.
+        void queryClient.invalidateQueries({ queryKey: LOCATION_QUERY_KEY });
       }
     },
   });
@@ -108,7 +97,7 @@ export function useNewProject() {
 
 export function useProjectLocation() {
   // Read again on each open: Settings › Project may have changed it in the other window.
-  const { data } = useQuery<string>({
+  const { data } = useQuery<string | null>({
     queryKey: LOCATION_QUERY_KEY,
     queryFn: projectLocation,
     staleTime: 0,

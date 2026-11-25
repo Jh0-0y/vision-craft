@@ -127,6 +127,8 @@ pub fn delete_component(
     if downloads.running.lock().unwrap().contains(&name) {
         return Err(AppError::Downloading);
     }
+    // A job or a video import may be using FFmpeg or the weight right now.
+    crate::domain::workspace::commands::refuse_busy(&app)?;
     let c = find(&app, &name)?;
     super::remove(&state.db.lock().unwrap(), &data_dir(&app)?, &c)
 }

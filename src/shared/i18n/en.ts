@@ -28,6 +28,7 @@ export const en = {
     reveal: "Reveal in Finder",
     revealWin: "Show in Explorer",
     newLocation: "New Projects Location",
+    noLocation: "Not set",
     change: "Change…",
     locationHelp:
       "Avoid sync folders (iCloud Drive, Dropbox) and network drives.",
@@ -103,7 +104,6 @@ export const en = {
     firstRunTitle: "Choose a workspace folder",
     firstRunBody:
       "VisionCraft keeps your datasets, labels and models in one folder.",
-    defaultLocation: "Documents › VisionCraft",
     createHere: "Create Here",
     pickOther: "Choose Another Folder…",
     openExisting: "Open Existing Workspace…",
@@ -138,6 +138,8 @@ export const en = {
     location: "Location",
     choose: "Choose…",
     willMake: "Makes this folder:",
+    noLocation: "Choose a location",
+    pickLocation: "Choose the folder to make the project in.",
     syncNote:
       "Avoid sync folders like iCloud Drive or Dropbox and network drives. The project database can break there.",
     startWith: "Start With",

@@ -93,7 +93,6 @@ pub fn run() {
             settings::commands::set_flag,
             settings::commands::open_licenses,
             workspace::commands::get_workspace,
-            workspace::commands::create_default_workspace,
             workspace::commands::pick_workspace,
             workspace::commands::open_project,
             workspace::commands::new_project,

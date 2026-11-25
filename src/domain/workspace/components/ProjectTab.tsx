@@ -55,7 +55,7 @@ export default function ProjectTab() {
         <span className={styles.lab}>{s.newLocation}</span>
         <div className={styles.ctl}>
           <div className={styles.pathRow}>
-            <Path value={location ?? " "} />
+            <Path value={location ?? (location === null ? s.noLocation : " ")} />
             <Button busy={isChanging} onClick={change}>
               {s.change}
             </Button>

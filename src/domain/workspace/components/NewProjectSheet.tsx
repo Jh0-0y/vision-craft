@@ -85,19 +85,30 @@ export default function NewProjectSheet({
         label={p.location}
         help={
           <>
-            {p.willMake}{" "}
-            <span className={styles.pathLine} data-selectable>
-              {location}
-              {sep}
-              {name.trim()}
-            </span>
+            {location ? (
+              <>
+                {p.willMake}{" "}
+                <span className={styles.pathLine} data-selectable>
+                  {location}
+                  {sep}
+                  {name.trim()}
+                </span>
+              </>
+            ) : (
+              p.pickLocation
+            )}
             <br />
             {p.syncNote}
           </>
         }
       >
         <div className={styles.location}>
-          <TextInput icon="folder" value={location} readOnly />
+          <TextInput
+            icon="folder"
+            value={location}
+            placeholder={p.noLocation}
+            readOnly
+          />
           <Button
             busy={isPicking}
             onClick={() =>
