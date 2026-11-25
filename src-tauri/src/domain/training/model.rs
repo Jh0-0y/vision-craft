@@ -175,6 +175,8 @@ pub struct SetImageItem {
     pub background: Option<String>,
     /// Tiles that go into the folder; `None` when the set isn't tiled.
     pub tiles: Option<u32>,
+    /// Classes of its chosen-class boxes as they were when the set was made, one per box.
+    pub class_ids: Vec<String>,
 }
 
 /// Numbers the sheet shows before a set is made: what the chosen classes give, the Background

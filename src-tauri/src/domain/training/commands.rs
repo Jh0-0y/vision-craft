@@ -68,6 +68,17 @@ pub fn delete_training_set(state: State<AppState>, id: String) -> AppResult<()> 
 }
 
 /// Links originals and writes labels off the main thread; the DB is locked only briefly.
+/// `NeedsCopy` when building this set can only copy the originals (asked before the sheet closes).
+#[tauri::command]
+pub fn check_training_set_copy(
+    state: State<AppState>,
+    id: String,
+) -> AppResult<Option<super::files::BuildResult>> {
+    with_conn(&state.workspace, |ws, c| {
+        super::files::copy_check(&ws.root, c, &id)
+    })
+}
+
 #[tauri::command]
 pub async fn build_training_set_files(
     app: AppHandle,

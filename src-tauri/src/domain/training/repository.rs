@@ -296,6 +296,7 @@ pub fn set_items(conn: &Connection, set_id: &str, tiled: bool) -> AppResult<Vec<
             },
             background: r.get(2)?,
             tiles: tiled.then_some(r.get(3)?),
+            class_ids: Vec::new(),
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)

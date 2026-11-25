@@ -1,6 +1,11 @@
 import { useEffect, useState } from "react";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 
 import {
   buildTrainingSetFiles,
@@ -78,6 +83,8 @@ export function useTrainingSetPreview(session: string, form: NewTrainingSet) {
     queryKey: ["training", session, "preview", { ...form, name: "" }],
     queryFn: () => previewTrainingSet(form),
     enabled: form.classIds.length > 0,
+    // Typing keeps the last numbers instead of blanking them.
+    placeholderData: keepPreviousData,
   });
   return { preview: data, error, isFetching };
 }

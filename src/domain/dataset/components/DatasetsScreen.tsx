@@ -241,11 +241,16 @@ export default function DatasetsScreen({
   );
   /** UI-16 Get Now: the run that starts once the engine is in. */
   const afterEngine = useRef<{ n: NewAutolabel; label: string } | null>(null);
+  /** UI-32 Get Now: New Training Set's Create, run once the engine is in. */
+  const afterEngineSet = useRef<(() => void) | null>(null);
   const engineInstall = useEngineInstall(
     useCallback(
       (e: { error: AppError | null }) => {
         // A failed install drops the waiting run (the failure is in the inbox).
-        if (e.error) afterEngine.current = null;
+        if (e.error) {
+          afterEngine.current = null;
+          afterEngineSet.current = null;
+        }
         if (!e.error) {
           notify({ tone: "ok", icon: "cpu", title: t.install.doneEngine });
         } else if (e.error.code !== "CANCELLED") {
@@ -261,6 +266,8 @@ export default function DatasetsScreen({
   );
   const engineReady = !!engine?.installed && !engine.updateNeeded;
   const startAfterEngine = useEffectEvent(() => {
+    afterEngineSet.current?.();
+    afterEngineSet.current = null;
     const next = afterEngine.current;
     afterEngine.current = null;
     if (!next) return;
@@ -614,8 +621,24 @@ export default function DatasetsScreen({
               creating={creatingSet}
               onCreating={setCreatingSet}
               engineReady={engineReady}
+              engineInstalling={engineInstall.line !== null}
+              engineSize={
+                engine?.downloadBytes ? formatBytes(engine.downloadBytes) : ""
+              }
+              onGetEngine={(then) => {
+                afterEngineSet.current = then;
+                engineInstall.install(engine?.installed?.variant);
+                toast({ tone: "info", title: t.autolabel.engineGetting });
+              }}
+              onViewComponents={() => setPage("install")}
               onNeedEngine={() => setMissing("data")}
-              onOpenImages={() => setTab("images")}
+              onReviewImages={() => showList("nr", undefined, true)}
+              onOpenOriginal={(id) => showList("all", [id], true)}
+              onOpenTraining={() => setTab("train")}
+              onStartTraining={() => {
+                setTab("train");
+                setStartingRun(true);
+              }}
             />
           ) : selected && tab === "classes" ? (
             <ClassesPage

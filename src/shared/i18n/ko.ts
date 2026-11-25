@@ -798,6 +798,150 @@ export const ko: Dict = {
     doneComponent: (name: string) => `${name}을(를) 받았습니다`,
   },
   trainingSets: {
+    detail: {
+      startTraining: "학습 시작",
+      failedTitle: "만들지 못했습니다",
+      failedText: "디스크에 쓰지 못했습니다. 다시 만들어 보세요.",
+      goneTitle: "만든 파일이 없습니다",
+      goneText:
+        "파일을 지웠거나 아직 만들지 않았습니다. 기록대로 다시 만듭니다.",
+      tileOff: "Tile 끔",
+      bgOff: "Background 끔",
+      bg: (
+        n: string,
+        unit: string,
+        picked: number,
+        auto: boolean,
+        tiled: boolean,
+      ) =>
+        `Background ${n}${unit}` +
+        (picked > 0 && auto
+          ? tiled
+            ? "(직접 고른 원본의 빈 타일 먼저, 나머지 자동)"
+            : `(직접 ${picked}, 나머지 자동)`
+          : picked > 0
+            ? `(직접 ${picked})`
+            : "(자동)"),
+      bgOf: (n: string, unit: string) => `Background ${n}${unit}`,
+      boxes: "박스",
+      boxUnit: "개",
+      originals: "원본",
+      toTiles: (reviewedOnly: boolean) =>
+        reviewedOnly ? "검수된 이미지 → 타일" : "이미지 → 타일",
+      noVal: (name: string) => `${name}: val에 박스 0개`,
+      trainings: (n: number) => `학습 ${n}회`,
+      split: "train / val",
+      kinds: { all: "전체", objects: "객체", background: "Background" },
+      classFilter: "클래스",
+      classAll: "클래스: 전체",
+      noMatch: "이 거르기에 맞는 이미지가 없습니다",
+      boxN: (n: number) => `박스 ${n}`,
+      tilesN: (n: number) => `타일 ${n}개`,
+      image: "이미지",
+      asMade: "만든 때의 라벨 그대로입니다(지금 라벨을 고쳐도 안 바뀜).",
+      openOriginal: "원본 열기",
+    },
+    built: "만들었습니다",
+    buildFailed: (name: string) => `${name}을(를) 만들지 못했습니다`,
+    startTraining: "학습 시작…",
+    export: "내보내기…",
+    duplicate: "복제",
+    deleted: "지웠습니다",
+    deletedText: (name: string, size: string) =>
+      `${name} · ${size}를 비웠습니다.`,
+    today: (time: string) => `오늘 ${time}`,
+    noReviewedTitle: "먼저 이미지를 검수하세요",
+    noReviewedText:
+      "학습 데이터는 검수된 이미지로만 만듭니다. 지금 검수된 이미지가 0장입니다.",
+    reviewImages: "이미지 검수하기",
+    tilesN: (n: string) => `타일 ${n}개`,
+    imagesN: (n: string) => `${n}장`,
+    listHint:
+      "줄을 누르면 만든 결과(train·val에 들어간 이미지와 박스)를 봅니다. 만들어도 원본 이미지·라벨은 바뀌지 않습니다.",
+    inUseTitle: "지울 수 없습니다",
+    inUseText: (n: number) => `학습 기록 ${n}개가 이 학습 데이터를 씁니다.`,
+    sheet: {
+      title: "새 학습 데이터",
+      unchanged: "만들어도 원본 이미지·라벨은 바뀌지 않습니다.",
+      name: "이름",
+      data: "데이터",
+      allClasses: "모든 클래스",
+      allWord: "전체",
+      dataHelp: (n: string, reviewedOnly: boolean) =>
+        `고른 클래스가 있는 ${reviewedOnly ? "검수된 " : ""}이미지 ${n}장`,
+      noClass: "클래스를 하나 이상 고르세요.",
+      noImages: (reviewedOnly: boolean) =>
+        reviewedOnly
+          ? "검수한 이미지가 없습니다 — 고른 클래스가 있는 검수된 이미지 0장"
+          : "고른 클래스가 있는 이미지가 없습니다",
+      split: "나누기",
+      trainShare: "train 비율",
+      splitHelp: "val은 학습에 쓰지 않고 점수를 재는 데만 씁니다.",
+      tiling: "타일",
+      tileHelp: "큰 사진을 잘라서 학습합니다. 작은 물체가 많을 때 씁니다.",
+      tileExample: "예: 1920×1080px 사진 한 장 →",
+      tileAxes: (x: number, y: number, n: number) =>
+        `가로 ${x} × 세로 ${y} = 타일 ${n}개.`,
+      tileEdge: "끝에 남는 부분은 마지막 타일을 안쪽으로 당겨 맞춥니다.",
+      tileBad:
+        "Tile Size는 320~1280 사이 32의 배수, Overlap은 0~50으로 넣으세요.",
+      tileCount: (images: string, tiles: string) =>
+        `${images}장 → 타일 ${tiles}개. 아래 숫자는 모두 타일로 셉니다.`,
+      bgHelp:
+        "물체가 없는 사진을 박스 없이 넣어 엉뚱한 곳을 잡는 실수를 줄입니다.",
+      addBg: "Background 넣기",
+      pick: "직접 고르기…",
+      pickedNone: "고른 것 없음",
+      picked: (n: string, tile: boolean) =>
+        tile ? `${n}장 고름 (원본 ${n}장의 빈 타일)` : `${n}장 고름`,
+      autoFill: "나머지를 자동으로 채우기",
+      upTo: (tile: boolean) => (tile ? "학습 타일의" : "학습 이미지의"),
+      autoPct: "Background 비율",
+      upToEnd: "%까지",
+      pickedPlusAuto: (picked: string, auto: string) =>
+        `(직접 ${picked} + 자동 ${auto})`,
+      short: (n: string, unit: string) =>
+        `후보가 ${n}${unit}뿐이라 ${n}${unit}만 넣습니다`,
+      autoHelp:
+        "자동: 다른 물체만 있는 사진과 아무것도 없는 사진을 반씩, 여러 동영상·구간에서 고루 뽑습니다.",
+      advanced: "고급",
+      reviewedOnly: "검수된 이미지만",
+      withNotReviewed: "미검수 포함",
+      summary: (train: string, val: string, total: string, unit: string) =>
+        `train ${train} · val ${val} · 합계 ${total}${unit}`,
+      summaryBg: (n: string, unit: string) => `Background ${n}${unit} 포함`,
+      imagesUnit: "장",
+      tilesUnit: "개",
+      waitEngine: "엔진을 받은 뒤 만듭니다",
+      engineTitle: "Training Engine이 필요합니다",
+      engineText: (size: string) =>
+        `타일 자르기는 학습 엔진으로 합니다. 받으면 바로 만듭니다${size ? `(${size})` : ""}.`,
+      viewComponents: "구성 요소 보기",
+      getNow: (size: string) => (size ? `지금 받기 · ${size}` : "지금 받기"),
+    },
+    pick: {
+      title: "Background 직접 고르기",
+      sub: (n: string) =>
+        `고른 클래스가 없는 검수된 이미지 ${n}장. 체크한 이미지가 Background로 들어갑니다. 라벨은 그대로입니다.`,
+      all: "전체",
+      empty: "비어 있음",
+      other: "다른 클래스",
+      checked: "체크함",
+      past: "지난 목록 가져오기",
+      pastHead:
+        "지난 학습 데이터의 직접 고른 목록 (이번 후보에 있는 것만 더함)",
+      pastNone: "직접 고른 것 없음",
+      pastCount: (n: string) => `직접 고른 ${n}장`,
+      count: (n: string) => `${n}장 고름`,
+      fill: (n: string) =>
+        `"나머지를 자동으로 채우기"가 켜져 있으면 모자란 ${n}장을 자동으로 채웁니다`,
+      reset: "되돌리기",
+      done: "완료",
+      emptyLabel: "비어 있음",
+      noneTitle: "고른 클래스가 없는 검수된 이미지가 없습니다",
+      noneText: (names: string) =>
+        `고른 클래스(${names})가 모든 검수된 이미지에 있습니다. 자동으로 채우기도 넣을 것이 없습니다.`,
+    },
     reviewedOnly: "검수된 이미지만",
     reviewedOnlySub: (reviewed: number, unreviewed: number) =>
       `검수됨 ${reviewed.toLocaleString("ko-KR")}장. 끄면 미검수 ${unreviewed.toLocaleString("ko-KR")}장도 들어갑니다.`,
@@ -811,8 +955,11 @@ export const ko: Dict = {
     newSet: "새 학습 데이터",
     emptyTitle: "학습 데이터가 없습니다",
     emptyText:
-      "데이터셋의 지금 라벨로 학습에 쓸 데이터를 만듭니다. 만든 뒤에는 고칠 수 없고, 고칠 것은 데이터셋에서 고칩니다.",
+      "학습할 클래스를 고르면 검수된 이미지로 train/val을 나눠 만듭니다. 원본은 바뀌지 않습니다.",
     cols: {
+      classes: "클래스",
+      size: "크기",
+      created: "만든 때",
       name: "이름",
       images: "이미지",
       split: "train / val",
@@ -827,13 +974,10 @@ export const ko: Dict = {
     rebuild: "다시 만들기",
     menu: (name: string) => `${name} 메뉴`,
     chip: {
-      new: "방금 만듦",
+      new: "새",
       building: "만드는 중",
       failed: "만들지 못함",
-      changed: (n: number) =>
-        n > 0
-          ? `데이터셋이 바뀌었음 · 라벨 바뀐 이미지 ${n}`
-          : "데이터셋이 바뀌었음",
+      changed: (n: number) => (n > 0 ? `바뀜 ${n}장` : "바뀜"),
       runs: (n: number) => `학습 ${n}회에 씀`,
       missing: (n: number) => `원본 ${n}장 없음 · 다시 만들 수 없음`,
     },
@@ -849,7 +993,8 @@ export const ko: Dict = {
       `타일 PNG와 YOLO 폴더 ${size}를 지웁니다. 기록(나누기, 타일 설정, 번호표)은 남고, 필요할 때 같은 파일을 다시 만듭니다.`,
     deleteFilesConfirm: (size: string) => `${size} 지우기`,
     deleteSetTitle: (name: string) => `${name}을(를) 지울까요?`,
-    deleteSetText: "기록과 파일을 지웁니다. 데이터셋은 그대로입니다.",
+    deleteSetText: (size: string) =>
+      `만든 이미지·라벨 파일(${size})을 지웁니다. 원본 이미지와 라벨은 그대로입니다. 되돌릴 수 없습니다.`,
     deleteSetConfirm: "지우기",
     cancel: "취소",
     sheetTitle: "새 학습 데이터",
@@ -914,7 +1059,7 @@ export const ko: Dict = {
     stepStopped: "멈춤",
     toList: "학습 데이터 목록",
     retry: "다시 시도",
-    copyTitle: "원본을 복사할까요?",
+    copyTitle: "원본을 복사합니다",
     copyText: (needed: string, free: string) =>
       `이 디스크에서는 원본을 연결할 수 없어 복사해야 합니다. 필요한 공간 약 ${needed}, 남은 공간 ${free}.`,
     copyConfirm: "복사해서 만들기",

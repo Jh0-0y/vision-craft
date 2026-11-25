@@ -1,15 +1,19 @@
 import { useState } from "react";
 
-import BuildView from "@/domain/training/components/BuildView";
+import { Menu } from "@tauri-apps/api/menu";
+
 import NewSetSheet from "@/domain/training/components/NewSetSheet";
 import SetDetail from "@/domain/training/components/SetDetail";
 import styles from "@/domain/training/components/TrainingSets.module.css";
 import type { Dataset } from "@/domain/dataset/apis/dataset.dto";
+import { checkTrainingSetCopy } from "@/domain/training/apis/training";
 import type {
   NewTrainingSet,
   SetItem,
+  TrainingSet,
 } from "@/domain/training/apis/training.dto";
 import { useClasses } from "@/domain/labeling/queries/labeling";
+import { swatch } from "@/domain/labeling/components/ClassPanel";
 import {
   useBuildFiles,
   useCreateTrainingSet,
@@ -20,107 +24,211 @@ import {
 } from "@/domain/training/queries/training";
 import type { AppError } from "@/shared/api/common.dto";
 import Button, { IconButton } from "@/shared/components/ui/Button";
+import { Badge } from "@/shared/components/ui/Chip";
 import Dialog from "@/shared/components/ui/Dialog";
-import { EmptyState } from "@/shared/components/ui/Feedback";
+import {
+  EmptyState,
+  ProgressBar,
+  Skeleton,
+} from "@/shared/components/ui/Feedback";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 import { useStore } from "@/shared/store/rootStore";
 import { formatBytes } from "@/utils/bytes";
 import { errorMessage } from "@/utils/errorMessage";
 import { buildNeedsEngine, canBuild, setChips } from "@/utils/trainingSet";
 
-import { Menu } from "@tauri-apps/api/menu";
-
-type View =
-  | { kind: "list" }
-  | { kind: "detail"; id: string }
-  | { kind: "build"; id: string; error: string | null };
-
 type Confirm =
-  | { kind: "files" | "set"; item: SetItem }
-  | { kind: "copy"; id: string; needed: number; free: number };
+  | { kind: "files" | "set" | "inUse"; item: SetItem }
+  /** `sheet`: asked over New Training Set before it closes (Cancel drops the new record). */
+  | {
+      kind: "copy";
+      id: string;
+      name: string;
+      needed: number;
+      free: number;
+      sheet: boolean;
+    };
 
-/** F4 training data (S08–S10) of one dataset. */
+/** UI-27~28a: the project's Training Sets, New Training Set and the made result. */
 export default function TrainingSetsPage({
   session,
   dataset,
   creating,
   onCreating,
   engineReady,
+  engineInstalling,
+  engineSize,
+  onGetEngine,
+  onViewComponents,
   onNeedEngine,
-  onOpenImages,
+  onReviewImages,
+  onOpenOriginal,
+  onStartTraining,
+  onOpenTraining,
 }: Readonly<{
   session: string;
   dataset: Dataset;
   creating: boolean;
   onCreating: (v: boolean) => void;
   engineReady: boolean;
+  engineInstalling: boolean;
+  engineSize: string;
+  /** Installs the engine; `then` runs once it is in. */
+  onGetEngine: (then: () => void) => void;
+  onViewComponents: () => void;
   onNeedEngine: () => void;
-  onOpenImages: () => void;
+  /** Images with the Not Reviewed filter, at its first image (UI-27 ①). */
+  onReviewImages: () => void;
+  onOpenOriginal: (imageId: string) => void;
+  onStartTraining: () => void;
+  onOpenTraining: () => void;
 }>) {
   const { t, locale } = useI18n();
   const ts = t.trainingSets;
-  const { sets } = useTrainingSets(session, dataset.id);
+  const { sets, isLoading } = useTrainingSets(session, dataset.id);
   const defaults = useTrainingDefaults();
   const create = useCreateTrainingSet(session);
-  const classIds = useClasses(session, dataset.id).classes.map((c) => c.id);
+  const { classes } = useClasses(session, dataset.id);
   const files = useBuildFiles(session);
   const deleteFiles = useDeleteSetFiles(session);
   const deleteSet = useDeleteSet(session);
-  const [view, setView] = useState<View>({ kind: "list" });
+  const [detail, setDetail] = useState<string | null>(null);
+  const [from, setFrom] = useState<TrainingSet | null>(null);
+  const [checking, setChecking] = useState(false);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
-  // "Just made" is judged against when the page opened.
+  const [deleting, setDeleting] = useState<string | null>(null);
+  /** Sets whose result was opened: their "new" chip goes. */
+  const [seen, setSeen] = useState<Set<string>>(new Set());
   const [now] = useState(() => Date.now());
   const toast = useStore((s) => s.toast);
+  const notify = useStore((s) => s.notify);
   const showError = (e: AppError) =>
     toast({ tone: "err", title: errorMessage(e, t.errors) });
+  const fmt = (n: number) => n.toLocaleString(locale);
 
-  const build = (item: SetItem | { id: string }, allowCopy = false) => {
-    const id = "set" in item ? item.set.id : item.id;
-    const tile = sets.find((s) => s.set.id === id)?.set.tile ?? null;
-    if (buildNeedsEngine(tile) && !engineReady) {
-      onNeedEngine();
-      return;
-    }
-    setView({ kind: "build", id, error: null });
+  const open = (id: string) => {
+    setSeen((s) => new Set(s).add(id));
+    setDetail(id);
+  };
+  const closeSheet = () => {
+    create.reset();
+    setFrom(null);
+    onCreating(false);
+  };
+
+  const build = (id: string, name: string, allowCopy: boolean) => {
     files.build({ id, allowCopy }).then(
       (r) => {
         if (r.kind === "needsCopy") {
-          setView({ kind: "list" });
-          setConfirm({ kind: "copy", id, needed: r.needed, free: r.free });
-        } else {
-          setView({ kind: "detail", id });
+          setConfirm({
+            kind: "copy",
+            id,
+            name,
+            needed: r.needed,
+            free: r.free,
+            sheet: false,
+          });
+          return;
         }
+        // In the app only: no OS notification for a set (UI-28 ⑥).
+        notify(
+          {
+            tone: "ok",
+            icon: "list-checks",
+            title: ts.built,
+            text: name,
+            actions: [{ label: ts.open, primary: true, run: () => open(id) }],
+          },
+          { os: false },
+        );
       },
       (e: AppError) => {
         if (e.code === "ENGINE_MISSING") {
-          setView({ kind: "list" });
           onNeedEngine();
-        } else {
-          setView({ kind: "build", id, error: errorMessage(e, t.errors) });
+          return;
         }
+        notify(
+          {
+            tone: "err",
+            icon: "list-checks",
+            title: ts.buildFailed(name),
+            text: errorMessage(e, t.errors),
+          },
+          { os: false },
+        );
       },
     );
   };
 
+  const buildAgain = (item: SetItem) => {
+    if (buildNeedsEngine(item.set.tile) && !engineReady) {
+      onNeedEngine();
+      return;
+    }
+    build(item.set.id, item.set.name, false);
+  };
+
+  // Create: the copy question comes over the sheet; otherwise the sheet closes and the row builds.
   const onCreate = (n: NewTrainingSet) => {
-    create.create(n).then(
-      (s) => {
-        onCreating(false);
-        create.reset();
-        build({ id: s.id });
-      },
-      () => {},
-    );
+    setChecking(true);
+    create
+      .create(n)
+      .then(async (s) => {
+        const ask = await checkTrainingSetCopy(s.id);
+        if (ask?.kind === "needsCopy") {
+          setConfirm({
+            kind: "copy",
+            id: s.id,
+            name: s.name,
+            needed: ask.needed,
+            free: ask.free,
+            sheet: true,
+          });
+          return;
+        }
+        closeSheet();
+        build(s.id, s.name, false);
+      })
+      .catch(showError)
+      .finally(() => setChecking(false));
+  };
+
+  const remove = (item: SetItem) => {
+    setDeleting(item.set.id);
+    deleteSet(item.set.id)
+      .then(() => {
+        if (detail === item.set.id) setDetail(null);
+        toast({
+          tone: "ok",
+          title: ts.deleted,
+          text: ts.deletedText(item.set.name, formatBytes(item.bytes)),
+        });
+      }, showError)
+      .finally(() => setDeleting(null));
+  };
+
+  const duplicate = (set: TrainingSet) => {
+    setFrom(set);
+    onCreating(true);
   };
 
   const rowMenu = async (item: SetItem) => {
     const busy = item.set.files === "building";
     const menu = await Menu.new({
       items: [
+        { id: "open", text: ts.open, action: () => open(item.set.id) },
         {
-          id: "open",
-          text: ts.open,
-          action: () => setView({ kind: "detail", id: item.set.id }),
+          id: "train",
+          text: ts.startTraining,
+          enabled: item.set.files === "ready",
+          action: onStartTraining,
+        },
+        // shortcut: no export command yet; the save dialog comes with it (designer/PM).
+        { id: "export", text: ts.export, enabled: false },
+        {
+          id: "dup",
+          text: ts.duplicate,
+          action: () => duplicate(item.set),
         },
         {
           id: "files",
@@ -128,198 +236,260 @@ export default function TrainingSetsPage({
           enabled: item.set.files === "ready" || item.set.files === "failed",
           action: () => setConfirm({ kind: "files", item }),
         },
+        { item: "Separator" as const },
         {
           id: "set",
           text: ts.deleteSet,
-          enabled: !busy && item.runs === 0,
-          action: () => setConfirm({ kind: "set", item }),
+          enabled: !busy,
+          action: () =>
+            setConfirm({ kind: item.runs > 0 ? "inUse" : "set", item }),
         },
       ],
     });
     await menu.popup();
   };
 
-  const current =
-    view.kind !== "list" ? sets.find((s) => s.set.id === view.id) : undefined;
+  const created = (ms: number) => {
+    const d = new Date(ms);
+    return d.toDateString() === new Date().toDateString()
+      ? ts.today(
+          d.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" }),
+        )
+      : d.toLocaleDateString(locale, { month: "long", day: "numeric" });
+  };
+
+  const head = (count: number | null) => (
+    <div className={styles.phead}>
+      <h2>
+        {ts.title}
+        {count !== null && count > 0 && (
+          <small className={`${styles.sub} ${styles.num}`}> {count}</small>
+        )}
+      </h2>
+      <span className={styles.sp} />
+      <Button
+        variant="primary"
+        icon="plus"
+        disabled={dataset.reviewedCount === 0}
+        onClick={() => onCreating(true)}
+      >
+        {ts.newSet}
+      </Button>
+    </div>
+  );
+
+  const current = detail ? sets.find((s) => s.set.id === detail) : undefined;
+  const reviewed = dataset.reviewedCount;
   let body;
-  if (view.kind === "build" && current) {
+  if (current) {
     body = (
-      <BuildView
-        name={current.set.name}
-        train={current.trainImages}
-        val={current.valImages}
-        tiled={current.set.tile !== null}
+      <SetDetail
+        key={current.set.id}
+        session={session}
+        item={current}
+        classes={classes}
         progress={
           files.progress?.setId === current.set.id ? files.progress : null
         }
-        error={view.error}
-        onStop={files.stop}
-        onList={() => setView({ kind: "list" })}
-        onRetry={() => build(current)}
+        onBack={() => setDetail(null)}
+        onDuplicate={() => duplicate(current.set)}
+        onStartTraining={onStartTraining}
+        onOpenTraining={onOpenTraining}
+        onOpenOriginal={onOpenOriginal}
+        onBuildAgain={() => buildAgain(current)}
       />
     );
-  } else if (view.kind === "detail" && current) {
-    body = (
-      <SetDetail
-        session={session}
-        item={current}
-        onBack={() => setView({ kind: "list" })}
-        onFix={onOpenImages}
-      />
-    );
-  } else if (sets.length === 0) {
-    body = (
-      <EmptyState
-        icon="layers"
-        title={ts.emptyTitle}
-        text={ts.emptyText}
-        actions={
-          <Button
-            variant="primary"
-            icon="plus"
-            onClick={() => onCreating(true)}
-          >
-            {ts.newSet}
-          </Button>
-        }
-      />
-    );
-  } else {
-    const total = sets.reduce(
-      (n, s) => n + (s.set.files === "ready" ? s.bytes : 0),
-      0,
-    );
+  } else if (!isLoading && sets.length === 0) {
     body = (
       <>
-        <div className={styles.phead}>
-          <h2>{ts.title}</h2>
-          <span className={`${styles.sub} ${styles.num}`}>
-            {ts.count(sets.length, formatBytes(total))}
-          </span>
-          <span className={styles.sp} />
-          <Button
-            variant="primary"
-            icon="plus"
-            onClick={() => onCreating(true)}
-          >
-            {ts.newSet}
-          </Button>
-        </div>
+        {head(null)}
+        {reviewed === 0 ? (
+          <EmptyState
+            icon="list-checks"
+            title={ts.noReviewedTitle}
+            text={ts.noReviewedText}
+            actions={
+              <Button variant="primary" onClick={onReviewImages}>
+                {ts.reviewImages}
+              </Button>
+            }
+          />
+        ) : (
+          <EmptyState
+            icon="list-checks"
+            title={ts.emptyTitle}
+            text={ts.emptyText}
+            actions={
+              <Button
+                variant="primary"
+                icon="plus"
+                onClick={() => onCreating(true)}
+              >
+                {ts.newSet}
+              </Button>
+            }
+          />
+        )}
+      </>
+    );
+  } else {
+    body = (
+      <>
+        {head(isLoading ? null : sets.length)}
         <div className={styles.pbody}>
           <table className={styles.tbl} aria-label={ts.title}>
             <thead>
               <tr>
                 <th>{ts.cols.name}</th>
-                <th className={styles.r}>{ts.cols.images}</th>
-                <th className={styles.r}>{ts.cols.split}</th>
-                <th className={styles.wideOnly}>{ts.cols.tiles}</th>
-                <th>{ts.cols.files}</th>
-                <th>{ts.cols.state}</th>
-                <th />
+                <th>{ts.cols.classes}</th>
+                <th className={styles.r}>{ts.cols.size}</th>
+                <th className={styles.r}>train / val</th>
+                <th className={`${styles.r} ${styles.wideOnly}`}>Background</th>
+                <th className={styles.wideOnly}>Tile</th>
+                <th>{ts.cols.created}</th>
+                <th className={styles.more} />
               </tr>
             </thead>
             <tbody>
+              {isLoading &&
+                [0, 1, 2].map((i) => (
+                  <tr key={i}>
+                    {[200, 90, 80, 90, 40, 70, 60].map((w, k) => (
+                      <td key={k}>
+                        <Skeleton width={w} />
+                      </td>
+                    ))}
+                    <td />
+                  </tr>
+                ))}
               {sets.map((item) => {
                 const { set } = item;
+                const building = set.files === "building";
+                const chips = setChips(item, now).filter(
+                  (c) =>
+                    c.kind !== "building" &&
+                    c.kind !== "runs" &&
+                    (c.kind !== "new" || !seen.has(set.id)),
+                );
+                const prog =
+                  files.progress?.setId === set.id ? files.progress : null;
+                const pct =
+                  prog?.total && prog.done !== null
+                    ? Math.floor((prog.done / prog.total) * 100)
+                    : null;
+                const names = set.classes.map((c) => c.name);
                 return (
                   <tr
                     key={set.id}
-                    onDoubleClick={() =>
-                      setView({ kind: "detail", id: set.id })
-                    }
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      void rowMenu(item);
+                    }}
                   >
                     <td>
-                      <button
-                        type="button"
-                        className={styles.rowName}
-                        onClick={() => setView({ kind: "detail", id: set.id })}
-                      >
-                        {set.name}
-                      </button>
+                      <span className={styles.fl}>
+                        <button
+                          type="button"
+                          className={styles.rowName}
+                          onClick={() => open(set.id)}
+                        >
+                          {set.name}
+                        </button>
+                        {chips.map((c) =>
+                          c.kind === "new" ? (
+                            <Badge key="new" tone="accent">
+                              {ts.chip.new}
+                            </Badge>
+                          ) : c.kind === "changed" ? (
+                            <Badge key="changed" tone="warn">
+                              {ts.chip.changed(c.labels)}
+                            </Badge>
+                          ) : c.kind === "missing" ? (
+                            <Badge key="missing" tone="err">
+                              {ts.chip.missing(c.count)}
+                            </Badge>
+                          ) : null,
+                        )}
+                        {set.files !== "ready" &&
+                          !building &&
+                          canBuild(item) && (
+                            <Button
+                              className={styles.small}
+                              onClick={() => buildAgain(item)}
+                            >
+                              {ts.rebuild}
+                            </Button>
+                          )}
+                      </span>
+                    </td>
+                    <td>
+                      <span className={styles.fl} title={names.join(", ")}>
+                        {set.classes.map((c) => {
+                          const k = classes.find((x) => x.id === c.classId);
+                          return (
+                            <span
+                              key={c.classId}
+                              className={styles.dot}
+                              style={k ? swatch(k.color) : undefined}
+                            />
+                          );
+                        })}
+                        {names.length > 2 ? names.length : names.join(", ")}
+                      </span>
                     </td>
                     <td className={`${styles.r} ${styles.num}`}>
-                      {(item.trainImages + item.valImages).toLocaleString(
-                        locale,
+                      {building ? (
+                        <span className={styles.fl}>
+                          <span className={styles.rowBar}>
+                            <ProgressBar
+                              value={prog?.done ?? 0}
+                              max={prog?.total ?? 0}
+                              label={ts.chip.building}
+                            />
+                          </span>
+                          {pct === null ? ts.chip.building : `${pct}%`}
+                        </span>
+                      ) : set.files === "failed" ? (
+                        <span className={styles.muted}>{ts.filesFailed}</span>
+                      ) : item.tiles !== null ? (
+                        ts.tilesN(fmt(item.tiles))
+                      ) : (
+                        ts.imagesN(fmt(item.trainImages + item.valImages))
                       )}
                     </td>
                     <td className={`${styles.r} ${styles.num}`}>
-                      {item.trainImages.toLocaleString(locale)} /{" "}
-                      {item.valImages.toLocaleString(locale)}
+                      {building
+                        ? "— / —"
+                        : `${fmt(item.trainImages)} / ${fmt(item.valImages)}`}
+                    </td>
+                    <td
+                      className={`${styles.r} ${styles.num} ${styles.wideOnly}`}
+                    >
+                      {building ? "—" : fmt(item.background)}
                     </td>
                     <td className={`${styles.num} ${styles.wideOnly}`}>
                       {set.tile
-                        ? ts.tileValue(set.tile.size, set.tile.stride)
-                        : ts.none}
+                        ? `${set.tile.size}px · ${set.tile.overlapPct ?? "—"}%`
+                        : "—"}
                     </td>
-                    <td>
-                      {set.files === "ready" ? (
-                        <span className={styles.num}>
-                          {formatBytes(item.bytes)}
-                        </span>
-                      ) : set.files === "building" ? null : (
-                        <>
-                          <span className={styles.muted}>
-                            {set.files === "deleted"
-                              ? ts.filesDeleted
-                              : ts.filesFailed}
-                          </span>
-                          {canBuild(item) && (
-                            <>
-                              {" · "}
-                              <button
-                                type="button"
-                                className={styles.linkb}
-                                onClick={() => build(item)}
-                              >
-                                {ts.rebuild}
-                              </button>
-                            </>
-                          )}
-                        </>
-                      )}
-                    </td>
-                    <td>
-                      <div className={styles.chips}>
-                        {setChips(item, now).map((c) => (
-                          <span
-                            key={c.kind}
-                            className={`${styles.chip} ${
-                              c.kind === "new"
-                                ? styles.ok
-                                : c.kind === "changed" || c.kind === "building"
-                                  ? styles.info
-                                  : c.kind === "failed" || c.kind === "missing"
-                                    ? styles.warn
-                                    : ""
-                            }`}
-                          >
-                            {c.kind === "changed"
-                              ? ts.chip.changed(c.labels)
-                              : c.kind === "runs"
-                                ? ts.chip.runs(c.count)
-                                : c.kind === "missing"
-                                  ? ts.chip.missing(c.count)
-                                  : ts.chip[c.kind]}
-                          </span>
-                        ))}
-                      </div>
-                    </td>
+                    <td className={styles.muted}>{created(set.createdAt)}</td>
                     <td className={styles.r}>
-                      <IconButton
-                        icon="more"
-                        label={ts.menu(set.name)}
-                        onClick={() => void rowMenu(item)}
-                      />
+                      {building || deleting === set.id ? (
+                        <span className={styles.spin} aria-hidden="true" />
+                      ) : (
+                        <IconButton
+                          icon="more"
+                          label={ts.menu(set.name)}
+                          onClick={() => void rowMenu(item)}
+                        />
+                      )}
                     </td>
                   </tr>
                 );
               })}
             </tbody>
           </table>
-          <p className={styles.foot}>
-            <span>{ts.foot1}</span>
-            <span>{ts.foot2}</span>
-          </p>
+          <p className={styles.chint}>{ts.listHint}</p>
         </div>
       </>
     );
@@ -330,17 +500,21 @@ export default function TrainingSetsPage({
       {body}
       {creating && defaults && (
         <NewSetSheet
+          session={session}
           dataset={dataset}
-          classIds={classIds}
+          classes={classes}
           defaults={defaults}
-          suggestedName={`${dataset.name}-v${sets.length + 1}`}
-          pending={create.isPending}
+          from={from}
+          pastSets={sets}
+          pending={create.isPending || checking || confirm?.kind === "copy"}
           error={create.error}
+          engineReady={engineReady}
+          engineInstalling={engineInstalling}
+          engineSize={engineSize}
           onCreate={onCreate}
-          onClose={() => {
-            create.reset();
-            onCreating(false);
-          }}
+          onGetEngine={onGetEngine}
+          onViewComponents={onViewComponents}
+          onClose={closeSheet}
         />
       )}
       {confirm?.kind === "files" && (
@@ -369,21 +543,36 @@ export default function TrainingSetsPage({
         <Dialog
           kind="alert"
           title={ts.deleteSetTitle(confirm.item.set.name)}
-          description={ts.deleteSetText}
+          description={ts.deleteSetText(formatBytes(confirm.item.bytes))}
           onClose={() => setConfirm(null)}
           footer={
             <>
-              <Button onClick={() => setConfirm(null)}>{ts.cancel}</Button>
+              <Button autoFocus onClick={() => setConfirm(null)}>
+                {ts.cancel}
+              </Button>
               <Button
                 variant="destructive"
                 onClick={() => {
                   setConfirm(null);
-                  deleteSet(confirm.item.set.id).catch(showError);
+                  remove(confirm.item);
                 }}
               >
                 {ts.deleteSetConfirm}
               </Button>
             </>
+          }
+        />
+      )}
+      {confirm?.kind === "inUse" && (
+        <Dialog
+          kind="alert"
+          title={ts.inUseTitle}
+          description={ts.inUseText(confirm.item.runs)}
+          onClose={() => setConfirm(null)}
+          footer={
+            <Button variant="primary" onClick={() => setConfirm(null)}>
+              OK
+            </Button>
           }
         />
       )}
@@ -395,16 +584,28 @@ export default function TrainingSetsPage({
             formatBytes(confirm.needed),
             formatBytes(confirm.free),
           )}
-          onClose={() => setConfirm(null)}
+          onClose={() => {
+            // Over the sheet, Cancel drops the record made for the question and goes back to it.
+            if (confirm.sheet) deleteSet(confirm.id).catch(showError);
+            setConfirm(null);
+          }}
           footer={
             <>
-              <Button onClick={() => setConfirm(null)}>{ts.cancel}</Button>
+              <Button
+                onClick={() => {
+                  if (confirm.sheet) deleteSet(confirm.id).catch(showError);
+                  setConfirm(null);
+                }}
+              >
+                {ts.cancel}
+              </Button>
               <Button
                 variant="primary"
                 disabled={confirm.needed > confirm.free}
                 onClick={() => {
                   setConfirm(null);
-                  build({ id: confirm.id }, true);
+                  if (confirm.sheet) closeSheet();
+                  build(confirm.id, confirm.name, true);
                 }}
               >
                 {ts.copyConfirm}

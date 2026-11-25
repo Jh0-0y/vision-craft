@@ -819,6 +819,153 @@ export const en = {
     doneComponent: (name: string) => `${name} downloaded`,
   },
   trainingSets: {
+    detail: {
+      startTraining: "Start Training",
+      failedTitle: "Couldn't make it",
+      failedText: "The files couldn't be written. Try making them again.",
+      goneTitle: "The files aren't there",
+      goneText:
+        "They were deleted or not made yet. They're made again from the record.",
+      tileOff: "Tile off",
+      bgOff: "Background off",
+      bg: (
+        n: string,
+        unit: string,
+        picked: number,
+        auto: boolean,
+        tiled: boolean,
+      ): string =>
+        `Background ${n}${unit}` +
+        (picked > 0 && auto
+          ? tiled
+            ? " (empty tiles of picked originals first, the rest auto)"
+            : ` (${picked} picked, the rest auto)`
+          : picked > 0
+            ? ` (${picked} picked)`
+            : " (auto)"),
+      bgOf: (n: string, unit: string) => `Background ${n}${unit}`,
+      boxes: "Boxes",
+      boxUnit: "",
+      originals: "Originals",
+      toTiles: (reviewedOnly: boolean): string =>
+        reviewedOnly ? "Reviewed images → tiles" : "Images → tiles",
+      noVal: (name: string) => `${name}: no box in val`,
+      trainings: (n: number) => `${n} ${n === 1 ? "training" : "trainings"}`,
+      split: "train / val",
+      kinds: { all: "All", objects: "Objects", background: "Background" },
+      classFilter: "Class",
+      classAll: "Class: All",
+      noMatch: "No image matches this filter",
+      boxN: (n: number) => `${n} ${n === 1 ? "box" : "boxes"}`,
+      tilesN: (n: number) => `${n} tiles`,
+      image: "Image",
+      asMade:
+        "Labels as they were when it was made (later edits don't change it).",
+      openOriginal: "Open Original",
+    },
+    built: "Training data made",
+    buildFailed: (name: string) => `Couldn't make ${name}`,
+    startTraining: "Start Training…",
+    export: "Export…",
+    duplicate: "Duplicate",
+    deleted: "Deleted",
+    deletedText: (name: string, size: string) => `${name} · ${size} freed.`,
+    today: (time: string) => `Today ${time}`,
+    noReviewedTitle: "Review images first",
+    noReviewedText:
+      "Training data is made from Reviewed images only. No image is Reviewed yet.",
+    reviewImages: "Review Images",
+    tilesN: (n: string) => `${n} tiles`,
+    imagesN: (n: string) => `${n} images`,
+    listHint:
+      "Click a row to see what went in (images and boxes in train and val). Making training data never changes the original images or labels.",
+    inUseTitle: "Can't delete",
+    inUseText: (n: number) =>
+      `${n} ${n === 1 ? "training run uses" : "training runs use"} this training data.`,
+    sheet: {
+      title: "New Training Data",
+      unchanged: "Original images and labels stay as they are.",
+      name: "Name",
+      data: "Data",
+      allClasses: "All Classes",
+      allWord: "All",
+      dataHelp: (n: string, reviewedOnly: boolean) =>
+        `${n} ${reviewedOnly ? "Reviewed " : ""}images with the chosen classes`,
+      noClass: "Choose at least one class.",
+      noImages: (reviewedOnly: boolean): string =>
+        reviewedOnly
+          ? "No Reviewed image has the chosen classes"
+          : "No image has the chosen classes",
+      split: "Split",
+      trainShare: "Train share",
+      splitHelp: "val is never trained on; it only measures the score.",
+      tiling: "Tiling",
+      tileHelp:
+        "Cuts large photos into tiles to train on. Use it for many small objects.",
+      tileExample: "Example: one 1920×1080px photo →",
+      tileAxes: (x: number, y: number, n: number) =>
+        `${x} across × ${y} down = ${n} tiles.`,
+      tileEdge: "The last tile is pulled inward to fit the edge.",
+      tileBad:
+        "Tile Size is a multiple of 32 from 320 to 1280; Overlap is 0 to 50.",
+      tileCount: (images: string, tiles: string) =>
+        `${images} images → ${tiles} tiles. Every number below counts tiles.`,
+      bgHelp:
+        "Adds photos with nothing to find, without boxes, so the model stops finding things that aren't there.",
+      addBg: "Add Background",
+      pick: "Pick…",
+      pickedNone: "None picked",
+      picked: (n: string, tile: boolean) =>
+        tile ? `${n} picked (empty tiles of ${n} originals)` : `${n} picked`,
+      autoFill: "Fill the rest automatically",
+      upTo: (tile: boolean): string =>
+        tile ? "Training tiles:" : "Training images:",
+      autoPct: "Background share",
+      upToEnd: "% at most",
+      pickedPlusAuto: (picked: string, auto: string) =>
+        `(${picked} picked + ${auto} auto)`,
+      short: (n: string, unit: string) =>
+        `Only ${n}${unit} candidates, so only ${n}${unit} go in`,
+      autoHelp:
+        "Auto: half photos with other objects only, half with nothing, spread over videos and times.",
+      advanced: "Advanced",
+      reviewedOnly: "Reviewed images only",
+      withNotReviewed: "Not Reviewed included",
+      summary: (train: string, val: string, total: string, unit: string) =>
+        `train ${train} · val ${val} · total ${total}${unit}`,
+      summaryBg: (n: string, unit: string) => `with ${n}${unit} Background`,
+      imagesUnit: "",
+      tilesUnit: " tiles",
+      waitEngine: "Makes it once the engine is in",
+      engineTitle: "Training Engine needed",
+      engineText: (size: string) =>
+        `Tiles are cut with the training engine. It's made as soon as the engine is in${size ? ` (${size})` : ""}.`,
+      viewComponents: "View Components",
+      getNow: (size: string) => (size ? `Get Now · ${size}` : "Get Now"),
+    },
+    pick: {
+      title: "Pick Background",
+      sub: (n: string) =>
+        `${n} Reviewed images without the chosen classes. Checked images go in as Background; their labels stay.`,
+      all: "All",
+      empty: "Empty",
+      other: "Other Classes",
+      checked: "Checked",
+      past: "Bring a Past List",
+      pastHead:
+        "Hand-picked lists of past training data (only this time's candidates are added)",
+      pastNone: "none picked",
+      pastCount: (n: string) => `${n} picked`,
+      count: (n: string) => `${n} picked`,
+      fill: (n: string) =>
+        `with "Fill the rest automatically" on, ${n} more are filled in`,
+      reset: "Reset",
+      done: "Done",
+      emptyLabel: "Empty",
+      noneTitle: "No Reviewed image is without the chosen classes",
+      noneText: (names: string) =>
+        `The chosen classes (${names}) are in every Reviewed image. The auto fill has nothing to add either.`,
+    },
     reviewedOnly: "Reviewed images only",
     reviewedOnlySub: (reviewed: number, unreviewed: number) =>
       `${reviewed.toLocaleString("en-US")} reviewed. Off, ${unreviewed.toLocaleString("en-US")} unreviewed go in too.`,
@@ -832,8 +979,11 @@ export const en = {
     newSet: "New Training Data",
     emptyTitle: "No training data yet",
     emptyText:
-      "Training data is made from the dataset's current labels. It can't be edited after; fix things in the dataset.",
+      "Choose the classes to learn; Reviewed images are split into train and val. Originals stay as they are.",
     cols: {
+      classes: "Classes",
+      size: "Size",
+      created: "Created",
       name: "Name",
       images: "Images",
       split: "train / val",
@@ -848,11 +998,10 @@ export const en = {
     rebuild: "Build Again",
     menu: (name: string) => `${name} menu`,
     chip: {
-      new: "Just made",
+      new: "New",
       building: "Building…",
       failed: "Couldn't build",
-      changed: (n: number) =>
-        n > 0 ? `Dataset changed · ${n} images relabeled` : "Dataset changed",
+      changed: (n: number) => (n > 0 ? `${n} changed` : "Changed"),
       runs: (n: number) => `Used in ${n} ${n === 1 ? "training" : "trainings"}`,
       missing: (n: number) => `${n} originals missing · can't rebuild`,
     },
@@ -868,8 +1017,8 @@ export const en = {
       `This deletes the tile PNGs and YOLO folder (${size}). The record (split, tile settings, class numbers) stays, and the same files can be built again.`,
     deleteFilesConfirm: (size: string) => `Delete ${size}`,
     deleteSetTitle: (name: string) => `Delete ${name}?`,
-    deleteSetText:
-      "This deletes the record and the files. The dataset isn't touched.",
+    deleteSetText: (size: string) =>
+      `This deletes the made images and label files (${size}). Original images and labels stay. It can't be undone.`,
     deleteSetConfirm: "Delete",
     cancel: "Cancel",
     // S08

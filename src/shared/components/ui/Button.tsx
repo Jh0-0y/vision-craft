@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes } from "react";
+import type { ButtonHTMLAttributes, Ref } from "react";
 
 import styles from "@/shared/components/ui/Button.module.css";
 import Icon, { type IconName } from "@/shared/components/ui/Icon";
@@ -9,6 +9,8 @@ type Props = ButtonHTMLAttributes<HTMLButtonElement> & {
   icon?: IconName;
   /** Loading: keeps its width, shows a spinner, ignores clicks. */
   busy?: boolean;
+  /** Focus goes back here (React 19 passes it as a prop). */
+  ref?: Ref<HTMLButtonElement>;
 };
 
 /** Push button. `type` defaults to "button" so it never submits by accident. */

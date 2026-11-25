@@ -77,6 +77,10 @@ export interface SetItem {
   labelsChanged: number;
   /** What deleting the files frees. */
   bytes: number;
+  /** Background images, or empty tiles when tiled. */
+  background: number;
+  /** Used tiles; null when not tiled. */
+  tiles: number | null;
 }
 
 export interface SideCounts {
@@ -120,6 +124,8 @@ export interface SetImageItem {
   background: "picked" | "auto" | null;
   /** Used tiles; null when not tiled. */
   tiles: number | null;
+  /** Chosen-class boxes as made, one class id per box. */
+  classIds: string[];
 }
 
 export interface Candidate {

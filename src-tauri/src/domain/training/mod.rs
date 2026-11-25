@@ -460,7 +460,16 @@ pub fn create(conn: &mut Connection, new: &NewTrainingSet) -> AppResult<Training
 /// The snapshot as the read-only result view shows it: train and val lists.
 pub fn items(conn: &Connection, set_id: &str) -> AppResult<Vec<SetImageItem>> {
     let set = repository::get(conn, set_id)?.ok_or_else(|| bad("unknown training set"))?;
-    repository::set_items(conn, set_id, set.tile.is_some())
+    let mut items = repository::set_items(conn, set_id, set.tile.is_some())?;
+    // Both lists are in image order, one row per image.
+    for (item, img) in items.iter_mut().zip(repository::set_images(conn, set_id)?) {
+        item.class_ids = img
+            .class_ids
+            .into_iter()
+            .filter(|c| set.classes.iter().any(|k| k.class_id == *c))
+            .collect();
+    }
+    Ok(items)
 }
 
 fn tile_counts(conn: &Connection, set_id: &str) -> AppResult<[TileCounts; 2]> {
@@ -628,6 +637,14 @@ mod tests {
         ds: String,
         car: String,
         bus: String,
+    }
+
+    fn list_row(e: &Env, id: &str) -> manage::SetItem {
+        manage::list(&e.conn, std::path::Path::new("/nonexistent"))
+            .unwrap()
+            .into_iter()
+            .find(|i| i.set.id == id)
+            .unwrap()
     }
 
     fn env() -> Env {
@@ -1274,6 +1291,8 @@ mod tests {
         assert_eq!(k.len(), 44);
         let s = summary(&e.conn, &set.id).unwrap();
         assert_eq!(s.train.background + s.val.background, 4);
+        let row = list_row(&e, &set.id);
+        assert_eq!((row.background, row.tiles), (4, None));
 
         // The same seed and list give the same set; the stored list brings it back.
         let again = create(&mut e.conn, &n).unwrap();
@@ -1392,6 +1411,8 @@ mod tests {
         let (tt, vt) = (s.train_tiles.unwrap(), s.val_tiles.unwrap());
         assert_eq!((tt.used + vt.used, tt.cut + vt.cut), (10, 10));
         assert_eq!(tt.dropped + vt.dropped, 60);
+        let row = list_row(&e, &set.id);
+        assert_eq!((row.background, row.tiles), (tt.empty + vt.empty, Some(10)));
 
         // 40 % of 10 object tiles = 4: one tile with a bus (the only one), 3 empty, never cut.
         let n = tiled(&e, bg(&[], true, 40));
@@ -1422,6 +1443,15 @@ mod tests {
         assert_eq!(
             (p.background.as_deref(), p.tiles),
             (Some("picked"), Some(8))
+        );
+        // Only chosen-class boxes as of the snapshot; Background has none.
+        assert!(p.class_ids.is_empty());
+        let objects: Vec<_> = items.iter().filter(|i| i.background.is_none()).collect();
+        assert!(!objects.is_empty());
+        assert!(
+            objects
+                .iter()
+                .all(|i| !i.class_ids.is_empty() && i.class_ids.iter().all(|c| *c == e.car))
         );
     }
 

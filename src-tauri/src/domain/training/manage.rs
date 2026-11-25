@@ -23,6 +23,10 @@ pub struct SetItem {
     pub labels_changed: u32,
     /// What deleting the files frees: the folder minus originals linked (not copied) into it.
     pub bytes: u64,
+    /// Background in the set: images, or empty tiles when tiled (the list's Background column).
+    pub background: u32,
+    /// Used tiles; None when not tiled (the list's Size column).
+    pub tiles: Option<u32>,
 }
 
 pub fn list(conn: &Connection, root: &Path) -> AppResult<Vec<SetItem>> {
@@ -47,7 +51,15 @@ pub fn list(conn: &Connection, root: &Path) -> AppResult<Vec<SetItem>> {
             [&id],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )?;
+        // shortcut: the whole summary per row; fine for a handful of sets, a count query if lists grow.
+        let sum = super::summary(conn, &id)?;
+        let (background, tiles) = match (&sum.train_tiles, &sum.val_tiles) {
+            (Some(t), Some(v)) => (t.empty + v.empty, Some(t.used + v.used)),
+            _ => (sum.train.background + sum.val.background, None),
+        };
         out.push(SetItem {
+            background,
+            tiles,
             dataset_changed: changed,
             missing_originals: missing,
             runs: runs(conn, &id, false)?,

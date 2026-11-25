@@ -1,4 +1,5 @@
 import type {
+  NewTrainingSet,
   SetItem,
   Split,
   TileInput,
@@ -46,39 +47,127 @@ export const canBuild = (item: SetItem) =>
 /** Only tile cutting runs the worker, so only a tiled set needs the engine. */
 export const buildNeedsEngine = (tile: TileSettings | null) => tile !== null;
 
+/** The New Training Set sheet (UI-29~32). `trainPct` is the train side of the split. */
 export interface SetForm {
   name: string;
-  valPct: number;
+  /** The user typed a name: it no longer follows the classes and Tile. */
+  nameEdited: boolean;
+  classIds: string[];
+  trainPct: number;
   seed: number;
+  reviewedOnly: boolean;
   tile: boolean;
   tileSize: number;
-  tileOverlapPct: number;
-  bgWarnPct: number;
+  overlapPct: number;
+  /** Add Background. */
+  bg: boolean;
+  picked: string[];
+  autoFill: boolean;
+  autoPct: number;
 }
 
 export type FormProblem =
-  "name" | "valPct" | "seed" | "tileSize" | "tileOverlapPct" | "bgWarnPct";
+  | "name"
+  | "classes"
+  | "trainPct"
+  | "seed"
+  | "tileSize"
+  | "overlapPct"
+  | "autoPct";
 
 const inRange = (v: number, lo: number, hi: number, step = 1) =>
   Number.isInteger(v) && v >= lo && v <= hi && v % step === 0;
 
-/** The same checks as `training::create`, so the sheet can point at the field. */
+/** The sheet's ranges (UI-29~32), inside what `training::create` takes. */
 export function formProblems(f: SetForm): FormProblem[] {
   const out: FormProblem[] = [];
   if (!f.name.trim()) out.push("name");
-  if (!inRange(f.valPct, 1, 50)) out.push("valPct");
+  if (f.classIds.length === 0) out.push("classes");
+  if (!inRange(f.trainPct, 50, 95, 5)) out.push("trainPct");
   if (!inRange(f.seed, 0, 4294967295)) out.push("seed");
-  if (!inRange(f.bgWarnPct, 10, 90, 5)) out.push("bgWarnPct");
   if (f.tile) {
     if (!inRange(f.tileSize, 320, 1280, 32)) out.push("tileSize");
-    if (!inRange(f.tileOverlapPct, 0, 50)) out.push("tileOverlapPct");
+    if (!inRange(f.overlapPct, 0, 50)) out.push("overlapPct");
   }
+  if (f.bg && f.autoFill && !inRange(f.autoPct, 1, 30)) out.push("autoPct");
   return out;
 }
 
 export function tileInput(f: SetForm): TileInput | null {
   if (!f.tile) return null;
-  return { size: f.tileSize, overlapPct: f.tileOverlapPct };
+  return { size: f.tileSize, overlapPct: f.overlapPct };
+}
+
+/** What Rust gets; the Background warning line keeps its suggested value (not in the sheet). */
+export function toNewSet(
+  f: SetForm,
+  datasetId: string,
+  bgWarnPct: number,
+): NewTrainingSet {
+  return {
+    name: f.name.trim(),
+    datasetId,
+    seed: f.seed,
+    valPct: 100 - f.trainPct,
+    classIds: f.classIds,
+    background: f.bg
+      ? { picked: f.picked, autoFill: f.autoFill, autoPct: f.autoPct }
+      : null,
+    tile: tileInput(f),
+    bgWarnPct,
+    reviewedOnly: f.reviewedOnly,
+  };
+}
+
+/** UI-29 name: "{day} · Helmet·Vest", "{day} · {all}" when every class (2+) is chosen, " · Tile" when tiled. */
+export function autoName(
+  day: string,
+  chosen: string[],
+  classCount: number,
+  allWord: string,
+  tile: boolean,
+) {
+  const all = chosen.length === classCount && classCount > 1;
+  return `${day} · ${all ? allWord : chosen.join("·")}${tile ? " · Tile" : ""}`;
+}
+
+/** Rust's stride (`defaults::stride_from`): the tile less ⌊size × overlap %⌋. */
+export const strideOf = (size: number, overlapPct: number) =>
+  size - Math.floor((size * overlapPct) / 100);
+
+/** Tiles along one side (tiling-v1): one when it fits, else steps plus the last tile at the edge. */
+const along = (side: number, size: number, stride: number) =>
+  side <= size ? 1 : Math.ceil((side - size) / stride) + 1;
+
+/** UI-32 example: tiles across and down a `w`×`h` image. */
+export function tileAxes(
+  w: number,
+  h: number,
+  size: number,
+  overlapPct: number,
+) {
+  const s = strideOf(size, overlapPct);
+  return { x: along(w, size, s), y: along(h, size, s) };
+}
+
+/** Background the auto fill aims at: ⌊training × % / 100⌋ (Rust `background::target`). */
+export const bgTarget = (training: number, pct: number) =>
+  Math.floor((training * pct) / 100);
+
+/** Sheet summary: train and val of a total, the split as the sheet shows it (the hash split is close). */
+export function splitOf(total: number, trainPct: number) {
+  const train = Math.round((total * trainPct) / 100);
+  return { train, val: total - train };
+}
+
+/** "Bring a past list" (UI-33 ②): adds the ids that are candidates now, keeps the order. */
+export function addPicked(
+  now: string[],
+  past: string[],
+  candidates: Set<string>,
+) {
+  const have = new Set(now);
+  return [...now, ...past.filter((id) => candidates.has(id) && !have.has(id))];
 }
 
 /** Background share in %, one decimal (S09 table). */

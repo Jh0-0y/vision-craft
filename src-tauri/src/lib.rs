@@ -145,6 +145,7 @@ pub fn run() {
             training::commands::get_tile_count,
             training::commands::list_training_set_items,
             training::commands::build_training_set_files,
+            training::commands::check_training_set_copy,
             run::commands::start_training,
             run::commands::resume_training,
             run::commands::list_training_runs,

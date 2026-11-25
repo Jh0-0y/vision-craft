@@ -11,7 +11,14 @@ import {
   missingInVal,
   pct,
   setChips,
+  addPicked,
+  autoName,
+  bgTarget,
+  splitOf,
+  strideOf,
+  tileAxes,
   tileInput,
+  toNewSet,
   type SetForm,
 } from "./trainingSet.ts";
 
@@ -40,6 +47,8 @@ const item = (over: Partial<SetItem> = {}, files = "ready"): SetItem => ({
   valImages: 2,
   labelsChanged: 0,
   bytes: 0,
+  background: 0,
+  tiles: null,
   ...over,
 });
 
@@ -91,31 +100,74 @@ test("only a tiled set needs the engine to build", () => {
 
 const form: SetForm = {
   name: "v1",
-  valPct: 20,
+  nameEdited: false,
+  classIds: ["car"],
+  trainPct: 80,
   seed: 0,
+  reviewedOnly: true,
   tile: true,
   tileSize: 640,
-  tileOverlapPct: 20,
-  bgWarnPct: 50,
+  overlapPct: 20,
+  bg: true,
+  picked: ["e0"],
+  autoFill: true,
+  autoPct: 10,
 };
 
-test("form checks match training::create", () => {
+test("form checks stay inside training::create", () => {
   assert.deepEqual(formProblems(form), []);
   assert.deepEqual(
     formProblems({
       ...form,
       name: " ",
-      valPct: 51,
-      bgWarnPct: 52,
+      classIds: [],
+      trainPct: 97,
       tileSize: 600,
-      tileOverlapPct: 51,
+      overlapPct: 51,
+      autoPct: 31,
     }),
-    ["name", "valPct", "bgWarnPct", "tileSize", "tileOverlapPct"],
+    ["name", "classes", "trainPct", "tileSize", "overlapPct", "autoPct"],
   );
-  // Tile values are ignored when tiles are off.
-  assert.deepEqual(formProblems({ ...form, tile: false, tileSize: 1 }), []);
+  // Values of an off part are ignored.
+  assert.deepEqual(
+    formProblems({ ...form, tile: false, tileSize: 1, bg: false, autoPct: 0 }),
+    [],
+  );
   assert.equal(tileInput({ ...form, tile: false }), null);
-  assert.deepEqual(tileInput(form), { size: 640, overlapPct: 20 });
+  assert.deepEqual(toNewSet(form, "d", 50), {
+    name: "v1",
+    datasetId: "d",
+    seed: 0,
+    valPct: 20,
+    classIds: ["car"],
+    background: { picked: ["e0"], autoFill: true, autoPct: 10 },
+    tile: { size: 640, overlapPct: 20 },
+    bgWarnPct: 50,
+    reviewedOnly: true,
+  });
+  assert.equal(toNewSet({ ...form, bg: false }, "d", 50).background, null);
+});
+
+test("sheet numbers", () => {
+  assert.equal(
+    autoName("11월 24일", ["Helmet", "Vest"], 4, "전체", true),
+    "11월 24일 · Helmet·Vest · Tile",
+  );
+  assert.equal(autoName("d", ["a", "b"], 2, "all", false), "d · all");
+  assert.equal(autoName("d", ["a"], 1, "all", false), "d · a");
+  // The Rust tile_count table (training::tests): 1920×1080 at 640/20 % → 4 × 2.
+  assert.equal(strideOf(640, 20), 512);
+  assert.deepEqual(tileAxes(1920, 1080, 640, 20), { x: 4, y: 2 });
+  assert.deepEqual(tileAxes(1920, 1080, 1280, 20), { x: 2, y: 1 });
+  assert.deepEqual(tileAxes(1280, 720, 640, 50), { x: 3, y: 2 });
+  assert.deepEqual(tileAxes(1000, 500, 320, 20), { x: 4, y: 2 });
+  assert.equal(bgTarget(860, 10), 86);
+  assert.equal(bgTarget(40, 10), 4);
+  assert.deepEqual(splitOf(946, 80), { train: 757, val: 189 });
+  assert.deepEqual(addPicked(["a"], ["b", "a", "x"], new Set(["a", "b"])), [
+    "a",
+    "b",
+  ]);
 });
 
 test("warnings: banner ones, val misses and background", () => {

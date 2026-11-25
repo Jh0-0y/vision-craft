@@ -415,6 +415,31 @@ pub fn recover(conn: &Connection) -> AppResult<usize> {
 
 /// Builds (or rebuilds) the YOLO folder. The DB lock is held only to read and to record the state.
 /// `tiler` is called only when some tile isn't the whole original.
+/// The link mode the build will use, and the copy question when it can only copy.
+fn link_of(root: &Path, p: &Prepared) -> AppResult<(LinkMode, Option<BuildResult>)> {
+    let base = root.join(DIR);
+    std::fs::create_dir_all(&base)?;
+    let mode = p
+        .items
+        .iter()
+        .find(|it| it.crop.is_none())
+        .map_or(LinkMode::Hardlink, |it| probe(&it.src, &base));
+    let need = if mode == LinkMode::Copy {
+        Some(BuildResult::NeedsCopy {
+            needed: p.bytes,
+            free: free_bytes(&base)?,
+        })
+    } else {
+        None
+    };
+    Ok((mode, need))
+}
+
+/// Asks before Create closes the sheet (UI-28 ⑤): `NeedsCopy` when this disk can only copy.
+pub fn copy_check(root: &Path, conn: &Connection, set_id: &str) -> AppResult<Option<BuildResult>> {
+    Ok(link_of(root, &prepare(conn, root, set_id)?)?.1)
+}
+
 pub fn build(
     root: &Path,
     db: &Mutex<Connection>,
@@ -445,18 +470,9 @@ fn build_one(
     tiler: Tiler,
 ) -> AppResult<BuildResult> {
     let p = prepare(&db.lock().unwrap(), root, set_id)?;
-    let base = root.join(DIR);
-    std::fs::create_dir_all(&base)?;
-    let mode = p
-        .items
-        .iter()
-        .find(|it| it.crop.is_none())
-        .map_or(LinkMode::Hardlink, |it| probe(&it.src, &base));
-    if mode == LinkMode::Copy && !allow_copy {
-        return Ok(BuildResult::NeedsCopy {
-            needed: p.bytes,
-            free: free_bytes(&base)?,
-        });
+    let (mode, need) = link_of(root, &p)?;
+    if let (Some(need), false) = (need, allow_copy) {
+        return Ok(need);
     }
     repository::set_files(&db.lock().unwrap(), set_id, "building", None)?;
     let written = write(root, &p, mode, tiler);
@@ -667,7 +683,13 @@ pub(crate) mod tests {
         .unwrap();
         let id = set(&e, None);
         FORCE.with(|f| f.set(Some(LinkMode::Copy)));
+        let asked = copy_check(&e.root(), &e.db.lock().unwrap(), &id).unwrap();
         let r = build(&e.root(), &e.db, &id, false, &no_tiles).unwrap();
+        // Free space can move between the two calls; the question is the same.
+        assert!(matches!(
+            asked,
+            Some(BuildResult::NeedsCopy { needed: 17, .. })
+        ));
         let BuildResult::NeedsCopy { needed, free } = r else {
             panic!("{r:?}")
         };

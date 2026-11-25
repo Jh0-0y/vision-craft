@@ -31,6 +31,10 @@ export const listTrainingSetItems = (id: string) =>
 export const getTrainingSetSummary = (id: string) =>
   call<Summary>("get_training_set_summary", { id });
 
+/** The copy question before Create closes the sheet; null when the originals can be linked. */
+export const checkTrainingSetCopy = (id: string) =>
+  call<BuildResult | null>("check_training_set_copy", { id });
+
 export const buildTrainingSetFiles = (id: string, allowCopy: boolean) =>
   call<BuildResult>("build_training_set_files", { id, allowCopy });
 
