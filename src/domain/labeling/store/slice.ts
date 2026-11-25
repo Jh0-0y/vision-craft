@@ -12,6 +12,7 @@ const closed: LabelEditor = {
   imageId: null,
   baseRev: null,
   doc: { shapes: [], negative: false },
+  base: [],
   past: [],
   future: [],
   version: 0,
@@ -31,6 +32,7 @@ const createLabelEditorSlice: SlicePattern<LabelEditorState, BoundState> = (
           imageId,
           baseRev: labels.rev,
           doc: { shapes: labels.shapes, negative: labels.negative },
+          base: labels.shapes,
         };
       },
       false,

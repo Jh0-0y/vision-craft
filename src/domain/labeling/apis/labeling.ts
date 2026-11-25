@@ -11,12 +11,14 @@ export async function getLabels(imageId: string) {
   return call<Labels>("get_labels", { imageId });
 }
 
-/** Resolves to the new revision. Fails with `STALE_LABELS` when `baseRev` is no longer current. */
+/** Resolves to the new revision. Fails with `STALE_LABELS` when `baseRev` is no longer current.
+ * `reviewed` null keeps the image's review mark. */
 export async function saveLabels(args: {
   imageId: string;
   baseRev: number | null;
   shapes: Shape[];
   negative: boolean;
+  reviewed: boolean | null;
 }) {
   return call<number>("save_labels", args);
 }

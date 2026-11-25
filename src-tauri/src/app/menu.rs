@@ -164,8 +164,8 @@ pub fn spec(mac: bool) -> Vec<(&'static str, Vec<E>)> {
 }
 
 /// Items with nothing behind them yet: greyed until their screen part ships
-/// (review P9, help pages none yet).
-const NOT_YET: &[&str] = &["mark_reviewed_next", "mark_not_reviewed", "help_app"];
+/// (help pages none yet).
+const NOT_YET: &[&str] = &["help_app"];
 
 /// Items that act on the open project; greyed on Welcome.
 const NEEDS_PROJECT: &[&str] = &[
@@ -203,6 +203,8 @@ const NEEDS_DETAIL: &[&str] = &[
     "next_image",
     "duplicate_box",
     "delete_box",
+    "mark_reviewed_next",
+    "mark_not_reviewed",
 ];
 
 /// What the main window shows, for greying (native.md 1).
@@ -529,7 +531,8 @@ mod tests {
             ("import_video", extracting, false),
             ("export", detail, true),
             ("export", welcome, false),
-            ("mark_reviewed_next", detail, false),
+            ("mark_reviewed_next", detail, true),
+            ("mark_reviewed_next", grid, false),
             ("help_app", detail, false),
             ("open_log_folder", welcome, true),
         ] {

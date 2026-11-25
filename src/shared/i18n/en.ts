@@ -459,6 +459,46 @@ export const en = {
     },
   },
   labeling: {
+    // UI-21~23 image detail.
+    detail: {
+      back: "Images",
+      filter: (name: string) => `Filter: ${name}`,
+      labels: "Labels",
+      boxCount: (n: number) =>
+        `${n.toLocaleString("en-US")} ${n === 1 ? "box" : "boxes"}`,
+      notChecked: "Not checked",
+      edited: "Edited",
+      addBox: "Box",
+      drawHint: "Drag over the photo to draw",
+      keys: [
+        ["V B H", "Select · Box · Hand"],
+        ["← →", "Previous · Next"],
+        ["1–9", "Class"],
+        ["⌫", "Delete Box"],
+        ["Space", "Hand while held"],
+      ] as [string, string][],
+      noBoxes: "No boxes. If there is an object, draw it with B.",
+      needClass: "Make a class to draw boxes",
+      newClass: "New Class…",
+      review: "Review",
+      auto: "Auto-label",
+      dashedText:
+        "Dashed boxes are not checked yet. Fix them or leave them, then mark it Reviewed.",
+      emptyText:
+        "If there really is no object, mark it Reviewed as it is. It counts as Empty.",
+      reviewedText: "Changes keep it Reviewed and save as a new revision.",
+      markReviewed: "Mark Reviewed and Next",
+      markNotReviewed: "Mark Not Reviewed",
+      classLabel: "Class",
+      noMatch: (name: string) => `No class matches “${name}”.`,
+      create: (name: string) => `Create “${name}”`,
+      exists: (name: string) => `This class already exists. ↵ picks ${name}.`,
+      first: "This is the first class. Type a name and press ↵",
+      strip: (name: string, n: number) =>
+        `${name} · ${n.toLocaleString("en-US")}`,
+      more: (n: number) => `+${n.toLocaleString("en-US")}`,
+      loading: "Reading the photo…",
+    },
     review: {
       unreviewedText: (n: number) =>
         `${n.toLocaleString("en-US")} boxes are not reviewed. Draw what is missing, fix or delete what is wrong, then mark it reviewed.`,

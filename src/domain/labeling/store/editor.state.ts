@@ -1,4 +1,4 @@
-import type { Labels } from "@/domain/labeling/apis/labeling.dto";
+import type { Labels, Shape } from "@/domain/labeling/apis/labeling.dto";
 import type { LabelDoc } from "@/utils/labelEdit";
 
 export interface LabelEditor {
@@ -7,6 +7,8 @@ export interface LabelEditor {
   /** Revision the edits start from; sent back on save. */
   baseRev: number | null;
   doc: LabelDoc;
+  /** Boxes as opened; a box still in here (same object) is untouched (UI-21 "확인 전"). */
+  base: Shape[];
   /** Undo history of this image, oldest first. */
   past: LabelDoc[];
   future: LabelDoc[];

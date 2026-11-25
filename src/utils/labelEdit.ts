@@ -113,7 +113,7 @@ export function zoomStep(scale: number, dir: 1 | -1): number {
   return clamp(dir > 0 ? scale * 1.25 : scale / 1.25, MIN_ZOOM, MAX_ZOOM);
 }
 
-/** ⌘D: a copy of box `i` placed 10 px down-right (kept inside the image), added at the end. */
+/** ⌘D: a copy of box `i` moved 3% of the image down-right (kept inside it), added at the end. */
 export function duplicateShape(
   doc: LabelDoc,
   i: number,
@@ -121,7 +121,10 @@ export function duplicateShape(
   height: number,
 ): LabelDoc {
   const s = doc.shapes[i];
-  const copy = { ...s, ...moveRect(s, 10, 10, width, height) };
+  const copy = {
+    ...s,
+    ...moveRect(s, width * 0.03, height * 0.03, width, height),
+  };
 
   return { ...doc, shapes: [...doc.shapes, copy] };
 }

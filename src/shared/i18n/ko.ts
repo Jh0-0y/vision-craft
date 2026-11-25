@@ -443,6 +443,46 @@ export const ko: Dict = {
     },
   },
   labeling: {
+    // UI-21~23 이미지 상세.
+    detail: {
+      back: "이미지",
+      filter: (name: string) => `거르기: ${name}`,
+      labels: "라벨",
+      boxCount: (n: number) => `박스 ${n.toLocaleString("ko-KR")}개`,
+      notChecked: "확인 전",
+      edited: "고침",
+      addBox: "박스",
+      drawHint: "사진 위를 끌어 그리기",
+      keys: [
+        ["V B H", "선택 · 박스 · 손"],
+        ["← →", "이전 · 다음"],
+        ["1–9", "클래스"],
+        ["⌫", "박스 지우기"],
+        ["Space", "누르는 동안 손"],
+      ] as [string, string][],
+      noBoxes: "박스가 없습니다. 물체가 있으면 B로 그리세요.",
+      needClass: "클래스를 만들어야 그릴 수 있습니다",
+      newClass: "새 클래스…",
+      review: "검수",
+      auto: "오토라벨",
+      dashedText:
+        "점선 박스 = 확인 전. 고치거나 그대로 두고 검수 완료로 하세요.",
+      emptyText:
+        "물체가 정말 없으면 그대로 검수 완료로 하세요. 비어 있음으로 셉니다.",
+      reviewedText: "고치면 검수 완료 그대로, 새 리비전으로 저장합니다.",
+      markReviewed: "검수 완료하고 다음",
+      markNotReviewed: "미검수로 되돌리기",
+      classLabel: "클래스",
+      noMatch: (name: string) => `“${name}”와 맞는 클래스가 없습니다.`,
+      create: (name: string) => `“${name}” 만들기`,
+      exists: (name: string) =>
+        `이미 있는 클래스입니다. ↵로 ${name}을(를) 고릅니다.`,
+      first: "첫 클래스입니다. 이름을 치고 ↵",
+      strip: (name: string, n: number) =>
+        `${name} · ${n.toLocaleString("ko-KR")}장`,
+      more: (n: number) => `+${n.toLocaleString("ko-KR")}장`,
+      loading: "사진을 읽는 중…",
+    },
     review: {
       unreviewedText: (n: number) =>
         `검수하지 않은 박스 ${n.toLocaleString("ko-KR")}개입니다. 빠진 것은 그리고, 틀린 것은 고치거나 지운 뒤 검수 완료를 누르세요.`,

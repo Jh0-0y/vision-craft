@@ -1,4 +1,10 @@
-import { type CSSProperties, useLayoutEffect, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 import type { Shape } from "@/domain/labeling/apis/labeling.dto";
 import styles from "@/domain/labeling/components/Labeling.module.css";
@@ -56,7 +62,7 @@ export default function LabelCanvas({
   onAdd,
   onChange,
   onImageError,
-  dashed = false,
+  dashed,
 }: Readonly<{
   src: string;
   alt: string;
@@ -76,14 +82,25 @@ export default function LabelCanvas({
   onAdd: (r: Rect) => void;
   onChange: (i: number, r: Rect) => void;
   onImageError: () => void;
-  /** Unreviewed labels: dashed boxes (design system v8 "작업 상태와 검수 표시"). */
-  dashed?: boolean;
+  /** Boxes not checked yet on a Not Reviewed image: dashed (UI-21). */
+  dashed?: ReadonlySet<number>;
 }>) {
   // hooks
   const stageRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
   const fit = useFitScale(stageRef, width, height, onFit);
+
+  // Esc drops a box being drawn (native.md Esc order).
+  const drawing = drag?.kind === "draw";
+  useEffect(() => {
+    if (!drawing) return;
+    const esc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setDrag(null);
+    };
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [drawing]);
 
   const scale = view.scale ?? fit;
   const unit = 1 / scale;
@@ -183,7 +200,6 @@ export default function LabelCanvas({
         <img src={src} alt={alt} draggable={false} onError={onImageError} />
         <svg
           ref={svgRef}
-          className={dashed ? styles.dashed : undefined}
           viewBox={`0 0 ${width} ${height}`}
           onPointerDown={(e) => {
             if (e.button !== 0 && e.button !== 1) {
@@ -229,7 +245,7 @@ export default function LabelCanvas({
               <g
                 key={i}
                 style={color}
-                className={i === selected ? styles.selectedBox : undefined}
+                className={`${i === selected ? styles.selectedBox : ""} ${dashed?.has(i) ? styles.dashed : ""}`}
               >
                 <rect
                   x={r.x}

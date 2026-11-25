@@ -68,6 +68,7 @@ export function useSaveLabels(session: string) {
       baseRev: number | null;
       shapes: Shape[];
       negative: boolean;
+      reviewed: boolean | null;
     }
   >({
     mutationKey: ["labeling", "save"],

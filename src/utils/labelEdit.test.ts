@@ -101,9 +101,9 @@ void test("zoomStep", () => {
 });
 
 void test("duplicateShape", () => {
-  const box = { classId: "c", kind: "box" as const, x: 85, y: 0, w: 10, h: 10 };
+  const box = { classId: "c", kind: "box" as const, x: 89, y: 0, w: 10, h: 10 };
   const doc = duplicateShape({ shapes: [box], negative: false }, 0, 100, 50);
   assert.equal(doc.shapes.length, 2);
-  // Pushed back inside the 100-wide image.
-  assert.deepEqual(doc.shapes[1], { ...box, x: 90, y: 10 });
+  // 3% right and down, pushed back inside the 100-wide image.
+  assert.deepEqual(doc.shapes[1], { ...box, x: 90, y: 1.5 });
 });

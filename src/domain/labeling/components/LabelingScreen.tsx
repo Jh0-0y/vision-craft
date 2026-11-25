@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { Dataset, ImageItem } from "@/domain/dataset/apis/dataset.dto";
-import ClassManager from "@/domain/labeling/components/ClassManager";
-import ClassPanel, { swatch } from "@/domain/labeling/components/ClassPanel";
+import ClassPicker from "@/domain/labeling/components/ClassPicker";
+import { swatch } from "@/domain/labeling/components/ClassPanel";
 import LabelCanvas, {
   FIT_VIEW,
   type Tool,
@@ -17,9 +17,8 @@ import {
 } from "@/domain/labeling/queries/labeling";
 import call from "@/shared/api";
 import Button, { IconButton } from "@/shared/components/ui/Button";
-import { EmptyState, Note } from "@/shared/components/ui/Feedback";
+import { EmptyState } from "@/shared/components/ui/Feedback";
 import Icon from "@/shared/components/ui/Icon";
-import { Select } from "@/shared/components/ui/Field";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 import useMenuEvent, { MENU } from "@/shared/hooks/useMenuEvent";
 import { useStore } from "@/shared/store/rootStore";
@@ -28,17 +27,18 @@ import {
   addShape,
   duplicateShape,
   moveRect,
-  stepIndex,
   zoomStep,
 } from "@/utils/labelEdit";
-import { reviewState } from "@/utils/imageFilter";
 import { mediaUrl } from "@/utils/media";
 
 // Windows webviews only load custom protocols through the http://<scheme>.localhost form.
 const windows = navigator.userAgent.includes("Windows");
+const MOD = windows ? "Ctrl+" : "⌘";
 /** Edits are saved this long after the last change, and when leaving the image. */
 const SAVE_DELAY_MS = 1_000;
-const NOTICE_MS = 4_000;
+/** Thumbnails in the bottom strip, from the open one on (a few before it). */
+const STRIP = 14;
+const STRIP_BEFORE = 3;
 
 /** True when a key press belongs to a text field, not to a shortcut. */
 export function typingIn(target: EventTarget | null) {
@@ -48,12 +48,14 @@ export function typingIn(target: EventTarget | null) {
   );
 }
 
-/** S06: label one image at a time. `images` is the list the screen was opened from. */
+/** UI-21~23 image detail: label and review one image at a time. `images` is the list it was
+ * opened from (fixed while open, so n / N stay put); `filterName` names that list. */
 export default function LabelingScreen({
   session,
   dataset,
   images,
   imageId,
+  filterName,
   onOpen,
   onClose,
 }: Readonly<{
@@ -61,23 +63,20 @@ export default function LabelingScreen({
   dataset: Dataset;
   images: ImageItem[];
   imageId: string;
+  filterName: string;
   onOpen: (id: string) => void;
   onClose: () => void;
 }>) {
   // hooks
   const { t } = useI18n();
-  const [tool, setTool] = useState<Tool>("box");
+  const [tool, setTool] = useState<Tool>("select");
   const [classId, setClassId] = useState<string>();
-  const [notice, setNotice] = useState(false);
-  /** After ⌘↵: "reviewed, N left" or "all reviewed", shown in the status line for a moment. */
-  const [reviewMsg, setReviewMsg] = useState<string | null>(null);
-  /** Editor version when the image was marked unreviewed here; later edits review it again. */
-  const [since, setSince] = useState(0);
   const [broken, setBroken] = useState(false);
   const [view, setView] = useState<View>(FIT_VIEW);
   const [fit, setFit] = useState(1);
   const [spaceHand, setSpaceHand] = useState(false);
-  const [managing, setManaging] = useState(false);
+  /** Open class popover: on box row `i`, or "new" for the first class. */
+  const [picker, setPicker] = useState<number | "new" | null>(null);
   // The inspector starts folded below 1280 px wide (native.md); the toggle overrides.
   const [inspector, setInspector] = useState(() => window.innerWidth >= 1280);
 
@@ -91,13 +90,17 @@ export default function LabelingScreen({
   const selectShape = useStore((s) => s.selectShape);
 
   // queries
-  const { labels, isError, refetch } = useLabels(session, imageId);
-  const { classes } = useClasses(session, dataset.id);
-  const { flush, isSaving, error, reset } = useAutosave(session);
-  const { setReviewed } = useSetReviewed(session);
-
   const index = images.findIndex((i) => i.id === imageId);
   const image = images[index];
+  const { labels, isError, refetch } = useLabels(session, imageId);
+  const { classes } = useClasses(session, dataset.id);
+  const reviewedNow = useRef(false);
+  useEffect(() => {
+    reviewedNow.current = image?.reviewed ?? false;
+  });
+  const { flush, isSaving, error, reset } = useAutosave(session, reviewedNow);
+  const { setReviewed } = useSetReviewed(session);
+
   const ready = editor.imageId === imageId;
   const doc = editor.doc;
   const current = classes.find((c) => c.id === classId) ?? classes[0];
@@ -108,8 +111,16 @@ export default function LabelingScreen({
   const scale = view.scale ?? fit;
   const sel =
     editor.selected === null ? undefined : doc.shapes[editor.selected];
+  const nr = image ? !image.reviewed : false;
+  // On a Not Reviewed image, a box still as opened is "not checked" (dashed); a changed one is
+  // "edited". Boxes have no ID, so "as opened" is the same object (immer keeps untouched ones).
+  const untouched = new Set(
+    nr
+      ? doc.shapes.flatMap((s, i) => (editor.base.includes(s) ? [i] : []))
+      : [],
+  );
 
-  // Leaving without the back button (another dataset picked): save what is left and close, so
+  // Leaving without the back button (another section picked): save what is left and close, so
   // the next open reads fresh labels.
   useEffect(
     () => () => {
@@ -124,25 +135,7 @@ export default function LabelingScreen({
     }
   }, [labels, imageId, editor.imageId, openLabels]);
 
-  useEffect(() => {
-    if (!reviewMsg) {
-      return;
-    }
-    const timer = setTimeout(() => setReviewMsg(null), NOTICE_MS);
-
-    return () => clearTimeout(timer);
-  }, [reviewMsg]);
-
-  useEffect(() => {
-    if (!notice) {
-      return;
-    }
-    const timer = setTimeout(() => setNotice(false), NOTICE_MS);
-
-    return () => clearTimeout(timer);
-  }, [notice]);
-
-  /** Reads the saved labels again, dropping edits (after a conflict or a class rewrite). */
+  /** Reads the saved labels again, dropping edits (after a conflict). */
   const reload = async () => {
     const r = await refetch();
     if (r.data) {
@@ -155,20 +148,12 @@ export default function LabelingScreen({
     if (id && id !== imageId && (await flush())) {
       setBroken(false);
       setView(FIT_VIEW);
-      setSince(0);
+      setPicker(null);
       reset();
       onOpen(id);
     }
   };
-  const step = (dir: 1 | -1, unlabeledOnly = false) => {
-    const i = stepIndex(
-      images.map((img) => img.labelState),
-      index,
-      dir,
-      unlabeledOnly,
-    );
-    void go(i === null ? undefined : images[i].id);
-  };
+  const step = (dir: 1 | -1) => void go(images[index + dir]?.id);
   const close = async () => {
     if (await flush()) {
       closeLabels();
@@ -176,76 +161,62 @@ export default function LabelingScreen({
     }
   };
 
-  // A person's edit since opening (or since "mark unreviewed") reviews the image once saved.
-  const labeled = doc.negative || doc.shapes.length > 0;
-  const review: "none" | "unreviewed" | "reviewed" = !ready
-    ? image
-      ? reviewState(image)
-      : "none"
-    : !labeled
-      ? "none"
-      : image?.reviewed || editor.version > since
-        ? "reviewed"
-        : "unreviewed";
-
-  /** ⌘↵: marks this image reviewed and goes to the next unreviewed one in the list. */
+  /** ⌘↵: marks this image Reviewed (0 boxes = Empty) and opens the next one in the list; after
+   * the last one, back to Images (UI-24). */
   const reviewAndNext = async () => {
-    if (!image || review === "none" || !(await flush())) {
+    if (!image || !ready) {
       return;
     }
-    if (!image.reviewed) {
+    const dirty = editor.version !== editor.savedVersion;
+    if (dirty || (nr && image.labelState === "none")) {
+      if (!(await flush(true))) {
+        return;
+      }
+    } else if (nr) {
       setReviewed({
         datasetId: dataset.id,
         imageIds: [image.id],
         reviewed: true,
       });
     }
-    const rest = images.filter(
-      (img) => img.id !== image.id && reviewState(img) === "unreviewed",
-    );
-    const next = rest.find((img) => images.indexOf(img) > index) ?? rest.at(0);
-    const r = t.labeling.review;
-    setReviewMsg(
-      next
-        ? `${r.done} · ${r.remaining(rest.length)}`
-        : `${r.allDone} · ${r.allDoneText}`,
-    );
-    void go(next?.id);
+    const next = images[index + 1];
+    if (next) {
+      void go(next.id);
+    } else {
+      void close();
+    }
   };
-  const markUnreviewed = async () => {
-    if (image && (await flush())) {
+  const markNotReviewed = async () => {
+    if (image?.reviewed && (await flush())) {
       setReviewed({
         datasetId: dataset.id,
         imageIds: [image.id],
         reviewed: false,
       });
-      setSince(useStore.getState().editor.version);
     }
   };
 
-  const toggleNegative = () => {
-    if (ready && doc.shapes.length === 0) {
-      editLabels({ shapes: [], negative: !doc.negative });
-    }
-  };
-  const deleteSelected = () => {
-    if (editor.selected !== null) {
+  const deleteShape = (i: number | null) => {
+    if (i !== null) {
       editLabels(
-        { ...doc, shapes: doc.shapes.filter((_, i) => i !== editor.selected) },
+        { ...doc, shapes: doc.shapes.filter((_, j) => j !== i) },
         null,
       );
     }
   };
-  const pickClass = (id: string) => {
+  /** A class for box `i` (the selected one by default); it is also the class to draw with. */
+  const pickClass = (id: string, i = editor.selected) => {
     setClassId(id);
-    const sel = editor.selected;
-    if (sel !== null && doc.shapes[sel]?.classId !== id) {
-      editLabels({
-        ...doc,
-        shapes: doc.shapes.map((s, i) =>
-          i === sel ? { ...s, classId: id } : s,
-        ),
-      });
+    if (i !== null && doc.shapes[i] && doc.shapes[i].classId !== id) {
+      editLabels(
+        {
+          ...doc,
+          shapes: doc.shapes.map((s, j) =>
+            j === i ? { ...s, classId: id } : s,
+          ),
+        },
+        i,
+      );
     }
   };
 
@@ -274,11 +245,20 @@ export default function LabelingScreen({
     const k = next / scale;
     setView({ scale: next, pan: { x: view.pan.x * k, y: view.pan.y * k } });
   };
+  const pickTool = (k: Tool) => {
+    if (k === "box" && !current) {
+      return;
+    }
+    if (k === "box") {
+      selectShape(null);
+    }
+    setTool(k);
+  };
 
-  // Shortcuts (wireframe shortcuts.md, Labeling column). Re-bound each render to see fresh state.
+  // Shortcuts (native.md table, image detail). Re-bound each render to see fresh state.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (typingIn(e.target)) {
+      if (typingIn(e.target) || document.querySelector("dialog[open]")) {
         return;
       }
       const mod = e.metaKey || e.ctrlKey;
@@ -331,15 +311,7 @@ export default function LabelingScreen({
         setSpaceHand(true);
         return;
       }
-      if (mod || e.altKey) {
-        return;
-      }
-      if (e.shiftKey) {
-        if (key === "n") {
-          toggleNegative();
-        } else if (e.key === "ArrowRight") {
-          step(1, true);
-        }
+      if (mod || e.altKey || e.shiftKey) {
         return;
       }
       if (key >= "1" && key <= "9") {
@@ -351,28 +323,27 @@ export default function LabelingScreen({
       }
       switch (key) {
         case "escape":
-          void close();
+          // The box being drawn is LabelCanvas's; here the selection. Images is the ← button only.
+          selectShape(null);
           break;
         case "v":
-          setTool("select");
+          pickTool("select");
           break;
         case "b":
-          setTool("box");
+          pickTool("box");
           break;
         case "h":
-          setTool("hand");
+          pickTool("hand");
           break;
         case "arrowright":
-        case "d":
           step(1);
           break;
         case "arrowleft":
-        case "a":
           step(-1);
           break;
         case "backspace":
         case "delete":
-          deleteSelected();
+          deleteShape(editor.selected);
           break;
         default:
           return;
@@ -401,13 +372,15 @@ export default function LabelingScreen({
   useMenuEvent(MENU.command, (c) => {
     const actions: Record<string, () => void> = {
       show_inspector: () => setInspector((v) => !v),
-      tool_select: () => setTool("select"),
-      tool_box: () => setTool("box"),
-      tool_hand: () => setTool("hand"),
+      tool_select: () => pickTool("select"),
+      tool_box: () => pickTool("box"),
+      tool_hand: () => pickTool("hand"),
       prev_image: () => step(-1),
       next_image: () => step(1),
       duplicate_box: duplicate,
-      delete_box: deleteSelected,
+      delete_box: () => deleteShape(editor.selected),
+      mark_reviewed_next: () => void reviewAndNext(),
+      mark_not_reviewed: () => void markNotReviewed(),
     };
     const n = /^class_(\d)$/.exec(c);
     const cls = n ? classes[Number(n[1]) - 1] : undefined;
@@ -427,8 +400,10 @@ export default function LabelingScreen({
 
   const stale = error?.code === "STALE_LABELS";
   const l = t.labeling;
+  const d = l.detail;
   const activeTool: Tool = spaceHand ? "hand" : current ? tool : "select";
   const canEdit = ready && !broken && !isError && Boolean(image);
+  const position = l.positionShort(index + 1, images.length);
 
   let status = (
     <span className={styles.saved} role="status">
@@ -436,30 +411,7 @@ export default function LabelingScreen({
       {l.saved}
     </span>
   );
-  if (reviewMsg) {
-    status = (
-      <span className={styles.saved} role="status">
-        <Icon name="check" size="sm" />
-        {reviewMsg}
-      </span>
-    );
-  } else if (notice) {
-    status = (
-      <span className={styles.saved} role="status">
-        {l.negativeCleared}
-        <button
-          type="button"
-          className={styles.inlineButton}
-          onClick={() => {
-            undo();
-            setNotice(false);
-          }}
-        >
-          {l.undo} ⌘Z
-        </button>
-      </span>
-    );
-  } else if (error) {
+  if (error) {
     status = (
       <span className={styles.failed} role="alert">
         <Icon name="alert-circle" size="sm" />
@@ -489,103 +441,75 @@ export default function LabelingScreen({
     <IconButton
       icon={icon}
       label={label}
+      className={styles.tool}
       pressed={canEdit && activeTool === k}
       disabled={!canEdit || (k === "box" && !current)}
-      onClick={() => setTool(k)}
+      onClick={() => pickTool(k)}
     />
   );
 
+  const from = Math.max(
+    0,
+    Math.min(index - STRIP_BEFORE, images.length - STRIP),
+  );
+  const strip = images.slice(from, from + STRIP);
+  const after = images.length - from - strip.length;
+
   return (
     <div className={styles.screen}>
-      <div className={styles.bar} role="toolbar" aria-label={l.tools}>
+      <div className={styles.head}>
         <Button variant="plain" icon="arrow-left" onClick={() => void close()}>
-          {l.list}
+          {d.back}
         </Button>
         <div className={styles.sep} />
         <div className={styles.fileName}>
-          <b title={image?.originalName}>{image?.originalName}</b>
-          <span>{l.positionShort(index + 1, images.length)}</span>
+          <h2 title={image?.originalName}>{image?.originalName}</h2>
+          {canEdit && status}
         </div>
-        {canEdit && status}
         <div className={styles.spacer} />
-        <div className={styles.group}>
+        <span className={styles.filterName}>{d.filter(filterName)}</span>
+        <span className={styles.position}>{position}</span>
+        <IconButton
+          icon="chevron-left"
+          label={`${l.previous} (←)`}
+          disabled={index <= 0}
+          onClick={() => step(-1)}
+        />
+        <IconButton
+          icon="chevron-right"
+          label={`${l.next} (→)`}
+          disabled={index >= images.length - 1}
+          onClick={() => step(1)}
+        />
+      </div>
+
+      <div className={styles.work}>
+        <div
+          className={styles.rail}
+          role="toolbar"
+          aria-label={l.tools}
+          aria-orientation="vertical"
+        >
           {toolButton("select", "pointer", l.selectTool)}
           {toolButton("box", "bounding-box", l.boxTool)}
           {toolButton("hand", "hand", l.handTool)}
-        </div>
-        <div className={styles.sep} />
-        <div className={styles.group}>
-          <IconButton
-            icon="zoom-out"
-            label={l.zoomOut}
-            disabled={!canEdit}
-            onClick={() => zoom(-1)}
-          />
-          <span className={styles.zoom} aria-label={l.zoomLevel}>
-            {Math.round(scale * 100)}%
-          </span>
-          <IconButton
-            icon="zoom-in"
-            label={l.zoomIn}
-            disabled={!canEdit}
-            onClick={() => zoom(1)}
-          />
-          <Button
-            variant="plain"
-            title={l.fitHint}
-            disabled={!canEdit}
-            onClick={() => setView(FIT_VIEW)}
-          >
-            {l.fit}
-          </Button>
-        </div>
-        <div className={styles.sep} />
-        <div className={styles.group}>
+          <hr />
           <IconButton
             icon="undo"
-            label={`${l.undo} (⌘Z)`}
+            label={`${l.undo} (${MOD}Z)`}
+            className={styles.tool}
             disabled={editor.past.length === 0}
             onClick={undo}
           />
           <IconButton
             icon="redo"
-            label={`${l.redo} (⇧⌘Z)`}
+            label={`${l.redo} (${windows ? "Ctrl+Y" : "⇧⌘Z"})`}
+            className={styles.tool}
             disabled={editor.future.length === 0}
             onClick={redo}
           />
         </div>
-        <div className={styles.sep} />
-        <div className={styles.group}>
-          <Button
-            icon="chevron-left"
-            className={styles.navButton}
-            aria-label={`${l.previous} (←)`}
-            title={`${l.previous} (←)`}
-            disabled={index <= 0}
-            onClick={() => step(-1)}
-          >
-            <span className={styles.navLabel}>{l.previousShort}</span>
-          </Button>
-          <Button
-            className={styles.navButton}
-            aria-label={`${l.next} (→)`}
-            title={`${l.next} (→) · ${l.nextUnlabeled} (⇧→)`}
-            disabled={index >= images.length - 1}
-            onClick={() => step(1)}
-          >
-            <span className={styles.navLabel}>{l.nextShort}</span>
-            <Icon name="chevron-right" size="sm" />
-          </Button>
-        </div>
-        <IconButton
-          icon="sidebar"
-          label={inspector ? l.hideInspector : l.showInspector}
-          pressed={inspector}
-          onClick={() => setInspector(!inspector)}
-        />
-      </div>
 
-      <div className={styles.work}>
         <div className={styles.stageWrap}>
           {isError || broken || !image ? (
             <div className={styles.broken}>
@@ -612,294 +536,327 @@ export default function LabelingScreen({
                 }
               />
             </div>
+          ) : ready ? (
+            <LabelCanvas
+              src={mediaUrl(session, image.id, { windows })}
+              alt={image.originalName}
+              width={image.width}
+              height={image.height}
+              shapes={doc.shapes}
+              names={names}
+              colors={colors}
+              selected={editor.selected}
+              tool={activeTool}
+              view={view}
+              onView={setView}
+              onFit={setFit}
+              onSelect={selectShape}
+              onAdd={(r) => {
+                if (!current) {
+                  return;
+                }
+                const res = addShape(doc, {
+                  classId: current.id,
+                  kind: "box",
+                  ...r,
+                });
+                editLabels(res.doc, res.doc.shapes.length - 1);
+              }}
+              onChange={(i, r) =>
+                editLabels({
+                  ...doc,
+                  shapes: doc.shapes.map((s, j) =>
+                    j === i ? { ...s, ...r } : s,
+                  ),
+                })
+              }
+              onImageError={() => setBroken(true)}
+              dashed={untouched}
+            />
           ) : (
-            ready && (
-              <>
-                {doc.negative && (
-                  <span className={styles.negativeBadge}>{l.negative}</span>
-                )}
-                <LabelCanvas
-                  src={mediaUrl(session, image.id, { windows })}
-                  alt={image.originalName}
-                  width={image.width}
-                  height={image.height}
-                  shapes={doc.shapes}
-                  names={names}
-                  colors={colors}
-                  selected={editor.selected}
-                  tool={activeTool}
-                  view={view}
-                  onView={setView}
-                  onFit={setFit}
-                  onSelect={selectShape}
-                  onAdd={(r) => {
-                    if (!current) {
-                      return;
-                    }
-                    const res = addShape(doc, {
-                      classId: current.id,
-                      kind: "box",
-                      ...r,
-                    });
-                    editLabels(res.doc, res.doc.shapes.length - 1);
-                    setNotice(res.clearedNegative);
-                  }}
-                  onChange={(i, r) =>
-                    editLabels({
-                      ...doc,
-                      shapes: doc.shapes.map((s, j) =>
-                        j === i ? { ...s, ...r } : s,
-                      ),
-                    })
-                  }
-                  onImageError={() => setBroken(true)}
-                  dashed={review === "unreviewed"}
-                />
-              </>
-            )
+            <p className={styles.loading}>{d.loading}</p>
           )}
-          <div className={styles.status}>
-            {image && canEdit ? (
-              <span>{l.imageSize(image.width, image.height)}</span>
-            ) : (
-              <span>
-                {image?.originalName} ·{" "}
-                {l.positionShort(index + 1, images.length)}
+          {canEdit && (
+            <div className={styles.zoomBox}>
+              <IconButton
+                icon="minus"
+                label={`${l.zoomOut.replace(/ \(.*\)$/, "")} (${MOD}−)`}
+                className={styles.zoomButton}
+                onClick={() => zoom(-1)}
+              />
+              <span className={styles.zoom} aria-label={l.zoomLevel}>
+                {Math.round(scale * 100)}%
               </span>
-            )}
-            <span className={styles.spacer} />
-            <span>{canEdit ? l.hint : l.otherImages}</span>
-          </div>
+              <IconButton
+                icon="plus"
+                label={`${l.zoomIn.replace(/ \(.*\)$/, "")} (${MOD}+)`}
+                className={styles.zoomButton}
+                onClick={() => zoom(1)}
+              />
+              <span className={styles.zoomSep} />
+              <button
+                type="button"
+                className={styles.zoomFit}
+                title={`${l.fit} (${MOD}0)`}
+                onClick={() => setView(FIT_VIEW)}
+              >
+                {l.fit}
+              </button>
+            </div>
+          )}
         </div>
 
         {inspector && canEdit && (
-          <aside className={styles.inspector}>
-            <section className={styles.section}>
-              {review === "unreviewed" ? (
+          <aside className={styles.panel}>
+            <div className={styles.sectionHead}>
+              {d.labels}
+              <span className={styles.count}>
+                {d.boxCount(doc.shapes.length)}
+              </span>
+            </div>
+            {classes.length === 0 ? (
+              <div className={styles.lempty}>
+                <p>{d.needClass}</p>
+                <div className={styles.pickerAnchor}>
+                  <Button icon="tag-plus" onClick={() => setPicker("new")}>
+                    {d.newClass}
+                  </Button>
+                  {picker === "new" && (
+                    <ClassPicker
+                      session={session}
+                      datasetId={dataset.id}
+                      classes={classes}
+                      onPick={(id) => {
+                        setClassId(id);
+                        setPicker(null);
+                      }}
+                      onClose={() => setPicker(null)}
+                    />
+                  )}
+                </div>
+              </div>
+            ) : doc.shapes.length === 0 ? (
+              <div className={styles.lempty}>
+                <Icon name="bounding-box" size="sm" />
+                <p>{d.noBoxes}</p>
+              </div>
+            ) : (
+              <div className={styles.rows} role="listbox" aria-label={d.labels}>
+                {doc.shapes.map((s, i) => {
+                  const state = untouched.has(i)
+                    ? d.notChecked
+                    : nr && !editor.base.includes(s) && i < editor.base.length
+                      ? d.edited
+                      : "";
+                  return (
+                    // Boxes have no ID; the index is the box.
+                    <div
+                      key={i}
+                      role="option"
+                      tabIndex={-1}
+                      aria-selected={i === editor.selected}
+                      className={styles.brow}
+                      onClick={() => selectShape(i)}
+                      onKeyDown={undefined}
+                    >
+                      <span className={styles.no}>{i + 1}</span>
+                      <div className={styles.pickerAnchor}>
+                        <button
+                          type="button"
+                          className={styles.classButton}
+                          aria-expanded={picker === i}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            selectShape(i);
+                            setPicker(picker === i ? null : i);
+                          }}
+                        >
+                          <span
+                            className={styles.swatch}
+                            style={swatch((colors.get(s.classId) ?? 1) - 1)}
+                          />
+                          <span className={styles.label}>
+                            {names.get(s.classId) ?? "?"}
+                          </span>
+                          <Icon name="chevron-down" size="sm" />
+                        </button>
+                        {picker === i && (
+                          <ClassPicker
+                            session={session}
+                            datasetId={dataset.id}
+                            classes={classes}
+                            current={s.classId}
+                            onPick={(id) => {
+                              pickClass(id, i);
+                              setPicker(null);
+                            }}
+                            onClose={() => setPicker(null)}
+                          />
+                        )}
+                      </div>
+                      <span
+                        className={`${styles.stt} ${state === d.edited ? styles.sttEdited : ""}`}
+                      >
+                        {state}
+                      </span>
+                      <IconButton
+                        icon="trash"
+                        label={l.deleteBox}
+                        className={styles.rowDelete}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          deleteShape(i);
+                        }}
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+            {classes.length > 0 && (
+              <div className={styles.addRow}>
+                <Button
+                  variant="plain"
+                  icon="plus"
+                  onClick={() => pickTool("box")}
+                >
+                  {d.addBox}
+                </Button>
+                <span>{d.drawHint}</span>
+                <kbd>B</kbd>
+              </div>
+            )}
+            <dl className={styles.keys}>
+              {d.keys.map(([k, v]) => (
+                <div key={k}>
+                  <dt>
+                    <kbd>{windows && k === "⌫" ? "Delete" : k}</kbd>
+                  </dt>
+                  <dd>{v}</dd>
+                </div>
+              ))}
+            </dl>
+            <section className={styles.rev}>
+              <b>{d.review}</b>
+              {nr ? (
                 <>
-                  <span className={`${styles.pill} ${styles.warnPill}`}>
-                    {t.datasets.review.unreviewed}
-                  </span>
+                  <div className={styles.revState}>
+                    <span className={`${styles.pill} ${styles.warnPill}`}>
+                      {t.images.chips.nr}
+                    </span>
+                    {!image.human && image.labelState !== "none" && (
+                      <span className={styles.muted}>{d.auto}</span>
+                    )}
+                  </div>
                   <p className={styles.muted}>
-                    {l.review.unreviewedText(doc.shapes.length)}
+                    {doc.shapes.length > 0 ? d.dashedText : d.emptyText}
                   </p>
                   <Button
                     variant="primary"
-                    title="⌘↵"
+                    className={styles.revButton}
                     onClick={() => void reviewAndNext()}
                   >
-                    {l.review.reviewAndNext} ⌘↵
-                  </Button>
-                </>
-              ) : review === "reviewed" ? (
-                <>
-                  <span className={`${styles.pill} ${styles.okPill}`}>
-                    <Icon name="check" size="sm" />
-                    {t.datasets.review.reviewed}
-                  </span>
-                  <p className={styles.muted}>{l.review.reviewedText}</p>
-                  <Button variant="plain" onClick={() => void markUnreviewed()}>
-                    {l.review.revert}
+                    {d.markReviewed}
+                    <kbd>{windows ? "Ctrl+Enter" : "⌘↵"}</kbd>
                   </Button>
                 </>
               ) : (
-                <p className={styles.muted}>{l.review.noneText}</p>
-              )}
-              <p className={styles.muted}>
-                <kbd>⌘↵</kbd> {l.review.shortcut}
-              </p>
-            </section>
-            <ClassPanel
-              classes={classes}
-              current={current?.id}
-              onPick={pickClass}
-              onManage={() => setManaging(true)}
-            />
-            {sel && (
-              <section className={styles.section}>
-                <div className={styles.sectionHead}>{l.selectedBox}</div>
-                <label className={styles.field}>
-                  <span>{l.boxClass}</span>
-                  <Select
-                    value={sel.classId}
-                    onChange={(e) => pickClass(e.target.value)}
-                  >
-                    {classes.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </Select>
-                </label>
-                <div className={styles.field}>
-                  <span>{l.boxRect}</span>
-                  <RectFields
-                    rect={sel}
-                    onChange={(r) => {
-                      // Keep the box inside the image and at least 1 px.
-                      const w = Math.max(1, Math.min(r.w, image.width));
-                      const h = Math.max(1, Math.min(r.h, image.height));
-                      setSelectedRect(
-                        moveRect(
-                          { ...r, w, h },
-                          0,
-                          0,
-                          image.width,
-                          image.height,
-                        ),
-                      );
-                    }}
-                  />
-                </div>
-                <div className={styles.pair}>
-                  <Button icon="copy" title="⌘D" onClick={duplicate}>
-                    {l.duplicate}
-                  </Button>
-                  <Button
-                    variant="danger"
-                    icon="trash"
-                    title="⌫"
-                    onClick={deleteSelected}
-                  >
-                    {l.delete}
-                  </Button>
-                </div>
-              </section>
-            )}
-            <section className={styles.section}>
-              <div className={styles.sectionHead}>
-                {l.boxes}
-                <span className={styles.count}>{doc.shapes.length}</span>
-              </div>
-              {doc.negative ? (
                 <>
-                  <Note>
-                    {l.negativePanel}. {l.drawUnmarks}
-                  </Note>
-                  <Button onClick={toggleNegative} title="⇧N">
-                    {l.unmark}
+                  <div className={styles.revState}>
+                    <span className={`${styles.pill} ${styles.okPill}`}>
+                      <Icon name="check" size="sm" />
+                      {t.datasets.review.reviewed}
+                    </span>
+                  </div>
+                  <p className={styles.muted}>{d.reviewedText}</p>
+                  <Button icon="undo" onClick={() => void markNotReviewed()}>
+                    {d.markNotReviewed}
                   </Button>
                 </>
-              ) : doc.shapes.length === 0 ? (
-                <>
-                  <p className={styles.muted}>{l.noBoxes}</p>
-                  <Button icon="image-off" onClick={toggleNegative} title="⇧N">
-                    {l.markNegative}
-                  </Button>
-                </>
-              ) : (
-                <div className={styles.rows}>
-                  {doc.shapes.map((s, i) => (
-                    // Boxes have no ID; the index is the box.
-                    <button
-                      key={i}
-                      type="button"
-                      className={styles.row}
-                      aria-pressed={i === editor.selected}
-                      onClick={() => selectShape(i)}
-                    >
-                      <span
-                        className={styles.swatch}
-                        style={swatch((colors.get(s.classId) ?? 1) - 1)}
-                      />
-                      <span className={styles.label}>
-                        {names.get(s.classId) ?? "?"}
-                      </span>
-                      <span className={styles.count}>
-                        {Math.round(s.w)} × {Math.round(s.h)}
-                      </span>
-                    </button>
-                  ))}
-                </div>
               )}
             </section>
           </aside>
         )}
       </div>
-      {managing && (
-        <ClassManager
-          session={session}
-          datasetId={dataset.id}
-          datasetName={dataset.name}
-          classes={classes}
-          onPick={pickClass}
-          beforeRewrite={flush}
-          afterRewrite={() => void reload()}
-          onClose={() => setManaging(false)}
-        />
-      )}
-    </div>
-  );
-}
 
-/** x, y, w, h of the selected box; a field applies on ↩ or when it loses focus. */
-function RectFields({
-  rect,
-  onChange,
-}: Readonly<{ rect: Rect; onChange: (r: Rect) => void }>) {
-  return (
-    <div className={styles.rect}>
-      {(["x", "y", "w", "h"] as const).map((k) => (
-        <label key={k} className={styles.number}>
-          <i>{k}</i>
-          <input
-            // Remount on outside changes (drag, undo) so the field shows the new value.
-            key={Math.round(rect[k])}
-            type="number"
-            inputMode="numeric"
-            defaultValue={Math.round(rect[k])}
-            onBlur={(e) => {
-              const v = Number(e.target.value);
-              if (Number.isFinite(v) && v !== Math.round(rect[k])) {
-                onChange({ ...rect, [k]: v });
-              } else {
-                e.target.value = String(Math.round(rect[k]));
-              }
-            }}
-            onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-          />
-        </label>
-      ))}
+      <div className={styles.strip}>
+        <span className={styles.stripName}>
+          {d.strip(filterName, images.length)}
+        </span>
+        {strip.map((img) => (
+          <button
+            key={img.id}
+            type="button"
+            className={`${styles.thumb} ${img.reviewed ? styles.thumbDone : styles.thumbNr}`}
+            aria-current={img.id === imageId || undefined}
+            title={img.originalName}
+            onClick={() => void go(img.id)}
+          >
+            <img
+              src={mediaUrl(session, img.id, { thumb: true, windows })}
+              alt=""
+              loading="lazy"
+              draggable={false}
+            />
+          </button>
+        ))}
+        {after > 0 && (
+          <button
+            type="button"
+            className={styles.more}
+            onClick={() => void go(images[from + strip.length]?.id)}
+          >
+            {d.more(after)} ›
+          </button>
+        )}
+      </div>
     </div>
   );
 }
 
 /** Saves the open image's edits a moment after they stop, one save at a time. `flush` saves
- * now and resolves `false` if that failed (the caller then stays on the image). */
-function useAutosave(session: string) {
+ * now and resolves `false` if that failed (the caller then stays on the image).
+ * `flush(true)` is Mark Reviewed: it saves even without edits and writes Reviewed. Other saves
+ * keep the image's review mark (`reviewed` ref); a Reviewed image left with no boxes is Empty. */
+function useAutosave(session: string, reviewed: React.RefObject<boolean>) {
   const { save, isSaving, error, reset } = useSaveLabels(session);
   const inflight = useRef<Promise<boolean> | null>(null);
   const version = useStore((s) => s.editor.version);
   const savedVersion = useStore((s) => s.editor.savedVersion);
 
-  const flush = useCallback(async (): Promise<boolean> => {
-    // Two saves from the same base revision would conflict: wait for the running one.
-    while (inflight.current) {
-      await inflight.current;
-    }
-    const e = useStore.getState().editor;
-    if (!e.imageId || e.version === e.savedVersion) {
-      return true;
-    }
-    const imageId = e.imageId;
-    const p = save({
-      imageId,
-      baseRev: e.baseRev,
-      shapes: e.doc.shapes,
-      negative: e.doc.negative,
-    }).then(
-      (rev) => {
-        useStore.getState().labelsSaved(imageId, rev, e.version);
+  const flush = useCallback(
+    async (mark = false): Promise<boolean> => {
+      // Two saves from the same base revision would conflict: wait for the running one.
+      while (inflight.current) {
+        await inflight.current;
+      }
+      const e = useStore.getState().editor;
+      if (!e.imageId || (!mark && e.version === e.savedVersion)) {
         return true;
-      },
-      () => false,
-    );
-    inflight.current = p;
-    const ok = await p;
-    inflight.current = null;
+      }
+      const imageId = e.imageId;
+      const empty = e.doc.shapes.length === 0;
+      const p = save({
+        imageId,
+        baseRev: e.baseRev,
+        shapes: e.doc.shapes,
+        negative: empty && (mark || e.doc.negative || reviewed.current),
+        reviewed: mark ? true : null,
+      }).then(
+        (rev) => {
+          useStore.getState().labelsSaved(imageId, rev, e.version);
+          return true;
+        },
+        () => false,
+      );
+      inflight.current = p;
+      const ok = await p;
+      inflight.current = null;
 
-    return ok;
-  }, [save]);
+      return ok;
+    },
+    [save, reviewed],
+  );
 
   useEffect(() => {
     if (version === savedVersion) {

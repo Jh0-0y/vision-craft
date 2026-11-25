@@ -443,6 +443,7 @@ export default function ImageGrid({
           dataset={dataset}
           images={opened.ids.flatMap((id) => byId.get(id) ?? [])}
           imageId={opened.id}
+          filterName={im.chips[filter.state]}
           onOpen={(id) => setOpened({ ...opened, id })}
           onClose={() => setOpened(null)}
         />

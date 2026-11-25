@@ -18,9 +18,10 @@ pub fn save_labels(
     base_rev: Option<i64>,
     shapes: Vec<Shape>,
     negative: bool,
+    reviewed: Option<bool>,
 ) -> AppResult<i64> {
     with_conn_mut(&state.workspace, |_, c| {
-        super::save(c, &image_id, base_rev, &shapes, negative)
+        super::save_as(c, &image_id, base_rev, &shapes, negative, reviewed)
     })
 }
 

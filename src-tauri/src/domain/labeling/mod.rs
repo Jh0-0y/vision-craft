@@ -58,12 +58,26 @@ pub fn shapes_at(conn: &Connection, image_id: &str, rev: i64) -> AppResult<Vec<S
 
 /// Saves a new revision unless the labels moved on since `base_rev` was read.
 /// Returns the new revision number.
+#[cfg(test)]
 pub fn save(
     conn: &mut Connection,
     image_id: &str,
     base_rev: Option<i64>,
     shapes: &[Shape],
     negative: bool,
+) -> AppResult<i64> {
+    save_as(conn, image_id, base_rev, shapes, negative, Some(true))
+}
+
+/// `save` with the review value to write: `None` keeps the image's (the detail's autosave, so
+/// editing a Not Reviewed image leaves it Not Reviewed until Mark Reviewed, UI-21).
+pub fn save_as(
+    conn: &mut Connection,
+    image_id: &str,
+    base_rev: Option<i64>,
+    shapes: &[Shape],
+    negative: bool,
+    reviewed: Option<bool>,
 ) -> AppResult<i64> {
     let tx = conn.transaction()?;
     let img = image(&tx, image_id)?;
@@ -83,15 +97,7 @@ pub fn save(
         }
         check_geom(&s.geom, img.width, img.height)?;
     }
-    let rev = write_revision(
-        &tx,
-        image_id,
-        &img,
-        shapes,
-        negative,
-        REASON_EDIT,
-        Some(true),
-    )?;
+    let rev = write_revision(&tx, image_id, &img, shapes, negative, REASON_EDIT, reviewed)?;
     tx.commit()?;
     Ok(rev)
 }
@@ -627,6 +633,28 @@ mod tests {
             r.get(0)
         })
         .unwrap()
+    }
+
+    #[test]
+    fn detail_save_keeps_the_review_mark_until_marked() {
+        let mut e = env();
+        let car = vec![bx(&e.cls, 0.0, 0.0, 5.0, 5.0)];
+        // Autosave on a Not Reviewed image keeps it Not Reviewed (UI-21 "고침").
+        let r1 = save_as(&mut e.conn, "a", None, &car, false, None).unwrap();
+        assert!(!reviewed(&e.conn, "a"));
+        // Mark Reviewed and Next with no boxes: Empty, reviewed (ADR-012 decision 8).
+        save_as(&mut e.conn, "a", Some(r1), &[], true, Some(true)).unwrap();
+        assert_eq!(state(&e.conn, "a"), "negative");
+        assert!(reviewed(&e.conn, "a"));
+        // A later edit keeps Reviewed.
+        let r3: Option<i64> = e
+            .conn
+            .query_row("SELECT current_rev FROM images WHERE id = 'a'", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        save_as(&mut e.conn, "a", r3, &car, false, None).unwrap();
+        assert!(reviewed(&e.conn, "a"));
     }
 
     #[test]
