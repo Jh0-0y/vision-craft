@@ -19,6 +19,7 @@ import type { ClassTarget } from "@/domain/dataset/apis/dataset.dto";
 import type { LabelClass } from "@/domain/labeling/apis/labeling.dto";
 import type { Model } from "@/domain/training/apis/run.dto";
 import ErrorNote from "@/domain/training/components/ErrorNote";
+import { useModelName } from "@/domain/training/queries/run";
 import type { AppError } from "@/shared/api/common.dto";
 import Button, { IconButton } from "@/shared/components/ui/Button";
 import Dialog from "@/shared/components/ui/Dialog";
@@ -109,7 +110,8 @@ export default function AutolabelSheet({
   onViewComponents: () => void;
   onClose: () => void;
 }>) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
+  const nameOfModel = useModelName(session);
   const al = t.autolabel;
 
   const trainedSize = (r: ModelRef) =>
@@ -153,20 +155,11 @@ export default function AutolabelSheet({
     rows.map((r) => r.ref),
   );
 
-  const when = (ms: number) =>
-    new Date(ms).toLocaleString(locale, {
-      month: "numeric",
-      day: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
   const nameOf = (r: ModelRef) => {
     if (r.kind === "pretrained") return r.file.replace(/\.pt$/, "");
     const m = models.find((x) => x.id === r.id);
     if (!m) return "";
-    return m.source === "imported"
-      ? shortName(m.originalName ?? "")
-      : `${when(m.createdAt)} · ${m.kind}`;
+    return shortName(nameOfModel(m));
   };
   const kindOf = (r: ModelRef) =>
     r.kind === "pretrained"

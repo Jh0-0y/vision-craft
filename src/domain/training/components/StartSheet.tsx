@@ -10,7 +10,7 @@ import type {
 } from "@/domain/training/apis/run.dto";
 import type { Defaults, SetItem } from "@/domain/training/apis/training.dto";
 import ErrorNote from "@/domain/training/components/ErrorNote";
-import { useStartCheck } from "@/domain/training/queries/run";
+import { useModelName, useStartCheck } from "@/domain/training/queries/run";
 import type { AppError } from "@/shared/api/common.dto";
 import Button from "@/shared/components/ui/Button";
 import Dialog from "@/shared/components/ui/Dialog";
@@ -145,6 +145,7 @@ export default function StartSheet({
         }
       : null;
   const check = useStartCheck(session, n);
+  const nameOfModel = useModelName(session);
   const code = check.error?.code;
 
   const pickedWeight = w.startsWith("pretrained:")
@@ -258,7 +259,7 @@ export default function StartSheet({
                 <optgroup label={r.mine}>
                   {mine.map((m) => (
                     <option key={m.id} value={`model:${m.id}`}>
-                      {`${runName(m.runId!)} · best.pt`}
+                      {nameOfModel(m)}
                     </option>
                   ))}
                 </optgroup>
@@ -267,7 +268,7 @@ export default function StartSheet({
                 <optgroup label={r.imported}>
                   {imported.map((m) => (
                     <option key={m.id} value={`model:${m.id}`}>
-                      {shortName(m.originalName ?? "")}
+                      {shortName(nameOfModel(m))}
                     </option>
                   ))}
                 </optgroup>

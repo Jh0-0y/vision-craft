@@ -21,6 +21,7 @@ import ImportImagesSheet from "@/domain/dataset/components/ImportImagesSheet";
 import YoloImport from "@/domain/dataset/components/YoloImport";
 import ClassesPage from "@/domain/labeling/components/ClassesPage";
 import InferencePage from "@/domain/inference/components/InferencePage";
+import ModelsPage from "@/domain/models/components/ModelsPage";
 import type { ModelRef } from "@/domain/autolabel/apis/autolabel.dto";
 import TrainingPage from "@/domain/training/components/TrainingPage";
 import TrainingSetsPage from "@/domain/training/components/TrainingSetsPage";
@@ -138,6 +139,10 @@ export default function DatasetsScreen({
   const validation = useValidation(session);
   const [valChoice, setValChoice] = useState<ValChoice>({});
   const [compareUi, setCompareUi] = useState<CompareUi>(COMPARE_UI);
+  /** UI-54: the model whose detail shows in Models. */
+  const [modelOpen, setModelOpen] = useState<string | null>(null);
+  /** Models → a run's From link: the run Training opens on. */
+  const [runOpen, setRunOpen] = useState<string | null>(null);
   const compare = useCompare(validation);
   // Same for a prediction: its progress, stop button and result (P5 review).
   const inference = useInference(session);
@@ -444,6 +449,7 @@ export default function DatasetsScreen({
       // ⌘1~8 wait while a sheet is open (native.md 2).
       if (document.querySelector("dialog[open]")) return;
       setPage("datasets");
+      setRunOpen(null);
       setTab(navSection(c)!);
     } else if (c === "new_training_set") {
       if (!selected) return;
@@ -515,7 +521,12 @@ export default function DatasetsScreen({
         classes: String(classes.length),
         sets: String(allSets.length),
         train: live ?? String(runs.length),
-        models: String(models.length),
+        models: String(
+          myModels(models).length +
+            comps.components.filter(
+              (c) => c.kind === "weight" && c.installed === "yes",
+            ).length,
+        ),
       }
     : {};
 
@@ -585,6 +596,9 @@ export default function DatasetsScreen({
                       // Compare Models again: back to its setup (UI-50).
                       if (id === "compare" && tab === id)
                         setCompareUi((u) => ({ ...u, view: "set" }));
+                      // Models again: back to the list (UI-54).
+                      if (id === "models") setModelOpen(null);
+                      setRunOpen(null);
                       setPage("datasets");
                       setTab(id);
                     }}
@@ -709,7 +723,31 @@ export default function DatasetsScreen({
                 setLabelModel({ kind: "model", id: m.id });
                 askAutolabel(selected.id);
               }}
+              initialRun={runOpen}
               onOpenModel={(m) => {
+                setModelOpen(m.id);
+                setTab("models");
+              }}
+            />
+          ) : selected && tab === "models" ? (
+            <ModelsPage
+              session={session}
+              sets={allSets}
+              classes={classes}
+              weights={comps.components.filter((c) => c.kind === "weight")}
+              gettingWeights={Object.keys(downloads.progress)}
+              onGetWeights={downloads.download}
+              open={modelOpen}
+              onOpen={setModelOpen}
+              onOpenRun={(id) => {
+                setRunOpen(id);
+                setTab("train");
+              }}
+              onAutolabel={(m) => {
+                setLabelModel({ kind: "model", id: m.id });
+                askAutolabel(selected.id);
+              }}
+              onInference={(m) => {
                 inference.set({ modelId: m.id, shown: null });
                 setTab("infer");
               }}

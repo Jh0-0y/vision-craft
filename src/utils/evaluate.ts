@@ -113,9 +113,13 @@ export function sortRows<T extends { score: ValScore | null }>(
 export const myModels = (models: readonly Model[]) =>
   models.filter((m) => m.source === "imported" || m.kind === "best");
 
-/** A model's name until Models names them (P13): its run's "Training N", or the imported file. */
+/** A model's name: the one given in Models (UI-54·55), else its run's "Training N" or the file. */
 export const modelName = (
   m: Model,
   numbers: ReadonlyMap<string, number>,
   runName: (n: number) => string,
-) => (m.runId ? runName(numbers.get(m.runId) ?? 0) : (m.originalName ?? ""));
+) =>
+  m.name ??
+  (m.runId
+    ? runName(numbers.get(m.runId) ?? 0)
+    : (m.originalName ?? "").replace(/\.pt$/i, ""));

@@ -7,8 +7,10 @@ import {
   getRunLog,
   getRunEpochs,
   listRunPlots,
+  deleteModel,
   listModels,
   listTrainingRuns,
+  renameModel,
   resumeTraining,
   startTraining,
 } from "@/domain/training/apis/run";
@@ -26,6 +28,9 @@ import {
 } from "@/domain/training/apis/run.dto";
 import { stopJob } from "@/domain/training/apis/training";
 import type { AppError } from "@/shared/api/common.dto";
+import { useI18n } from "@/shared/providers/i18n/I18nProvider";
+import { modelName } from "@/utils/evaluate";
+import { runNumbers } from "@/utils/trainingRun";
 
 import { listen } from "@tauri-apps/api/event";
 
@@ -52,6 +57,30 @@ export function useModels(session: string) {
     queryFn: listModels,
   });
   return data ?? [];
+}
+
+/** How every screen names a model (UI-54: its own name, else "Training N" or the file). */
+export function useModelName(session: string) {
+  const { t } = useI18n();
+  const { runs } = useRuns(session);
+  const numbers = runNumbers(runs);
+  return (m: Model) => modelName(m, numbers, t.runs.runName);
+}
+
+/** UI-54 Rename and UI-56 Delete (errors go to the caller). */
+export function useModelEdits(session: string) {
+  const queryClient = useQueryClient();
+  const settled = () =>
+    queryClient.invalidateQueries({ queryKey: ["run", session, "models"] });
+  const rename = useMutation<void, AppError, { id: string; name: string }>({
+    mutationFn: renameModel,
+    onSettled: settled,
+  });
+  const remove = useMutation<void, AppError, string>({
+    mutationFn: deleteModel,
+    onSettled: settled,
+  });
+  return { rename: rename.mutateAsync, remove: remove.mutateAsync };
 }
 
 export function useRunEpochs(session: string, id: string | undefined) {

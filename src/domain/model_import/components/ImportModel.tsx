@@ -4,11 +4,23 @@ import sets from "@/domain/training/components/TrainingSets.module.css";
 import styles from "@/domain/model_import/components/ImportModel.module.css";
 import type { ImportOutcome } from "@/domain/model_import/apis/model_import.dto";
 import { useImportModel } from "@/domain/model_import/queries/model_import";
+import { useComponents } from "@/domain/components/queries/components";
 import type { Model } from "@/domain/training/apis/run.dto";
+import {
+  useModelEdits,
+  useModelName,
+  useModels,
+} from "@/domain/training/queries/run";
+import type { AppError } from "@/shared/api/common.dto";
 import Button from "@/shared/components/ui/Button";
 import Dialog from "@/shared/components/ui/Dialog";
+import { Field, TextInput } from "@/shared/components/ui/Field";
 import Icon from "@/shared/components/ui/Icon";
+import Term from "@/shared/components/ui/Term";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
+import { useStore } from "@/shared/store/rootStore";
+import { formatBytes } from "@/utils/bytes";
+import { errorMessage } from "@/utils/errorMessage";
 import {
   failureBranch,
   jobFailKey,
@@ -27,16 +39,39 @@ export const classLine = (names: string[]) =>
 export default function ImportModel({
   session,
   disabled,
+  primary,
   onImported,
 }: Readonly<{
   session: string;
   disabled?: boolean;
+  /** UI-53 header: the page's main button. */
+  primary?: boolean;
   onImported?: (m: Model) => void;
 }>) {
   const { t } = useI18n();
   const tm = t.models;
+  const mp = t.modelsPage;
+  const toast = useStore((s) => s.toast);
   const { importModel, isPending } = useImportModel(session);
+  const { rename, remove } = useModelEdits(session);
+  const models = useModels(session);
+  const nameOf = useModelName(session);
+  const { components } = useComponents();
   const [shown, setShown] = useState<ImportOutcome | null>(null);
+  const [name, setName] = useState<string | null>(null);
+  const showError = (e: AppError) =>
+    toast({ tone: "err", title: errorMessage(e, t.errors) });
+  /** Names in use: every other model's and the official weights' (UI-55). */
+  const taken = (n: string, id: string) =>
+    models.some((x) => x.id !== id && nameOf(x) === n) ||
+    components.some((c) => c.kind === "weight" && c.name === n);
+  /** The file's name, or "<name>-imported-N" when that is taken. */
+  const freeName = (m: Model) => {
+    const stem = (m.originalName ?? "model").replace(/\.pt$/i, "");
+    if (!taken(stem, m.id)) return stem;
+    for (let i = 2; ; i++)
+      if (!taken(`${stem}-imported-${i}`, m.id)) return `${stem}-imported-${i}`;
+  };
 
   const run = () => {
     setShown(null);
@@ -45,7 +80,6 @@ export default function ImportModel({
       (o) => {
         if (!o) return;
         setShown(o);
-        if (o.kind === "imported") onImported?.(o.model);
       },
       () => {},
     );
@@ -54,47 +88,76 @@ export default function ImportModel({
   let dialog = null;
   if (shown?.kind === "imported") {
     const m = shown.model;
+    const close = () => {
+      setShown(null);
+      setName(null);
+    };
+    // UI-55: the file is in and checked; Cancel takes it out again.
+    const cancel = () => {
+      close();
+      remove(m.id).catch(showError);
+    };
+    const value = name ?? freeName(m);
+    const clash = taken(value.trim(), m.id);
+    const off = !value.trim() || clash;
+    const importIt = () => {
+      if (off) return;
+      close();
+      rename({ id: m.id, name: value.trim() }).then(
+        () => onImported?.(m),
+        showError,
+      );
+    };
     dialog = (
       <Dialog
-        width={560}
-        title={tm.importedTitle}
-        description={tm.importedDesc}
-        onClose={() => setShown(null)}
+        width={520}
+        title={mp.importTitle}
+        onClose={cancel}
         footer={
-          <Button variant="primary" onClick={() => setShown(null)}>
-            {tm.ok}
-          </Button>
+          <>
+            <span className={`${sets.muted} ${styles.footNote}`}>
+              {mp.importNote}
+            </span>
+            <Button onClick={cancel}>{mp.cancel}</Button>
+            <Button variant="primary" disabled={off} onClick={importIt}>
+              {mp.importBtn}
+            </Button>
+          </>
         }
       >
         <dl className={styles.kv}>
           <dt>{tm.file}</dt>
           <dd>
+            <Icon name="file" size="sm" />{" "}
             <span className={styles.fname}>{m.originalName}</span>
+            {m.bytes !== null && (
+              <span className={sets.muted}> · {formatBytes(m.bytes)}</span>
+            )}
           </dd>
-        </dl>
-        <p className={styles.hint}>
-          <Icon name="check-circle" size="sm" />
-          {tm.safe}
-        </p>
-        <dl className={styles.minfo}>
-          <dt>{tm.inputSize}</dt>
-          <dd className={sets.num}>{m.imgsz}</dd>
-          <dt>{tm.classCount(m.classes.length)}</dt>
+          <dt>{mp.task}</dt>
           <dd>
-            {classLine(m.classes)}{" "}
-            <span className={sets.muted}>{tm.namesNote}</span>
+            <span className={styles.ok}>
+              Detect <Icon name="check-circle" size="sm" />
+            </span>
           </dd>
-          {m.ultralytics && (
-            <>
-              <dt>{tm.madeWith}</dt>
-              <dd className={sets.num}>ultralytics {m.ultralytics}</dd>
-            </>
-          )}
+          <dt>{tm.classes}</dt>
+          <dd className={styles.mono}>{m.classes.join(", ")}</dd>
+          <dt>
+            <Term id="imageSize" />
+          </dt>
+          <dd className={sets.num}>{m.imgsz}px</dd>
         </dl>
-        <p className={styles.hint}>
-          <Icon name="info" size="sm" />
-          {tm.importedNote}
-        </p>
+        <Field label={tm.model} error={clash ? mp.taken : undefined}>
+          <TextInput
+            aria-label={mp.nameLabel}
+            aria-invalid={clash || undefined}
+            value={value}
+            // The attribute, not React's autoFocus: showModal() focuses it (else the first Term).
+            ref={(el) => el?.setAttribute("autofocus", "")}
+            onFocus={(e) => e.currentTarget.select()}
+            onChange={(e) => setName(e.target.value)}
+          />
+        </Field>
       </Dialog>
     );
   } else if (shown) {
@@ -162,7 +225,12 @@ export default function ImportModel({
 
   return (
     <>
-      <Button icon="upload" disabled={disabled || isPending} onClick={run}>
+      <Button
+        variant={primary ? "primary" : undefined}
+        icon="upload"
+        disabled={disabled || isPending}
+        onClick={run}
+      >
         {isPending ? tm.checking : tm.importButton}
       </Button>
       {dialog}

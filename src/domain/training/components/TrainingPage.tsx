@@ -20,6 +20,7 @@ import type {
 } from "@/domain/training/apis/run.dto";
 import {
   stopTraining,
+  useModelName,
   useModels,
   useResumeTraining,
   useRunEpochs,
@@ -90,6 +91,7 @@ export default function TrainingPage({
   onOpenSets,
   onAutolabel,
   onOpenModel,
+  initialRun,
 }: Readonly<{
   session: string;
   dataset: Dataset;
@@ -115,6 +117,8 @@ export default function TrainingPage({
   onOpenSets: () => void;
   onAutolabel: (m: Model) => void;
   onOpenModel: (m: Model) => void;
+  /** Opens on this run (Models' From link). */
+  initialRun?: string | null;
 }>) {
   const { t, locale } = useI18n();
   const r = t.runs;
@@ -129,7 +133,8 @@ export default function TrainingPage({
   const runs = allRuns.filter((x) => mine.some((s) => s.set.id === x.setId));
   const numbers = runNumbers(allRuns);
   const nameOf = (id: string) => r.runName(numbers.get(id) ?? 0);
-  const [selected, setSelected] = useState<string | null>(null);
+  const nameOfModel = useModelName(session);
+  const [selected, setSelected] = useState<string | null>(initialRun ?? null);
   const [from, setFrom] = useState<Partial<NewRun>>({});
   const [again, setAgain] = useState<Run | null>(null);
   const [askEngine, setAskEngine] = useState<(() => void) | null>(null);
@@ -247,7 +252,7 @@ export default function TrainingPage({
     if (w.kind === "pretrained") return w.name;
     if (w.kind === "checkpoint") return nameOf(w.name);
     const m = models.find((y) => y.id === w.name);
-    return m?.runId ? nameOf(m.runId) : (m?.originalName ?? "—");
+    return m ? nameOfModel(m) : "—";
   };
   const when = (ms: number) => {
     const d = new Date(ms);

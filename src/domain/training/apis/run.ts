@@ -12,6 +12,16 @@ export const listTrainingRuns = () => call<Run[]>("list_training_runs");
 
 export const listModels = () => call<Model[]>("list_models");
 
+export const renameModel = (v: { id: string; name: string }) =>
+  call<void>("rename_model", v);
+
+/** A run's model goes with its best and last; the run and scores stay. */
+export const deleteModel = (id: string) => call<void>("delete_model", { id });
+
+/** Save panel + copy; false when cancelled. */
+export const exportModel = (v: { id: string; fileName: string }) =>
+  call<boolean>("export_model", v);
+
 export const getRunEpochs = (id: string) =>
   call<Epoch[]>("get_run_epochs", { id });
 

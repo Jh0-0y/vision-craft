@@ -1,0 +1,127 @@
+/* UI-53~56 Models, ported from the design's app.css (models table, model detail). */
+.tbl td {
+  height: var(--row-height);
+}
+
+.group td {
+  height: 28px;
+  background: var(--surface-sunken);
+  color: var(--text-muted);
+  font-size: var(--type-caption-size);
+  font-weight: var(--type-label-weight);
+}
+
+.row {
+  cursor: default;
+}
+
+.row:hover,
+.row:focus-visible {
+  background: var(--surface-hover);
+}
+
+.row:focus-visible {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: calc(var(--focus-width) * -1);
+}
+
+.name {
+  display: inline-flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.name > svg {
+  color: var(--text-muted);
+}
+
+.got {
+  display: inline-flex;
+  color: var(--success);
+}
+
+.get {
+  height: 22px;
+  padding: 0 var(--space-2);
+  font-size: var(--type-caption-size);
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-size: var(--type-caption-size);
+}
+
+.link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.link:hover {
+  text-decoration: underline;
+}
+
+.link:focus-visible {
+  outline: var(--focus-width) solid var(--focus);
+  border-radius: var(--radius-sm);
+}
+
+.title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nameInput {
+  width: 240px;
+}
+
+.info {
+  display: grid;
+  grid-template-columns: 120px 1fr;
+  gap: var(--space-3) var(--space-4);
+  margin: 0;
+  max-width: 720px;
+}
+
+.info dt {
+  color: var(--text-muted);
+}
+
+.info dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.classes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+}
+
+.cls {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+}
+
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--c);
+}
+
+.under {
+  margin: 0;
+  font-size: var(--type-caption-size);
+}

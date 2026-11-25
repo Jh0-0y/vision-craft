@@ -1,4 +1,5 @@
 import type {
+  ComponentProps,
   ButtonHTMLAttributes,
   InputHTMLAttributes,
   ReactNode,
@@ -59,7 +60,7 @@ export function TextInput({
   busy,
   ...rest
 }: Readonly<
-  InputHTMLAttributes<HTMLInputElement> & { icon?: IconName; busy?: boolean }
+  ComponentProps<"input"> & { icon?: IconName; busy?: boolean }
 >) {
   if (!icon && !busy) {
     return <input className={`${styles.input} ${className ?? ""}`} {...rest} />;

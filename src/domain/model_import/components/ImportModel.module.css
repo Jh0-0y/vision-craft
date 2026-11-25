@@ -87,3 +87,24 @@
   padding-left: var(--space-5);
   font-size: var(--type-caption-size);
 }
+
+/* UI-55 */
+.ok {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+}
+
+.ok svg {
+  color: var(--success);
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-size: var(--type-caption-size);
+}
+
+.footNote {
+  flex: 1;
+  font-size: var(--type-caption-size);
+}

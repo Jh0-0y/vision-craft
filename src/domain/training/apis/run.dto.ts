@@ -91,6 +91,10 @@ export interface Model {
   /** Imported only: the Ultralytics version the checkpoint names. */
   ultralytics: string | null;
   createdAt: number;
+  /** UI-54 name; null until named (see `modelName`). Outside text: render as text only. */
+  name: string | null;
+  /** File size; null when the file is gone (UI-54 error banner). */
+  bytes: number | null;
 }
 
 export type RunWarning =
