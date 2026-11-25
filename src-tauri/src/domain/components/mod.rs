@@ -185,14 +185,15 @@ fn net(e: impl std::fmt::Display) -> AppError {
 }
 
 /// Downloads `url` to `dest`, resuming a `.part` left by an earlier try.
-/// `progress` gets the bytes on disk so far. A wrong size or sha256 deletes the `.part`.
+/// `progress` gets the bytes on disk so far and returns false to stop (`Cancelled`, the `.part`
+/// stays for the next try). A wrong size or sha256 deletes the `.part`.
 pub fn fetch(
     client: &Client,
     url: &str,
     bytes: u64,
     sha256: &str,
     dest: &Path,
-    mut progress: impl FnMut(u64),
+    mut progress: impl FnMut(u64) -> bool,
 ) -> AppResult<()> {
     let part = part_path(dest);
     if let Some(dir) = dest.parent() {
@@ -236,7 +237,10 @@ pub fn fetch(
             if have > bytes {
                 break;
             }
-            progress(have);
+            if !progress(have) {
+                file.sync_all()?;
+                return Err(AppError::Cancelled);
+            }
         }
         file.sync_all()?;
     }
@@ -260,7 +264,7 @@ pub fn install(
     conn: &std::sync::Mutex<Connection>,
     data: &Path,
     c: &Component,
-    progress: impl FnMut(u64),
+    progress: impl FnMut(u64) -> bool,
 ) -> AppResult<()> {
     let url = c
         .url
@@ -396,7 +400,10 @@ mod tests {
             body.len() as u64,
             &sha,
             &dest,
-            |n| last = n,
+            |n| {
+                last = n;
+                true
+            },
         )
         .unwrap();
         assert_eq!(fs::read(&dest).unwrap(), body);
@@ -416,7 +423,7 @@ mod tests {
             body.len() as u64,
             &"0".repeat(64),
             &dest,
-            |_| {},
+            |_| true,
         );
         assert!(matches!(err, Err(AppError::Checksum)), "{err:?}");
         assert!(!dest.exists());
@@ -435,10 +442,24 @@ mod tests {
             body.len() as u64 - 1,
             &sha,
             &dest,
-            |_| {},
+            |_| true,
         );
         assert!(matches!(err, Err(AppError::Checksum)), "{err:?}");
         assert!(!dest.exists() && !part_path(&dest).exists());
+    }
+
+    #[test]
+    fn cancel_keeps_part_and_resumes() {
+        let (body, sha) = body();
+        let (url, _) = serve(body.clone(), Mode::Good);
+        let dir = tempfile::tempdir().unwrap();
+        let dest = dir.path().join("x.pt");
+        let c = client().unwrap();
+        let first = fetch(&c, &url, body.len() as u64, &sha, &dest, |_| false);
+        assert!(matches!(first, Err(AppError::Cancelled)), "{first:?}");
+        assert!(fs::metadata(part_path(&dest)).unwrap().len() > 0);
+        fetch(&c, &url, body.len() as u64, &sha, &dest, |_| true).unwrap();
+        assert_eq!(fs::read(&dest).unwrap(), body);
     }
 
     #[test]
@@ -448,11 +469,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let dest = dir.path().join("x.pt");
         let c = client().unwrap();
-        let first = fetch(&c, &url, body.len() as u64, &sha, &dest, |_| {});
+        let first = fetch(&c, &url, body.len() as u64, &sha, &dest, |_| true);
         assert!(first.is_err());
         let n = fs::metadata(part_path(&dest)).unwrap().len();
         assert!(n > 0, "nothing kept");
-        fetch(&c, &url, body.len() as u64, &sha, &dest, |_| {}).unwrap();
+        fetch(&c, &url, body.len() as u64, &sha, &dest, |_| true).unwrap();
         assert_eq!(
             seen.lock().unwrap()[1].as_deref(),
             Some(n.to_string().as_str())
@@ -473,7 +494,7 @@ mod tests {
             body.len() as u64,
             &sha,
             &dest,
-            |_| {},
+            |_| true,
         )
         .unwrap();
         assert_eq!(seen.lock().unwrap()[0].as_deref(), Some("5000"));
@@ -590,7 +611,7 @@ mod tests {
         let cat = catalog(&Path::new(env!("CARGO_MANIFEST_DIR")).join("resources")).unwrap();
         for c in cat.iter().filter(|c| c.url.is_some()) {
             let t = std::time::Instant::now();
-            install(&conn, dir.path(), c, |_| {}).unwrap();
+            install(&conn, dir.path(), c, |_| true).unwrap();
             let got = sha256_file(&dest(dir.path(), c)).unwrap();
             println!(
                 "{} {} bytes sha256 {got} in {:.1?}",

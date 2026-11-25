@@ -10,6 +10,11 @@ export async function downloadComponent(name: string) {
   return call<void>("download_component", { name });
 }
 
+/** Stops a download; it ends with `CANCELLED` and resumes from where it stopped. */
+export async function cancelDownload(name: string) {
+  return call<void>("cancel_download", { name });
+}
+
 export async function deleteComponent(name: string) {
   return call<void>("delete_component", { name });
 }

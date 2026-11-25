@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
+  cancelDownload,
   deleteComponent,
   downloadComponent,
   listComponents,
@@ -26,7 +27,7 @@ export function useComponents() {
     queryFn: listComponents,
   });
 
-  return { components: data ?? [] };
+  return { components: data ?? [], loaded: data !== undefined };
 }
 
 /** Live downloads by name, and the last failure per name. Refreshes the list when one ends. */
@@ -44,7 +45,12 @@ export function useDownloads(onFinished?: (e: ComponentFinished) => void) {
     const unFinished = listen<ComponentFinished>(FINISHED_EVENT, (e) => {
       const { name, error } = e.payload;
       setProgress((m) => without(m, name));
-      setFailed((m) => (error ? { ...m, [name]: error } : without(m, name)));
+      // A cancel is the user's choice, not a failure.
+      setFailed((m) =>
+        error && error.code !== "CANCELLED"
+          ? { ...m, [name]: error }
+          : without(m, name),
+      );
       void queryClient.invalidateQueries({ queryKey: COMPONENTS_QUERY_KEY });
       onFinished?.(e.payload);
     });
@@ -68,7 +74,12 @@ export function useDownloads(onFinished?: (e: ComponentFinished) => void) {
     },
   });
 
-  return { progress, failed, download: start };
+  return {
+    progress,
+    failed,
+    download: start,
+    cancel: (name: string) => void cancelDownload(name),
+  };
 }
 
 export function useDeleteComponent() {

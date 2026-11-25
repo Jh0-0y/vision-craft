@@ -106,7 +106,7 @@ fn setup() -> (Mutex<Connection>, tempfile::TempDir) {
 }
 
 fn put_it(conn: &Mutex<Connection>, data: &Path, r: &Release) -> AppResult<()> {
-    put(conn, data, &client().unwrap(), r, |_, _| {})
+    put(conn, data, &client().unwrap(), r, |_, _| true)
 }
 
 fn nothing_left(data: &Path) {
@@ -340,6 +340,7 @@ fn real_ffmpeg() {
             last = done;
             println!("{done} / {total}");
         }
+        true
     })
     .unwrap();
     let (ffmpeg, _) = programs(&conn, &data).unwrap();

@@ -81,6 +81,19 @@ export const en = {
     pickRow: (date: string, images: number) =>
       `${date} · ${images.toLocaleString()} images`,
     use: "Use This",
+    setupTitle: "Get what training needs",
+    setupBody:
+      "Get them all at once or one by one. You can also get them later from Setup in the sidebar.",
+    setupList: "Components to get",
+    engineMeta: (size: string) =>
+      `PyTorch · Ultralytics${size && ` · ${size}`}`,
+    ffmpegMeta: (size: string) =>
+      `Needed for video import and inference · ${size}`,
+    weightsName: "Start Weights",
+    weightsMeta: (name: string, size: string) =>
+      `${name}${size && ` · ${size}`} · the rest in Setup in the sidebar`,
+    getAll: "Get All Needed",
+    skip: "Skip for Now",
     firstTitle: "Add your first data",
     firstBody:
       "Pull frames from a video, or add photos or YOLO data you already labeled. You can also drop files on the window.",

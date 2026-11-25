@@ -278,3 +278,122 @@
   border-color: var(--accent);
   background: color-mix(in srgb, var(--accent) 6%, var(--surface));
 }
+
+/* UI-02 Components (.comps) */
+.welcome h1.setupTitle {
+  font-size: var(--type-title-size);
+  line-height: var(--type-title-line-height);
+}
+
+.steps .done i {
+  background: var(--success-bg);
+  color: var(--success);
+}
+
+.comps {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-xl);
+  background: var(--surface);
+  text-align: start;
+}
+
+.comp {
+  display: grid;
+  grid-template-columns: 40px 1fr auto;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-4);
+}
+
+.comp + .comp {
+  border-top: var(--border-width) solid var(--border);
+}
+
+.comp b {
+  display: block;
+  font-size: var(--type-subheading-size);
+  font-weight: var(--fw-semibold);
+}
+
+.comp .muted {
+  display: block;
+}
+
+.compIcon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-lg);
+  background: var(--surface-sunken);
+  color: var(--text-muted);
+}
+
+.compIcon.ok {
+  background: var(--success-bg);
+  color: var(--success);
+}
+
+.compSide {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.compError {
+  display: block;
+  color: var(--danger);
+  font-size: var(--type-caption-size);
+}
+
+.compProg {
+  display: grid;
+  grid-column: 2 / 4;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+}
+
+.compLine {
+  grid-column: 1 / -1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.indeterminate {
+  height: 6px;
+  overflow: hidden;
+  border-radius: var(--radius-full);
+  background: var(--surface-active);
+}
+
+.indeterminate i {
+  display: block;
+  width: 30%;
+  height: 100%;
+  border-radius: var(--radius-full);
+  background: var(--accent);
+  animation: slide 1.4s var(--easing-standard) infinite;
+}
+
+@keyframes slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(340%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .indeterminate i {
+    width: 100%;
+    animation: none;
+    opacity: 0.5;
+  }
+}

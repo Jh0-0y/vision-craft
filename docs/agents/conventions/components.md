@@ -20,6 +20,7 @@ description: 가중치·글꼴·ffmpeg·학습 엔진을 받아 두는 규칙과
   - 다 받으면 크기와 sha256이 목록과 같을 때만 이름을 바꾼다. 다르면 `.part`를 지우고 `CHECKSUM`.
   - 받기 전에 남은 공간을 보고 모자라면 `NO_SPACE`.
   - 같은 이름을 두 번 받으면 `DOWNLOADING`.
+  - `cancel_download`로 멈추면(ffmpeg도 같음) `.part`를 남기고 `CANCELLED`로 끝난다. 다음 받기가 이어 받는다. 화면은 `CANCELLED`를 실패로 보이지 않는다.
   - 다 받은 것은 앱 DB `components` 표에 이름·버전·크기·해시·시각으로 남긴다.
 - 화면에는 진행을 `components://progress`(`name`, `done`, `total`, 150 ms마다)로, 끝을 `components://finished`(`name`, `error`)로 알린다.
 - 학습 엔진은 받는 것이 아니라 설치한다([uv](../lib/uv.md)). 끝나면 `engine://finished`. 글꼴은 엔진 설치가 함께 받는다.

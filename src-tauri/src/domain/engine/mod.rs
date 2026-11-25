@@ -392,7 +392,7 @@ pub fn install(
     for font in catalog.iter().filter(|c| c.kind == components::Kind::Font) {
         cancel.check()?;
         on_line(&format!("font {}", font.filename));
-        components::install(db, &paths.data, font, |_| {})?;
+        components::install(db, &paths.data, font, |_| true)?;
     }
 
     cancel.check()?;

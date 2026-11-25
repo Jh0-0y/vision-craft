@@ -34,7 +34,10 @@ import {
   useImportDropped,
   useProject,
 } from "@/domain/dataset/queries/dataset";
-import { useDownloads } from "@/domain/components/queries/components";
+import {
+  useComponents,
+  useDownloads,
+} from "@/domain/components/queries/components";
 import { copyEngineStatus } from "@/domain/engine/apis/engine";
 import InstallScreen, {
   EngineMissingDialog,
@@ -48,6 +51,7 @@ import {
 import { revealProject } from "@/domain/workspace/apis/workspace";
 import NewProjectSheet from "@/domain/workspace/components/NewProjectSheet";
 import PickDataset from "@/domain/workspace/components/PickDataset";
+import SetupComponents from "@/domain/workspace/components/SetupComponents";
 import {
   useOpenProject,
   usePickWorkspace,
@@ -68,6 +72,7 @@ import type { AppError } from "@/shared/api/common.dto";
 import type { Run } from "@/domain/training/apis/run.dto";
 import { jobFailKey } from "@/utils/modelReject";
 import { navSection, type Section } from "@/utils/sections";
+import { setupNeeded } from "@/utils/setup";
 import call from "@/shared/api";
 import { errorMessage } from "@/utils/errorMessage";
 
@@ -87,7 +92,9 @@ export default function DatasetsScreen({
   );
   // New Project's asks for this project's first screen (UI-03, Start from YOLO).
   const [fresh] = useState(takeJustMade);
-  const [page, setPage] = useState<"datasets" | "install">("datasets");
+  const [page, setPage] = useState<"datasets" | "install" | "setup">(
+    "datasets",
+  );
   const [missing, setMissing] = useState<"train" | "data" | null>(null);
   const toast = useStore((s) => s.toast);
   const notify = useStore((s) => s.notify);
@@ -134,6 +141,7 @@ export default function DatasetsScreen({
     autolabeling: autolabel.running,
   });
   const { engine } = useEngineStatus();
+  const comps = useComponents();
   // Live here, not in the Setup page, so progress survives leaving it (H23 toast too).
   const downloads = useDownloads(
     useCallback(
@@ -272,13 +280,15 @@ export default function DatasetsScreen({
     });
     await menu.popup();
   };
-  // A new empty project without the engine starts at Components (UI-02), like Create Project.
-  // Decided once, on this project's first engine status (adjusted while rendering).
+  // A new empty project still missing something starts at Components (UI-02), like Create
+  // Project. Decided once, on this project's first statuses (adjusted while rendering).
   const [setupDecided, setSetupDecided] = useState(false);
-  if (!setupDecided && engine) {
+  if (!setupDecided && engine && comps.loaded) {
     setSetupDecided(true);
-    if (fresh.firstRun && !fresh.yolo && !engineReady) setPage("install");
+    if (fresh.firstRun && !fresh.yolo && setupNeeded(engine, comps.components))
+      setPage("setup");
   }
+  const leaveSetup = useCallback(() => setPage("datasets"), []);
 
   // Sidebar counts (UI-C2); Training shows the live run's share instead.
   const live = runProgress?.epoch
@@ -305,6 +315,25 @@ export default function DatasetsScreen({
       {selected && <p>{t.datasets.dropNote}</p>}
     </div>
   );
+
+  if (page === "setup" && engine) {
+    return (
+      <>
+        <SetupComponents
+          engine={engine}
+          engineInstall={engineInstall}
+          downloads={downloads}
+          onDone={leaveSetup}
+        />
+        {projectSheet && (
+          <NewProjectSheet
+            yolo={projectSheet === "yolo"}
+            onClose={() => setProjectSheet(null)}
+          />
+        )}
+      </>
+    );
+  }
 
   return (
     <div className={styles.window}>

@@ -121,6 +121,7 @@ pub fn run() {
             labeling::commands::merge_class,
             components::commands::list_components,
             components::commands::download_component,
+            components::commands::cancel_download,
             components::commands::delete_component,
             engine::commands::get_engine_status,
             engine::commands::install_engine,

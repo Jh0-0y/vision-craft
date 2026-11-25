@@ -80,6 +80,19 @@ export const ko: Dict = {
     pickRow: (date: string, images: number) =>
       `${date} · ${images.toLocaleString()}장`,
     use: "이것 쓰기",
+    setupTitle: "학습에 필요한 것을 받습니다",
+    setupBody:
+      "한 번에 받거나 하나씩 받을 수 있습니다. 나중에 사이드바의 설치에서도 받습니다.",
+    setupList: "받을 구성 요소",
+    engineMeta: (size: string) =>
+      `PyTorch · Ultralytics${size && ` · ${size}`}`,
+    ffmpegMeta: (size: string) =>
+      `동영상 넣기·추론에 필요${size && ` · ${size}`}`,
+    weightsName: "시작 가중치",
+    weightsMeta: (name: string, size: string) =>
+      `${name}${size && ` · ${size}`} · 나머지는 사이드바의 설치에서`,
+    getAll: "필요한 것 모두 받기",
+    skip: "나중에 받기",
     firstTitle: "첫 데이터를 넣으세요",
     firstBody:
       "동영상에서 프레임을 뽑거나, 사진이나 이미 라벨링한 YOLO 데이터를 넣을 수 있습니다. 창에 끌어 놓아도 됩니다.",

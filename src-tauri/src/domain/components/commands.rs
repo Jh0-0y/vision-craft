@@ -13,13 +13,16 @@ pub const PROGRESS: &str = "components://progress";
 /// Sent once per download with `error: null` on success.
 pub const FINISHED: &str = "components://finished";
 
-/// Names being downloaded right now.
+/// Names being downloaded right now, and those asked to stop.
 #[derive(Default)]
-pub struct Downloads(Mutex<HashSet<String>>);
+pub struct Downloads {
+    running: Mutex<HashSet<String>>,
+    stopping: Mutex<HashSet<String>>,
+}
 
 impl Downloads {
     pub fn any(&self) -> bool {
-        !self.0.lock().unwrap().is_empty()
+        !self.running.lock().unwrap().is_empty()
     }
 }
 
@@ -60,12 +63,21 @@ pub fn download_component(
 ) -> AppResult<()> {
     let c = find(&app, &name)?;
     let data = data_dir(&app)?;
-    if !downloads.0.lock().unwrap().insert(name.clone()) {
+    if !downloads.running.lock().unwrap().insert(name.clone()) {
         return Err(AppError::Downloading);
     }
     std::thread::spawn(move || {
         let mut last = Instant::now();
         let mut emit = |done: u64, total: u64| {
+            if app
+                .state::<Downloads>()
+                .stopping
+                .lock()
+                .unwrap()
+                .contains(&c.name)
+            {
+                return false;
+            }
             if last.elapsed() >= Duration::from_millis(150) || done == total {
                 last = Instant::now();
                 let _ = app.emit(
@@ -77,6 +89,7 @@ pub fn download_component(
                     },
                 );
             }
+            true
         };
         let db = &app.state::<AppState>().db;
         let result = if c.kind == Kind::Ffmpeg {
@@ -84,7 +97,9 @@ pub fn download_component(
         } else {
             super::install(db, &data, &c, |done| emit(done, c.bytes))
         };
-        app.state::<Downloads>().0.lock().unwrap().remove(&c.name);
+        let downloads = app.state::<Downloads>();
+        downloads.running.lock().unwrap().remove(&c.name);
+        downloads.stopping.lock().unwrap().remove(&c.name);
         if let Err(e) = &result {
             log::warn!("download {} failed: {e}", c.name);
         }
@@ -109,9 +124,19 @@ pub fn delete_component(
     downloads: State<Downloads>,
     name: String,
 ) -> AppResult<()> {
-    if downloads.0.lock().unwrap().contains(&name) {
+    if downloads.running.lock().unwrap().contains(&name) {
         return Err(AppError::Downloading);
     }
     let c = find(&app, &name)?;
     super::remove(&state.db.lock().unwrap(), &data_dir(&app)?, &c)
+}
+
+/// Stops a download; its `FINISHED` comes with `CANCELLED` and the `.part` stays to resume.
+#[tauri::command]
+pub fn cancel_download(downloads: State<Downloads>, name: String) {
+    // Under `running`'s lock, so an ending download cannot leave a stale stop behind.
+    let running = downloads.running.lock().unwrap();
+    if running.contains(&name) {
+        downloads.stopping.lock().unwrap().insert(name);
+    }
 }

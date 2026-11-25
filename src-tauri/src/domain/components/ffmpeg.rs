@@ -145,7 +145,7 @@ pub fn install(
     conn: &Mutex<Connection>,
     data: &Path,
     c: &Component,
-    progress: impl FnMut(u64, u64),
+    progress: impl FnMut(u64, u64) -> bool,
 ) -> AppResult<()> {
     let source = c
         .source()
@@ -296,7 +296,7 @@ pub fn put(
     data: &Path,
     client: &Client,
     release: &Release,
-    mut progress: impl FnMut(u64, u64),
+    mut progress: impl FnMut(u64, u64) -> bool,
 ) -> AppResult<()> {
     let dl = dl_dir(data);
     fs::create_dir_all(&dl)?;
@@ -325,7 +325,9 @@ pub fn put(
             })?;
         }
         done += a.bytes;
-        progress(done, total);
+        if !progress(done, total) {
+            return Err(AppError::Cancelled);
+        }
     }
     let new = staging(data);
     let result = unpack_and_check(release, &zips, &new);
