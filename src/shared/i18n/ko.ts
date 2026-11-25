@@ -624,6 +624,8 @@ export const ko: Dict = {
     edited: "고침",
     saving: "저장 중…",
     saveFailed: "저장하지 못했습니다.",
+    saveFailedKept: "저장하지 못했습니다. 고친 것은 이 창에 남아 있습니다.",
+    hideImage: "이미지 숨기기",
     retry: "다시 시도",
     reload: "다시 불러오기",
     cannotOpen: "이 이미지를 열 수 없습니다.",

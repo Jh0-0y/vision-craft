@@ -11,13 +11,15 @@ import LabelCanvas, {
 import styles from "@/domain/labeling/components/Labeling.module.css";
 import {
   useClasses,
+  useImageFilePath,
   useLabels,
   useSaveLabels,
   useSetReviewed,
 } from "@/domain/labeling/queries/labeling";
+import { useHideImages } from "@/domain/dataset/queries/dataset";
 import call from "@/shared/api";
 import Button, { IconButton } from "@/shared/components/ui/Button";
-import { EmptyState } from "@/shared/components/ui/Feedback";
+import { EmptyState, Note } from "@/shared/components/ui/Feedback";
 import Icon from "@/shared/components/ui/Icon";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 import useMenuEvent, { MENU } from "@/shared/hooks/useMenuEvent";
@@ -102,6 +104,8 @@ export default function LabelingScreen({
   });
   const { flush, isSaving, error, reset } = useAutosave(session, reviewedNow);
   const { setReviewed } = useSetReviewed(session);
+  const { hide, isLoading: hiding } = useHideImages(session);
+  const { path } = useImageFilePath(session, imageId, broken || isError);
 
   const ready = editor.imageId === imageId;
   const doc = editor.doc;
@@ -410,26 +414,15 @@ export default function LabelingScreen({
   const canEdit = ready && !broken && !isError && Boolean(image);
   const position = l.positionShort(index + 1, images.length);
 
-  let status = (
+  let status: React.ReactNode = (
     <span className={styles.saved} role="status">
       <Icon name="check" size="sm" />
       {l.saved}
     </span>
   );
+  // A failed save: the red band over the canvas says it (F13); the head shows nothing.
   if (error) {
-    status = (
-      <span className={styles.failed} role="alert">
-        <Icon name="alert-circle" size="sm" />
-        {l.saveFailed}
-        <button
-          type="button"
-          className={styles.inlineButton}
-          onClick={() => void (stale ? reload() : flush())}
-        >
-          {stale ? l.reload : l.retry}
-        </button>
-      </span>
-    );
+    status = null;
   } else if (isSaving || editor.version !== editor.savedVersion) {
     status = (
       <span className={styles.saved} role="status">
@@ -521,11 +514,25 @@ export default function LabelingScreen({
               <EmptyState
                 icon="image-off"
                 title={l.cannotOpen}
-                text={l.cannotOpenText}
+                text={
+                  <>
+                    {l.cannotOpenText}
+                    {path && <MiddlePath path={path} />}
+                  </>
+                }
                 actions={
                   <>
-                    <Button icon="arrow-left" onClick={() => void close()}>
-                      {l.back}
+                    <Button
+                      icon="eye-off"
+                      disabled={hiding || !image}
+                      onClick={() =>
+                        hide(
+                          { datasetId: dataset.id, imageIds: [imageId] },
+                          { onSuccess: () => void close() },
+                        )
+                      }
+                    >
+                      {l.hideImage}
                     </Button>
                     <Button
                       variant="primary"
@@ -542,42 +549,58 @@ export default function LabelingScreen({
               />
             </div>
           ) : ready ? (
-            <LabelCanvas
-              src={mediaUrl(session, image.id, { windows })}
-              alt={image.originalName}
-              width={image.width}
-              height={image.height}
-              shapes={doc.shapes}
-              names={names}
-              colors={colors}
-              selected={editor.selected}
-              tool={activeTool}
-              view={view}
-              onView={setView}
-              onFit={setFit}
-              onSelect={selectShape}
-              onAdd={(r) => {
-                if (!current) {
-                  return;
+            <>
+              {error && (
+                <div className={styles.band}>
+                  <Note
+                    tone="danger"
+                    actions={
+                      <Button onClick={() => void (stale ? reload() : flush())}>
+                        {stale ? l.reload : l.retry}
+                      </Button>
+                    }
+                  >
+                    {l.saveFailedKept}
+                  </Note>
+                </div>
+              )}
+              <LabelCanvas
+                src={mediaUrl(session, image.id, { windows })}
+                alt={image.originalName}
+                width={image.width}
+                height={image.height}
+                shapes={doc.shapes}
+                names={names}
+                colors={colors}
+                selected={editor.selected}
+                tool={activeTool}
+                view={view}
+                onView={setView}
+                onFit={setFit}
+                onSelect={selectShape}
+                onAdd={(r) => {
+                  if (!current) {
+                    return;
+                  }
+                  const res = addShape(doc, {
+                    classId: current.id,
+                    kind: "box",
+                    ...r,
+                  });
+                  editLabels(res.doc, res.doc.shapes.length - 1);
+                }}
+                onChange={(i, r) =>
+                  editLabels({
+                    ...doc,
+                    shapes: doc.shapes.map((s, j) =>
+                      j === i ? { ...s, ...r } : s,
+                    ),
+                  })
                 }
-                const res = addShape(doc, {
-                  classId: current.id,
-                  kind: "box",
-                  ...r,
-                });
-                editLabels(res.doc, res.doc.shapes.length - 1);
-              }}
-              onChange={(i, r) =>
-                editLabels({
-                  ...doc,
-                  shapes: doc.shapes.map((s, j) =>
-                    j === i ? { ...s, ...r } : s,
-                  ),
-                })
-              }
-              onImageError={() => setBroken(true)}
-              dashed={untouched}
-            />
+                onImageError={() => setBroken(true)}
+                dashed={untouched}
+              />
+            </>
           ) : (
             <p className={styles.loading}>{d.loading}</p>
           )}
@@ -874,4 +897,15 @@ function useAutosave(session: string, reviewed: React.RefObject<boolean>) {
   }, [version, savedVersion, flush]);
 
   return { flush, isSaving, error, reset };
+}
+
+/** A path on one line, cut in the middle: the folder shrinks, the file name stays (UI-21 ②). */
+function MiddlePath({ path }: Readonly<{ path: string }>) {
+  const cut = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1;
+  return (
+    <span className={styles.path} title={path}>
+      <span>{path.slice(0, cut)}</span>
+      {path.slice(cut)}
+    </span>
+  );
 }

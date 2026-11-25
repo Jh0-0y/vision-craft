@@ -642,6 +642,8 @@ export const en = {
     edited: "Edited",
     saving: "Saving…",
     saveFailed: "Couldn't save.",
+    saveFailedKept: "Couldn't save. Your changes are still in this window.",
+    hideImage: "Hide Image",
     retry: "Try Again",
     reload: "Reload",
     cannotOpen: "This image can't be opened.",

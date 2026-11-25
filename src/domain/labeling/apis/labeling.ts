@@ -11,6 +11,11 @@ export async function getLabels(imageId: string) {
   return call<Labels>("get_labels", { imageId });
 }
 
+/** Where the image's file should be (it may be missing); `null` for an unknown image. */
+export async function getImageFilePath(imageId: string) {
+  return call<string | null>("image_file_path", { imageId });
+}
+
 /** Resolves to the new revision. Fails with `STALE_LABELS` when `baseRev` is no longer current.
  * `reviewed` null keeps the image's review mark. */
 export async function saveLabels(args: {

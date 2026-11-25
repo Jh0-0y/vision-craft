@@ -993,3 +993,29 @@
   font-size: var(--type-caption-size);
   white-space: nowrap;
 }
+
+/* A failed save: a red band over the canvas until a save works (UI-21 ③). */
+.band {
+  position: absolute;
+  z-index: 1;
+  top: var(--space-3);
+  right: var(--space-3);
+  left: var(--space-3);
+}
+
+/* The missing file's path: one selectable line, the folder cut in the middle (UI-21 ②). */
+.path {
+  display: flex;
+  max-width: 100%;
+  margin-top: var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--type-caption-size);
+  white-space: nowrap;
+  user-select: text;
+}
+
+.path span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

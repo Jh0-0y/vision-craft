@@ -84,3 +84,13 @@ pub fn delete_class(state: State<AppState>, class_id: String) -> AppResult<usize
 pub fn merge_class(state: State<AppState>, from: String, into: String) -> AppResult<usize> {
     with_conn_mut(&state.workspace, |_, c| super::merge_class(c, &from, &into))
 }
+
+/// Where an image's file should be in the work folder (shown when it can't be opened, UI-21 ②).
+/// `None` for an unknown image; the file itself may be missing.
+#[tauri::command]
+pub fn image_file_path(state: State<AppState>, image_id: String) -> AppResult<Option<String>> {
+    with_conn(&state.workspace, |ws, c| {
+        Ok(crate::domain::media::repository::image_file(c, &image_id)?
+            .map(|(file, _)| ws.root.join(file).display().to_string()))
+    })
+}

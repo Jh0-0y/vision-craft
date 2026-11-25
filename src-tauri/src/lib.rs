@@ -123,6 +123,7 @@ pub fn run() {
             dataset::commands::pick_yolo_folder,
             dataset::commands::import_yolo,
             labeling::commands::get_labels,
+            labeling::commands::image_file_path,
             labeling::commands::save_labels,
             labeling::commands::set_negative,
             labeling::commands::set_reviewed,

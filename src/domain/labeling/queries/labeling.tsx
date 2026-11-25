@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   createClass,
   deleteClass,
+  getImageFilePath,
   getLabels,
   listClasses,
   mergeClass,
@@ -35,6 +36,21 @@ export function useLabels(session: string, imageId: string) {
   });
 
   return { labels: data, isError, refetch };
+}
+
+/** Asked only when the image can't be opened (UI-21 ②). */
+export function useImageFilePath(
+  session: string,
+  imageId: string,
+  enabled: boolean,
+) {
+  const { data } = useQuery<string | null>({
+    queryKey: ["labeling", session, "path", imageId],
+    queryFn: () => getImageFilePath(imageId),
+    enabled,
+  });
+
+  return { path: data ?? null };
 }
 
 export function useClasses(session: string, datasetId: string) {
