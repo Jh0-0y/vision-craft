@@ -8,7 +8,7 @@
 //! closed or switched workspace has a new session, so old URLs stop working.
 
 pub(crate) mod repository;
-mod thumbs;
+pub mod thumbs;
 
 use crate::app::state::AppState;
 use crate::domain::workspace::{self, MEDIA_DIR, Slot};

@@ -48,6 +48,8 @@ import Term from "@/shared/components/ui/Term";
 import type { AppError } from "@/shared/api/common.dto";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 import { mediaUrl } from "@/utils/media";
+import { revealResult, saveResult } from "@/domain/inference/apis/inference";
+import { useStore } from "@/shared/store/rootStore";
 import { formatBytes } from "@/utils/bytes";
 import { errorMessage } from "@/utils/errorMessage";
 import { sizeOk, tileGrid } from "@/utils/autolabel";
@@ -143,6 +145,8 @@ export default function InferencePage({
   const model = choices.find((m) => m.id === modelId) ?? choices[0];
   const size = view.size ?? model?.imgsz ?? 640;
   const [more, setMore] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const toast = useStore((s) => s.toast);
   const [rejected, setRejected] = useState<string | null>(null);
   const [choosing, setChoosing] = useState(false);
   const [pickError, setPickError] = useState<AppError | null>(null);
@@ -374,6 +378,43 @@ export default function InferencePage({
     done?.timing.run_secs !== undefined
       ? Math.round(done.timing.run_secs * 1000)
       : null;
+  /** Save Result… (F26): the boxes as shown, in their class colors, on the original. */
+  const saveShown = () => {
+    if (!done || !image) return;
+    const css = getComputedStyle(document.documentElement);
+    const stem = image.originalName.replace(/\.[^.]+$/, "");
+    setSaving(true);
+    saveResult({
+      imageId: image.id,
+      name: ti.resultName(stem),
+      boxes: done.boxes.map((b) => ({
+        xyxy: b.xyxy,
+        color: css.getPropertyValue(`--category-${(b.cls % 8) + 1}`).trim(),
+      })),
+    })
+      .then((saved) => {
+        if (saved) {
+          toast({
+            tone: "ok",
+            title: ti.resultSaved,
+            actions: [
+              {
+                label: windows ? t.runs.revealWin : t.runs.reveal,
+                run: () => void revealResult(),
+              },
+            ],
+          });
+        }
+      })
+      .catch((e: AppError) =>
+        toast({
+          tone: "err",
+          title: ti.resultFailed,
+          text: errorMessage(e, t.errors),
+        }),
+      )
+      .finally(() => setSaving(false));
+  };
   const w = done?.width ?? image?.width ?? 1;
   const h = done?.height ?? image?.height ?? 1;
   const fpsOf = (v: ProbeVideo) =>
@@ -782,10 +823,22 @@ export default function InferencePage({
               </tbody>
             </table>
           )}
-          {!isVideo && done && ms !== null && (
-            <span className={`${styles.small} ${sets.num}`}>
-              {ti.timeValue(ms)}
-            </span>
+          {!isVideo && (
+            <div className={styles.resultFoot}>
+              {done && ms !== null && (
+                <span className={`${styles.small} ${sets.num}`}>
+                  {ti.timeValue(ms)}
+                </span>
+              )}
+              <span className={styles.grow} />
+              <Button
+                icon="download"
+                disabled={!done || !image || running || saving}
+                onClick={saveShown}
+              >
+                {ti.saveResult}
+              </Button>
+            </div>
           )}
           {isVideo && vr && (
             <span className={`${styles.small} ${sets.num}`}>

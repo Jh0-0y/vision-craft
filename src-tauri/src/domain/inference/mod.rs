@@ -3,6 +3,7 @@
 //! Results stay on the screen only (PM decision 2).
 
 pub mod commands;
+pub mod result;
 pub mod video;
 
 use crate::domain::dataset::inspect;

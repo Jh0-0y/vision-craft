@@ -13,6 +13,53 @@ use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
+/// The last Save Result… file, for Show in Finder. The page never sees the path.
+#[derive(Default)]
+pub struct SavedResult(std::sync::Mutex<Option<std::path::PathBuf>>);
+
+/// Save Result… (F26): a save dialog for `<name>.png`, then the original with `boxes` drawn.
+/// `false` when the user cancels.
+#[tauri::command]
+pub async fn save_result(
+    app: AppHandle,
+    image_id: String,
+    name: String,
+    boxes: Vec<super::result::ResultBox>,
+) -> AppResult<bool> {
+    let (path, format) = with_conn(&app.state::<AppState>().workspace, |ws, c| {
+        let path = super::image_path(c, &ws.root, &image_id)?;
+        let (_, format) = crate::domain::media::repository::image_file(c, &image_id)?
+            .ok_or_else(|| AppError::InvalidInput("unknown image".into()))?;
+        Ok((path, format))
+    })?;
+    let Some(dest) = app
+        .dialog()
+        .file()
+        .set_file_name(format!("{name}.png"))
+        .add_filter("PNG", &["png"])
+        .blocking_save_file()
+        .and_then(|p| p.into_path().ok())
+    else {
+        return Ok(false);
+    };
+    let png = super::result::draw(
+        crate::domain::media::thumbs::decode(&path, &format)?,
+        &boxes,
+    )?;
+    std::fs::write(&dest, png)?;
+    *app.state::<SavedResult>().0.lock().unwrap() = Some(dest);
+    Ok(true)
+}
+
+/// Show in Finder / Explorer for the last saved result, selecting it.
+#[tauri::command]
+pub fn reveal_result(saved: State<SavedResult>) -> AppResult<()> {
+    match saved.0.lock().unwrap().clone() {
+        Some(p) => crate::domain::workspace::reveal_file(&p),
+        None => Ok(()),
+    }
+}
+
 /// One inference video being prepared (copy, ffprobe, conversion) and its stop flag.
 #[derive(Default)]
 pub struct PreparingVideo {

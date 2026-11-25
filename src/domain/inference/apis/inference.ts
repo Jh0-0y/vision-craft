@@ -36,3 +36,18 @@ export const predictVideo = (
   frames.onmessage = onFrames;
   return call<VideoOutcome>("predict_video", { new: newPredict, frames });
 };
+
+/** Save Result… (F26): a save dialog, then the original with these boxes as a PNG. `false` when
+ * cancelled. `color` is the box's `--category-N` as `#RRGGBB`. */
+export async function saveResult(args: {
+  imageId: string;
+  name: string;
+  boxes: { xyxy: [number, number, number, number]; color: string }[];
+}) {
+  return call<boolean>("save_result", args);
+}
+
+/** Show in Finder / Explorer for the last saved result. */
+export async function revealResult() {
+  return call<void>("reveal_result");
+}

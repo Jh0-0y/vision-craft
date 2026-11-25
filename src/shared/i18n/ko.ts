@@ -1758,6 +1758,10 @@ export const ko: Dict = {
     results: "결과",
     time: "걸린 시간",
     timeValue: (ms: number) => `${ms} ms`,
+    saveResult: "결과 저장…",
+    resultName: (stem: string) => `${stem} 결과`,
+    resultSaved: "결과를 저장했습니다",
+    resultFailed: "결과를 저장하지 못했습니다",
     tilesValue: (n: number, tile: number, stride: number) =>
       `타일 ${n}개 (${tile} · stride ${stride})`,
     plainValue: "이미지 전체",

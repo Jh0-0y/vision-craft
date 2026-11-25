@@ -46,6 +46,7 @@ pub fn run() {
         .manage(job::Runner::default())
         .manage(video::commands::StagedVideos::default())
         .manage(inference::commands::PreparingVideo::default())
+        .manage(inference::commands::SavedResult::default())
         .manage(components::commands::Downloads::default())
         .manage(engine::commands::Installing::default())
         .setup(|app| {
@@ -177,6 +178,8 @@ pub fn run() {
             validation::commands::list_val_scores,
             inference::commands::pick_probe_image,
             inference::commands::predict_image,
+            inference::commands::save_result,
+            inference::commands::reveal_result,
             domain::autolabel::commands::get_autolabel_groups,
             domain::autolabel::commands::get_model_classes,
             domain::autolabel::commands::start_autolabel,

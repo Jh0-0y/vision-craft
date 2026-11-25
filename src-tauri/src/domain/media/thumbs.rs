@@ -49,12 +49,24 @@ pub fn ensure(root: &Path, image_id: &str, original: &Path, format: &str) -> App
 }
 
 fn make(original: &Path, format: &str) -> AppResult<DynamicImage> {
+    let img = decode(original, format)?;
+    let img = if img.width().max(img.height()) > LONG_SIDE {
+        img.thumbnail(LONG_SIDE, LONG_SIDE)
+    } else {
+        img
+    };
+    // JPEG has no alpha.
+    Ok(DynamicImage::ImageRgb8(img.into_rgb8()))
+}
+
+/// The original at full size, turned by its EXIF orientation (the pixels boxes use).
+pub fn decode(original: &Path, format: &str) -> AppResult<DynamicImage> {
     let format = ImageFormat::from_extension(match format {
         "jpeg" => "jpg",
         f => f,
     })
     .ok_or_else(|| AppError::InvalidInput(format!("unknown format: {format}")))?;
-    let bad = |e: image::ImageError| AppError::InvalidInput(format!("thumbnail decode: {e}"));
+    let bad = |e: image::ImageError| AppError::InvalidInput(format!("image decode: {e}"));
     let file = std::fs::File::open(original)?;
     let mut decoder = ImageReader::with_format(BufReader::new(file), format)
         .into_decoder()
@@ -64,13 +76,7 @@ fn make(original: &Path, format: &str) -> AppResult<DynamicImage> {
     if let Some(o) = orientation {
         img.apply_orientation(o);
     }
-    let img = if img.width().max(img.height()) > LONG_SIDE {
-        img.thumbnail(LONG_SIDE, LONG_SIDE)
-    } else {
-        img
-    };
-    // JPEG has no alpha.
-    Ok(DynamicImage::ImageRgb8(img.into_rgb8()))
+    Ok(img)
 }
 
 #[cfg(test)]

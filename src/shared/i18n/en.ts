@@ -1817,6 +1817,10 @@ export const en = {
     results: "Results",
     time: "Time",
     timeValue: (ms: number) => `${ms} ms`,
+    saveResult: "Save Result…",
+    resultName: (stem: string) => `${stem} result`,
+    resultSaved: "Result saved",
+    resultFailed: "Couldn't save the result",
     tilesValue: (n: number, tile: number, stride: number) =>
       `${n} tiles (${tile} · stride ${stride})`,
     plainValue: "Whole image",

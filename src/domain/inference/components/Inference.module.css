@@ -492,3 +492,14 @@
 .getBar {
   width: 200px;
 }
+
+/* Under the results: the time on the left, Save Result… on the right (UI-58, F26). */
+.resultFoot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.resultFoot .grow {
+  flex: 1;
+}
