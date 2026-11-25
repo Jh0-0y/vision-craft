@@ -223,6 +223,10 @@ pub struct Preview {
     pub empty: u32,
     pub picked: u32,
     pub auto: u32,
+    /// The split `create` will make (tiles when tiled), Background included; frames dropped at a
+    /// train/val edge are in neither (F21).
+    pub train: u32,
+    pub val: u32,
     /// Candidate images for picking by hand (always whole images), with `other` marking the
     /// "Other Classes" filter.
     pub candidates: Vec<Candidate>,

@@ -169,6 +169,9 @@ export interface Preview {
   empty: number;
   picked: number;
   auto: number;
+  /** The split the set will get, as Rust makes it (tiles when tiled). */
+  train: number;
+  val: number;
   candidates: Candidate[];
 }
 

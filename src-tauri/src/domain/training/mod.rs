@@ -361,28 +361,36 @@ pub fn preview(conn: &Connection, new: &NewTrainingSet) -> AppResult<Preview> {
         Some(t) => Some(tile_units(&plan.images, tile_settings(t))?),
         None => None,
     };
-    Ok(pick(&plan, new, units.as_deref()).preview)
+    let picked = pick(&plan, new, units.as_deref());
+    let (taken, sides) = split_taken(&plan, &picked, new);
+    let mut side = vec![None; plan.images.len()];
+    for ((i, _), s) in taken.iter().zip(sides) {
+        side[*i] = s;
+    }
+    let mut out = picked.preview;
+    let mut add = |s: Option<Split>| match s {
+        Some(Split::Train) => out.train += 1,
+        Some(Split::Val) => out.val += 1,
+        None => {}
+    };
+    match &units {
+        None => side.iter().for_each(|s| add(*s)),
+        Some(units) => units
+            .iter()
+            .enumerate()
+            .filter(|(u, _)| picked.used[*u])
+            .for_each(|(_, t)| add(side[t.img])),
+    }
+    Ok(out)
 }
 
-/// Records a training set (ADR-012 decisions 10-13): the chosen classes' images at their current
-/// revision, Background only when asked, the split, and how Background was picked. Unlabeled
-/// images are left out and counted. Files come later.
-pub fn create(conn: &mut Connection, new: &NewTrainingSet) -> AppResult<TrainingSet> {
-    check(new)?;
-    let tx = conn.transaction()?;
-    let change_no =
-        repository::change_no(&tx, &new.dataset_id)?.ok_or_else(|| bad("unknown dataset"))?;
-    let plan = classify(&tx, new)?;
-    let tile = new.tile.map(tile_settings);
-    let units = match tile {
-        Some(t) => Some(tile_units(&plan.images, t)?),
-        None => None,
-    };
-    let picked = pick(&plan, new, units.as_deref());
-    if picked.preview.training == 0 {
-        return Err(bad("no images with the chosen classes"));
-    }
-    let taken: Vec<(usize, Option<&str>)> = picked
+/// The images a set takes (with how Background got each) and their sides, as `create` records.
+fn split_taken(
+    plan: &Plan,
+    picked: &Picked,
+    new: &NewTrainingSet,
+) -> (Vec<(usize, Option<&'static str>)>, Vec<Option<Split>>) {
+    let taken: Vec<(usize, Option<&'static str>)> = picked
         .bg
         .iter()
         .enumerate()
@@ -409,6 +417,28 @@ pub fn create(conn: &mut Connection, new: &NewTrainingSet) -> AppResult<Training
         })
         .collect();
     let sides = assign(new.seed, new.val_pct, &rows);
+    (taken, sides)
+}
+
+/// Records a training set (ADR-012 decisions 10-13): the chosen classes' images at their current
+/// revision, Background only when asked, the split, and how Background was picked. Unlabeled
+/// images are left out and counted. Files come later.
+pub fn create(conn: &mut Connection, new: &NewTrainingSet) -> AppResult<TrainingSet> {
+    check(new)?;
+    let tx = conn.transaction()?;
+    let change_no =
+        repository::change_no(&tx, &new.dataset_id)?.ok_or_else(|| bad("unknown dataset"))?;
+    let plan = classify(&tx, new)?;
+    let tile = new.tile.map(tile_settings);
+    let units = match tile {
+        Some(t) => Some(tile_units(&plan.images, t)?),
+        None => None,
+    };
+    let picked = pick(&plan, new, units.as_deref());
+    if picked.preview.training == 0 {
+        return Err(bad("no images with the chosen classes"));
+    }
+    let (taken, sides) = split_taken(&plan, &picked, new);
     // The hand-picked list as it was used: ids that are no longer candidates drop out.
     let hand: Option<Vec<String>> = new.background.as_ref().map(|_| {
         taken
@@ -1584,6 +1614,11 @@ mod tests {
         assert_eq!(k.len(), 44);
         let s = summary(&e.conn, &set.id).unwrap();
         assert_eq!(s.train.background + s.val.background, 4);
+        // The sheet's train/val are the made set's (F21).
+        let sp = splits(&e.conn, &set.id);
+        let side = |x: &str| sp.iter().filter(|(_, v)| v == x).count() as u32;
+        assert_eq!((p.train, p.val), (side("train"), side("val")));
+        assert!(p.val > 0 && p.train > p.val, "{p:?}");
         let row = list_row(&e, &set.id);
         assert_eq!((row.background, row.tiles), (4, None));
 
@@ -1712,6 +1747,9 @@ mod tests {
         let p = preview(&e.conn, &n).unwrap();
         assert_eq!((p.training, p.other, p.auto), (10, 1, 4));
         let set = create(&mut e.conn, &n).unwrap();
+        let s = summary(&e.conn, &set.id).unwrap();
+        let (tt, vt) = (s.train_tiles.unwrap(), s.val_tiles.unwrap());
+        assert_eq!((p.train, p.val), (tt.used, vt.used), "counted in tiles");
         let u = used(&e, &set.id);
         assert_eq!(u.len(), 14);
         assert!(u.contains(&("q".into(), 0)));

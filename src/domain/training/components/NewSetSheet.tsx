@@ -32,7 +32,6 @@ import {
   autoName,
   bgTarget,
   formProblems,
-  splitOf,
   strideOf,
   tileAxes,
   toNewSet,
@@ -138,7 +137,7 @@ export default function NewSetSheet({
   const unit = f.tile ? ns.tilesUnit : ns.imagesUnit;
   const bgCount = p ? p.picked + p.auto : 0;
   const total = (p?.training ?? 0) + bgCount;
-  const split = splitOf(total, f.trainPct);
+  const split = { train: p?.train ?? 0, val: p?.val ?? 0 };
   const target = p && f.bg && f.autoFill ? bgTarget(p.training, f.autoPct) : 0;
   const short = p && f.bg && f.autoFill && bgCount < target;
   const ready =
