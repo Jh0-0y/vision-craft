@@ -384,13 +384,16 @@ pub fn preview(conn: &Connection, new: &NewTrainingSet) -> AppResult<Preview> {
     Ok(out)
 }
 
-/// The images a set takes (with how Background got each) and their sides, as `create` records.
+/// An image a set takes, by index, with how Background got it.
+type Taken = (usize, Option<&'static str>);
+
+/// The images a set takes and their sides, as `create` records.
 fn split_taken(
     plan: &Plan,
     picked: &Picked,
     new: &NewTrainingSet,
-) -> (Vec<(usize, Option<&'static str>)>, Vec<Option<Split>>) {
-    let taken: Vec<(usize, Option<&'static str>)> = picked
+) -> (Vec<Taken>, Vec<Option<Split>>) {
+    let taken: Vec<Taken> = picked
         .bg
         .iter()
         .enumerate()
