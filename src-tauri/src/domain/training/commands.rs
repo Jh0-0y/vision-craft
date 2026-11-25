@@ -1,7 +1,8 @@
 //! Thin Tauri adapters over the training domain API.
 
 use super::files::BuildResult;
-use super::{NewTrainingSet, Summary, TrainingSet};
+use super::model::TileInput;
+use super::{NewTrainingSet, Preview, SetImageItem, Summary, TrainingSet};
 use crate::app::state::AppState;
 use crate::domain::workspace::{with_conn, with_conn_mut};
 use crate::domain::{dataset, engine, job};
@@ -16,6 +17,24 @@ pub const TILE_PROGRESS: &str = "training://tile-progress";
 #[tauri::command]
 pub fn create_training_set(state: State<AppState>, new: NewTrainingSet) -> AppResult<TrainingSet> {
     with_conn_mut(&state.workspace, |_, c| super::create(c, &new))
+}
+
+/// The sheet's numbers before making a set; `new.name` is not looked at.
+#[tauri::command]
+pub fn preview_training_set(state: State<AppState>, new: NewTrainingSet) -> AppResult<Preview> {
+    with_conn(&state.workspace, |_, c| super::preview(c, &new))
+}
+
+/// "1920×1080 px → N tiles" under the tiling fields.
+#[tauri::command]
+pub fn get_tile_count(width: u32, height: u32, tile: TileInput) -> AppResult<u32> {
+    super::tile_count(width, height, tile)
+}
+
+/// Train and val lists of a set (read-only result view).
+#[tauri::command]
+pub fn list_training_set_items(state: State<AppState>, id: String) -> AppResult<Vec<SetImageItem>> {
+    with_conn(&state.workspace, |_, c| super::items(c, &id))
 }
 
 #[tauri::command]

@@ -489,7 +489,7 @@ mod tests {
     use crate::domain::job::Hello;
     use crate::domain::labeling;
     use crate::domain::training::files::{self, tests as ft};
-    use crate::domain::training::model::TileSettings;
+    use crate::domain::training::model::TileInput;
     use serde_json::json;
 
     struct T {
@@ -919,26 +919,22 @@ mod tests {
     #[test]
     fn no_boxes_in_train_blocks() {
         let t = ready();
-        let rev: i64 =
-            t.e.db
-                .lock()
-                .unwrap()
-                .query_row(
-                    "SELECT MAX(rev) FROM label_revisions WHERE image_id = 'big'",
-                    [],
-                    |r| r.get(0),
-                )
-                .unwrap();
-        labeling::save(&mut t.e.db.lock().unwrap(), "big", Some(rev), &[], true).unwrap();
         let set = ft::set(
             &t.e,
-            Some(TileSettings {
+            Some(TileInput {
                 size: 320,
-                stride: 256,
-                keep_pct: 10,
-                empty: crate::domain::training::model::EmptyTiles::All,
+                overlap_pct: 20,
             }),
         );
+        // The only image with boxes went to val (a set can't be made without one at all).
+        t.e.db
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE training_set_images SET split = 'val' WHERE set_id = ?1 AND image_id = 'big'",
+                [&set],
+            )
+            .unwrap();
         files::build(&t.e.root(), &t.e.db, &set, false, &ft::fake_tiler).unwrap();
         let n = NewRun {
             set_id: set,
@@ -978,15 +974,7 @@ mod tests {
                     && training::split_of(s, "c", 50) == training::model::Split::Train
             })
             .unwrap();
-        let new_set = crate::domain::training::NewTrainingSet {
-            name: "b".into(),
-            dataset_id: t.e.ds.clone(),
-            seed,
-            val_pct: 50,
-            tile: None,
-            bg_warn_pct: 50,
-            reviewed_only: true,
-        };
+        let new_set = training::like_before(&t.e.db.lock().unwrap(), &t.e.ds, "b", seed, 50, None);
         let b = training::create(&mut t.e.db.lock().unwrap(), &new_set)
             .unwrap()
             .id;
@@ -1771,15 +1759,7 @@ mod tests {
                         .all(|i| training::split_of(s, i, 50).as_str() == "val")
                 })
                 .unwrap();
-            let new = training::NewTrainingSet {
-                name: "coco".into(),
-                dataset_id: ds,
-                seed,
-                val_pct: 50,
-                tile: None,
-                bg_warn_pct: 50,
-                reviewed_only: true,
-            };
+            let new = training::like_before(&c, &ds, "coco", seed, 50, None);
             training::create(&mut c, &new).unwrap().id
         };
         files::build(&root, &t.e.db, &coco, false, &ft::fake_tiler).unwrap();

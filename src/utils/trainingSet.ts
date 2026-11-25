@@ -1,6 +1,7 @@
 import type {
   SetItem,
   Split,
+  TileInput,
   TileSettings,
   Warning,
 } from "@/domain/training/apis/training.dto";
@@ -45,32 +46,18 @@ export const canBuild = (item: SetItem) =>
 /** Only tile cutting runs the worker, so only a tiled set needs the engine. */
 export const buildNeedsEngine = (tile: TileSettings | null) => tile !== null;
 
-/** 80 % of T on the 32 grid (tiling-v1), as `training::defaults::stride_for`. */
-export const strideFor = (tile: number) =>
-  Math.max(32, Math.floor((tile * 0.8) / 32) * 32);
-
 export interface SetForm {
   name: string;
   valPct: number;
   seed: number;
   tile: boolean;
   tileSize: number;
-  tileStride: number;
-  keepPct: number;
-  emptySome: boolean;
-  emptyTargetPct: number;
+  tileOverlapPct: number;
   bgWarnPct: number;
 }
 
 export type FormProblem =
-  | "name"
-  | "valPct"
-  | "seed"
-  | "tileSize"
-  | "tileStride"
-  | "keepPct"
-  | "emptyTargetPct"
-  | "bgWarnPct";
+  "name" | "valPct" | "seed" | "tileSize" | "tileOverlapPct" | "bgWarnPct";
 
 const inRange = (v: number, lo: number, hi: number, step = 1) =>
   Number.isInteger(v) && v >= lo && v <= hi && v % step === 0;
@@ -84,25 +71,14 @@ export function formProblems(f: SetForm): FormProblem[] {
   if (!inRange(f.bgWarnPct, 10, 90, 5)) out.push("bgWarnPct");
   if (f.tile) {
     if (!inRange(f.tileSize, 320, 1280, 32)) out.push("tileSize");
-    if (!inRange(f.tileStride, 1, f.tileSize)) out.push("tileStride");
-    if (!inRange(f.keepPct, 5, 100, 5)) out.push("keepPct");
-    if (f.emptySome && !inRange(f.emptyTargetPct, 5, 50, 5)) {
-      out.push("emptyTargetPct");
-    }
+    if (!inRange(f.tileOverlapPct, 0, 50)) out.push("tileOverlapPct");
   }
   return out;
 }
 
-export function tileSettings(f: SetForm): TileSettings | null {
+export function tileInput(f: SetForm): TileInput | null {
   if (!f.tile) return null;
-  return {
-    size: f.tileSize,
-    stride: f.tileStride,
-    keepPct: f.keepPct,
-    empty: f.emptySome
-      ? { mode: "some", targetPct: f.emptyTargetPct }
-      : { mode: "all" },
-  };
+  return { size: f.tileSize, overlapPct: f.tileOverlapPct };
 }
 
 /** Background share in %, one decimal (S09 table). */

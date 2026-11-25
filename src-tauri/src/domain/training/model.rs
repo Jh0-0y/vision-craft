@@ -18,25 +18,33 @@ impl Split {
     }
 }
 
-/// What to do with tiles that end up without boxes.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(tag = "mode", rename_all = "lowercase")]
-pub enum EmptyTiles {
-    All,
-    /// Train only: keep empty tiles up to this background share (val keeps all).
-    #[serde(rename_all = "camelCase")]
-    Some {
-        target_pct: u32,
-    },
-}
-
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+/// Tile settings of a set. `overlap_pct` is what the user gave (None on sets made before it);
+/// `stride` is what rule `tiling-v1` uses.
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct TileSettings {
     pub size: u32,
     pub stride: u32,
     pub keep_pct: u32,
-    pub empty: EmptyTiles,
+    pub overlap_pct: Option<u32>,
+}
+
+/// Tiling as the user gives it (ADR-012 decision 11-2).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct TileInput {
+    pub size: u32,
+    pub overlap_pct: u32,
+}
+
+/// Add Background (ADR-012 decision 11): images picked by hand, then optionally the rest filled
+/// automatically up to `auto_pct` % of the training images (tiles when tiled).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Background {
+    pub picked: Vec<String>,
+    pub auto_fill: bool,
+    pub auto_pct: u32,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -46,7 +54,11 @@ pub struct NewTrainingSet {
     pub dataset_id: String,
     pub seed: u32,
     pub val_pct: u32,
-    pub tile: Option<TileSettings>,
+    /// The chosen classes (ADR-012 decision 10); YOLO numbers follow the class order.
+    pub class_ids: Vec<String>,
+    /// `None` = Add Background off (0 background images).
+    pub background: Option<Background>,
+    pub tile: Option<TileInput>,
     pub bg_warn_pct: u32,
     /// Take reviewed images only (ADR-011 decision 3).
     pub reviewed_only: bool,
@@ -71,6 +83,7 @@ pub struct TrainingSet {
     pub val_pct: u32,
     pub tile: Option<TileSettings>,
     pub tile_rule: Option<String>,
+    pub background: Option<Background>,
     pub bg_warn_pct: u32,
     pub classes: Vec<ClassNo>,
     pub excluded_unlabeled: u32,
@@ -86,8 +99,8 @@ pub struct SideCounts {
     pub images: u32,
     /// Images with at least one box.
     pub with_boxes: u32,
-    /// Negative images (written as empty `.txt`, learned as background).
-    pub negatives: u32,
+    /// Images without a box of a chosen class (written as empty `.txt`, learned as background).
+    pub background: u32,
     pub boxes: u32,
 }
 
@@ -111,8 +124,6 @@ pub enum Warning {
     ClassMissingInVal {
         class_id: String,
     },
-    /// False positives can't be measured on val.
-    NoValNegatives,
     /// Training won't start (ADR-004 decision 14).
     NoTrainBoxes,
     #[serde(rename_all = "camelCase")]
@@ -135,8 +146,10 @@ pub struct TileCounts {
     pub used: u32,
     /// Used tiles without boxes (background).
     pub empty: u32,
-    /// Empty tiles left out by "some" (train only).
+    /// Tiles without a chosen-class box left out (Background not asked for or over the share).
     pub dropped: u32,
+    /// Tiles left out because a chosen-class box was cut away at their edge.
+    pub cut: u32,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -150,4 +163,39 @@ pub struct Summary {
     pub val_tiles: Option<TileCounts>,
     pub excluded_unlabeled: u32,
     pub warnings: Vec<Warning>,
+}
+
+/// One image of a built set's snapshot, for the read-only result view (ADR-012 decision 11-2).
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SetImageItem {
+    pub image_id: String,
+    pub split: Split,
+    /// `None` for a training image, else "picked" or "auto".
+    pub background: Option<String>,
+    /// Tiles that go into the folder; `None` when the set isn't tiled.
+    pub tiles: Option<u32>,
+}
+
+/// Numbers the sheet shows before a set is made: what the chosen classes give, the Background
+/// candidates by kind, and how many the auto fill would add. Counted in tiles when tiled.
+#[derive(Debug, Clone, Default, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Preview {
+    pub training: u32,
+    /// Candidates with boxes of other classes only / with no boxes at all.
+    pub other: u32,
+    pub empty: u32,
+    pub picked: u32,
+    pub auto: u32,
+    /// Candidate images for picking by hand (always whole images), with `other` marking the
+    /// "Other Classes" filter.
+    pub candidates: Vec<Candidate>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Candidate {
+    pub image_id: String,
+    pub other: bool,
 }

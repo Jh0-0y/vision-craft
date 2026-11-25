@@ -133,17 +133,17 @@ export default function SetDetail({
                   );
                 })}
                 <tr>
-                  <td>{ts.negatives}</td>
+                  <td>{ts.background}</td>
                   <td className={`${styles.r} ${styles.num}`}>
-                    {summary.train.negatives}
+                    {summary.train.background}
                   </td>
                   <td className={`${styles.r} ${styles.num}`}>
-                    {summary.val.negatives}
+                    {summary.val.background}
                   </td>
                   <td className={`${styles.r} ${styles.num}`}>
                     {pct(
-                      summary.val.negatives,
-                      summary.train.negatives + summary.val.negatives,
+                      summary.val.background,
+                      summary.train.background + summary.val.background,
                     )}
                     %
                   </td>
@@ -164,20 +164,20 @@ export default function SetDetail({
                 <tr>
                   <td>{ts.originals}</td>
                   <td className={`${styles.r} ${styles.num}`}>
-                    {summary.train.withBoxes} / {summary.train.negatives}
+                    {summary.train.withBoxes} / {summary.train.background}
                   </td>
                   {bgCell(
                     "train",
-                    summary.train.negatives,
+                    summary.train.background,
                     summary.train.images,
                     false,
                   )}
                   <td className={`${styles.r} ${styles.num}`}>
-                    {summary.val.withBoxes} / {summary.val.negatives}
+                    {summary.val.withBoxes} / {summary.val.background}
                   </td>
                   {bgCell(
                     "val",
-                    summary.val.negatives,
+                    summary.val.background,
                     summary.val.images,
                     false,
                   )}
@@ -210,10 +210,7 @@ export default function SetDetail({
               </tbody>
             </table>
             {ws.map((w) =>
-              w.kind === "noValNegatives" ? (
-                <Note key="neg">{ts.warn.noValNegatives}</Note>
-              ) : w.kind === "backgroundHigh" ||
-                w.kind === "tileBackgroundHigh" ? (
+              w.kind === "backgroundHigh" || w.kind === "tileBackgroundHigh" ? (
                 <Note key={`${w.kind}-${w.split}`} tone="warning">
                   {ts.warn.background(w.split, w.pct, set.bgWarnPct)}
                 </Note>

@@ -23,6 +23,7 @@ pub const WORKSPACE: &[&str] = &[
     include_str!("migrations/workspace/0008_import_dedup.sql"),
     include_str!("migrations/workspace/0009_review.sql"),
     include_str!("migrations/workspace/0010_extract_options.sql"),
+    include_str!("migrations/workspace/0011_background.sql"),
 ];
 
 pub fn open(path: &Path, migrations: &[&str]) -> AppResult<Connection> {

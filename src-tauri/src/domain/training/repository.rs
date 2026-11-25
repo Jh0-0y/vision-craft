@@ -1,7 +1,7 @@
 //! SQL for training sets.
 
 use crate::domain::training::model::{
-    ClassNo, EmptyTiles, NewTrainingSet, TILE_RULE, TileSettings, TrainingSet,
+    Background, ClassNo, NewTrainingSet, SetImageItem, Split, TILE_RULE, TileSettings, TrainingSet,
 };
 use crate::domain::training::tiling::Tile;
 use crate::shared::error::AppResult;
@@ -19,12 +19,13 @@ pub struct SnapshotRow {
     pub time_ms: Option<f64>,
     pub video_ms: Option<f64>,
     pub reviewed: bool,
+    pub imported_at: i64,
 }
 
 pub fn visible_images(conn: &Connection, dataset_id: &str) -> AppResult<Vec<SnapshotRow>> {
     let mut stmt = conn.prepare(
         "SELECT i.id, i.current_rev, i.label_state, i.width, i.height, i.video_id, i.time_ms,
-                v.duration * 1000.0, i.reviewed
+                v.duration * 1000.0, i.reviewed, i.imported_at
          FROM images i LEFT JOIN videos v ON v.id = i.video_id
          WHERE i.dataset_id = ?1 AND i.hidden_at IS NULL ORDER BY i.id",
     )?;
@@ -39,6 +40,7 @@ pub fn visible_images(conn: &Connection, dataset_id: &str) -> AppResult<Vec<Snap
             time_ms: r.get(6)?,
             video_ms: r.get(7)?,
             reviewed: r.get(8)?,
+            imported_at: r.get(9)?,
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
@@ -69,22 +71,20 @@ pub fn insert_set(
     conn: &Connection,
     id: &str,
     new: &NewTrainingSet,
+    tile: Option<TileSettings>,
+    picked: Option<&[String]>,
     change_no: i64,
     classes: &[ClassNo],
     excluded_unlabeled: u32,
     now: i64,
 ) -> AppResult<()> {
-    let t = new.tile.as_ref();
-    let (empty, target) = match t.map(|t| t.empty) {
-        None => (None, None),
-        Some(EmptyTiles::All) => (Some("all"), None),
-        Some(EmptyTiles::Some { target_pct }) => (Some("some"), Some(target_pct)),
-    };
+    let bg = new.background.as_ref();
     conn.execute(
         "INSERT INTO training_sets (id, name, dataset_id, dataset_change_no, seed, val_pct,
-           tile_size, tile_stride, tile_rule, keep_pct, empty_tiles, empty_target_pct,
-           bg_warn_pct, classes, excluded_unlabeled, created_at, reviewed_only)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
+           tile_size, tile_stride, tile_rule, keep_pct, tile_overlap_pct, bg_warn_pct, classes,
+           excluded_unlabeled, created_at, reviewed_only, bg_picked, bg_auto, bg_auto_pct)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,
+                 ?18, ?19)",
         params![
             id,
             new.name.trim(),
@@ -92,17 +92,19 @@ pub fn insert_set(
             change_no,
             new.seed,
             new.val_pct,
-            t.map(|t| t.size),
-            t.map(|t| t.stride),
-            t.map(|_| TILE_RULE),
-            t.map(|t| t.keep_pct),
-            empty,
-            target,
+            tile.map(|t| t.size),
+            tile.map(|t| t.stride),
+            tile.map(|_| TILE_RULE),
+            tile.map(|t| t.keep_pct),
+            tile.and_then(|t| t.overlap_pct),
             new.bg_warn_pct,
             serde_json::to_string(classes).expect("plain data"),
             excluded_unlabeled,
             now,
             new.reviewed_only,
+            picked.map(|p| serde_json::to_string(p).expect("plain data")),
+            bg.map(|b| b.auto_fill),
+            bg.map(|b| b.auto_pct),
         ],
     )?;
     Ok(())
@@ -115,11 +117,12 @@ pub fn insert_image(
     rev: i64,
     label_state: &str,
     split: &str,
+    bg: Option<&str>,
 ) -> AppResult<()> {
     conn.execute(
-        "INSERT INTO training_set_images (set_id, image_id, rev, label_state, split, grp)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?2)",
-        params![set_id, image_id, rev, label_state, split],
+        "INSERT INTO training_set_images (set_id, image_id, rev, label_state, split, grp, bg)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?2, ?6)",
+        params![set_id, image_id, rev, label_state, split, bg],
     )?;
     Ok(())
 }
@@ -128,28 +131,32 @@ pub fn get(conn: &Connection, id: &str) -> AppResult<Option<TrainingSet>> {
     Ok(conn
         .query_row(
             "SELECT id, name, dataset_id, dataset_change_no, seed, val_pct, tile_size, tile_stride,
-               tile_rule, keep_pct, empty_tiles, empty_target_pct, bg_warn_pct, classes,
-               excluded_unlabeled, files, created_at, reviewed_only
+               tile_rule, keep_pct, tile_overlap_pct, bg_warn_pct, classes,
+               excluded_unlabeled, files, created_at, reviewed_only, bg_picked, bg_auto,
+               bg_auto_pct
              FROM training_sets WHERE id = ?1",
             [id],
             |r| {
                 let size: Option<u32> = r.get(6)?;
-                let empty: Option<String> = r.get(10)?;
                 let tile = match size {
                     None => None,
                     Some(size) => Some(TileSettings {
                         size,
                         stride: r.get(7)?,
                         keep_pct: r.get(9)?,
-                        empty: match empty.as_deref() {
-                            Some("some") => EmptyTiles::Some {
-                                target_pct: r.get(11)?,
-                            },
-                            _ => EmptyTiles::All,
-                        },
+                        overlap_pct: r.get(10)?,
                     }),
                 };
-                let classes: String = r.get(13)?;
+                let picked: Option<String> = r.get(17)?;
+                let background = match picked {
+                    None => None,
+                    Some(p) => Some(Background {
+                        picked: serde_json::from_str(&p).unwrap_or_default(),
+                        auto_fill: r.get::<_, Option<bool>>(18)?.unwrap_or(false),
+                        auto_pct: r.get::<_, Option<u32>>(19)?.unwrap_or(0),
+                    }),
+                };
+                let classes: String = r.get(12)?;
                 Ok(TrainingSet {
                     id: r.get(0)?,
                     name: r.get(1)?,
@@ -159,12 +166,13 @@ pub fn get(conn: &Connection, id: &str) -> AppResult<Option<TrainingSet>> {
                     val_pct: r.get(5)?,
                     tile,
                     tile_rule: r.get(8)?,
-                    bg_warn_pct: r.get(12)?,
+                    background,
+                    bg_warn_pct: r.get(11)?,
                     classes: serde_json::from_str(&classes).unwrap_or_default(),
-                    excluded_unlabeled: r.get(14)?,
-                    files: r.get(15)?,
-                    created_at: r.get(16)?,
-                    reviewed_only: r.get(17)?,
+                    excluded_unlabeled: r.get(13)?,
+                    files: r.get(14)?,
+                    created_at: r.get(15)?,
+                    reviewed_only: r.get(16)?,
                 })
             },
         )
@@ -174,13 +182,12 @@ pub fn get(conn: &Connection, id: &str) -> AppResult<Option<TrainingSet>> {
 /// (split, label_state, boxes per class_id) per image of a set.
 pub struct SetImage {
     pub split: String,
-    pub label_state: String,
     pub class_ids: Vec<String>,
 }
 
 pub fn set_images(conn: &Connection, set_id: &str) -> AppResult<Vec<SetImage>> {
     let mut stmt = conn.prepare(
-        "SELECT s.image_id, s.split, s.label_state, a.class_id
+        "SELECT s.image_id, s.split, a.class_id
          FROM training_set_images s
          LEFT JOIN annotations a ON a.image_id = s.image_id AND a.rev = s.rev
          WHERE s.set_id = ?1 ORDER BY s.image_id, a.idx",
@@ -189,13 +196,12 @@ pub fn set_images(conn: &Connection, set_id: &str) -> AppResult<Vec<SetImage>> {
     let mut rows = stmt.query([set_id])?;
     while let Some(r) = rows.next()? {
         let image_id: String = r.get(0)?;
-        let class_id: Option<String> = r.get(3)?;
+        let class_id: Option<String> = r.get(2)?;
         if out.last().is_none_or(|(id, _)| *id != image_id) {
             out.push((
                 image_id,
                 SetImage {
                     split: r.get(1)?,
-                    label_state: r.get(2)?,
                     class_ids: Vec::new(),
                 },
             ));
@@ -251,6 +257,7 @@ pub fn set_files(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn insert_tile(
     conn: &Connection,
     set_id: &str,
@@ -259,21 +266,39 @@ pub fn insert_tile(
     t: &Tile,
     whole: bool,
     boxes: u32,
+    used: bool,
+    cut: bool,
 ) -> AppResult<()> {
     conn.execute(
-        "INSERT INTO training_set_tiles (set_id, image_id, idx, x, y, w, h, whole, boxes, used)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 1)",
-        params![set_id, image_id, idx, t.x, t.y, t.w, t.h, whole, boxes],
+        "INSERT INTO training_set_tiles (set_id, image_id, idx, x, y, w, h, whole, boxes, used, cut)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+        params![set_id, image_id, idx, t.x, t.y, t.w, t.h, whole, boxes, used, cut],
     )?;
     Ok(())
 }
 
-pub fn set_unused(conn: &Connection, set_id: &str, image_id: &str, idx: u32) -> AppResult<()> {
-    conn.execute(
-        "UPDATE training_set_tiles SET used = 0 WHERE set_id = ?1 AND image_id = ?2 AND idx = ?3",
-        params![set_id, image_id, idx],
+/// The snapshot in image order with each image's used tile count (`None` when not tiled).
+pub fn set_items(conn: &Connection, set_id: &str, tiled: bool) -> AppResult<Vec<SetImageItem>> {
+    let mut stmt = conn.prepare(
+        "SELECT s.image_id, s.split, s.bg,
+           (SELECT count(*) FROM training_set_tiles t
+            WHERE t.set_id = s.set_id AND t.image_id = s.image_id AND t.used = 1)
+         FROM training_set_images s WHERE s.set_id = ?1 ORDER BY s.image_id",
     )?;
-    Ok(())
+    let rows = stmt.query_map([set_id], |r| {
+        let split: String = r.get(1)?;
+        Ok(SetImageItem {
+            image_id: r.get(0)?,
+            split: if split == "val" {
+                Split::Val
+            } else {
+                Split::Train
+            },
+            background: r.get(2)?,
+            tiles: tiled.then_some(r.get(3)?),
+        })
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
 }
 
 pub struct TileRow {
@@ -283,12 +308,13 @@ pub struct TileRow {
     pub whole: bool,
     pub boxes: u32,
     pub used: bool,
+    pub cut: bool,
     pub split: String,
 }
 
 pub fn tile_rows(conn: &Connection, set_id: &str) -> AppResult<Vec<TileRow>> {
     let mut stmt = conn.prepare(
-        "SELECT t.image_id, t.idx, t.x, t.y, t.w, t.h, t.whole, t.boxes, t.used, s.split
+        "SELECT t.image_id, t.idx, t.x, t.y, t.w, t.h, t.whole, t.boxes, t.used, s.split, t.cut
          FROM training_set_tiles t
          JOIN training_set_images s ON s.set_id = t.set_id AND s.image_id = t.image_id
          WHERE t.set_id = ?1 ORDER BY t.image_id, t.idx",
@@ -306,6 +332,7 @@ pub fn tile_rows(conn: &Connection, set_id: &str) -> AppResult<Vec<TileRow>> {
             whole: r.get(6)?,
             boxes: r.get(7)?,
             used: r.get(8)?,
+            cut: r.get(10)?,
             split: r.get(9)?,
         })
     })?;

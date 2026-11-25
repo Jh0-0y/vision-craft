@@ -18,13 +18,14 @@ import {
   type FormProblem,
   type SetForm,
   formProblems,
-  strideFor,
-  tileSettings,
+  tileInput,
 } from "@/utils/trainingSet";
 
-/** S08: a new training set from the dataset's current labels. */
+/** S08: a new training set from the dataset's current labels. Until P10b rebuilds this sheet it
+ *  takes every class and no Background (ADR-012 defaults). */
 export default function NewSetSheet({
   dataset,
+  classIds,
   defaults,
   suggestedName,
   pending,
@@ -33,6 +34,7 @@ export default function NewSetSheet({
   onClose,
 }: Readonly<{
   dataset: Dataset;
+  classIds: string[];
   defaults: Defaults;
   suggestedName: string;
   pending: boolean;
@@ -48,10 +50,7 @@ export default function NewSetSheet({
     seed: defaults.seed,
     tile: false,
     tileSize: defaults.tileSize,
-    tileStride: defaults.tileStride,
-    keepPct: defaults.keepPct,
-    emptySome: false,
-    emptyTargetPct: defaults.emptyTargetPct,
+    tileOverlapPct: defaults.tileOverlapPct,
     bgWarnPct: defaults.bgWarnPct,
   });
   const [reviewedOnly, setReviewedOnly] = useState(true);
@@ -59,16 +58,13 @@ export default function NewSetSheet({
   const [open, setOpen] = useState(false);
   const problems = formProblems(f);
   const recommended = {
-    keepPct: defaults.keepPct,
-    emptySome: false,
-    emptyTargetPct: defaults.emptyTargetPct,
     bgWarnPct: defaults.bgWarnPct,
   };
   const changed = (
     Object.keys(recommended) as (keyof typeof recommended)[]
   ).filter((k) => f[k] !== recommended[k]).length;
   // Advanced values show their problem at once and block "Create" (S08-adv-err).
-  const ADVANCED: FormProblem[] = ["keepPct", "emptyTargetPct", "bgWarnPct"];
+  const ADVANCED: FormProblem[] = ["bgWarnPct"];
   const live = (p: FormProblem) =>
     problems.includes(p) ? ts.problems[p] : undefined;
   const advancedBad = ADVANCED.some((p) => problems.includes(p));
@@ -85,12 +81,10 @@ export default function NewSetSheet({
         [key]: e.target.value === "" ? NaN : Number(e.target.value),
       });
   const LABEL = {
-    keepPct: ts.keepPct,
-    emptyTargetPct: ts.emptyTarget,
     bgWarnPct: ts.bgWarn,
   };
   const pct = (
-    key: "keepPct" | "emptyTargetPct" | "bgWarnPct",
+    key: "bgWarnPct",
     min: number,
     max: number,
     disabled: boolean,
@@ -124,7 +118,9 @@ export default function NewSetSheet({
       datasetId: dataset.id,
       seed: f.seed,
       valPct: f.valPct,
-      tile: tileSettings(f),
+      classIds,
+      background: null,
+      tile: tileInput(f),
       bgWarnPct: f.bgWarnPct,
       reviewedOnly,
     });
@@ -206,22 +202,23 @@ export default function NewSetSheet({
             value={Number.isNaN(f.tileSize) ? "" : f.tileSize}
             onChange={(e) => {
               const size = Number(e.target.value);
-              setF({ ...f, tileSize: size, tileStride: strideFor(size) });
+              setF({ ...f, tileSize: size });
             }}
           />
         </Field>
-        <Field label={ts.tileStride}>
+        <Field label={ts.tileOverlap}>
           <TextInput
             type="number"
-            min={1}
+            min={0}
+            max={50}
             disabled={!f.tile}
-            value={Number.isNaN(f.tileStride) ? "" : f.tileStride}
-            onChange={num("tileStride")}
+            value={Number.isNaN(f.tileOverlapPct) ? "" : f.tileOverlapPct}
+            onChange={num("tileOverlapPct")}
           />
         </Field>
       </div>
       {shown("tileSize")}
-      {shown("tileStride")}
+      {shown("tileOverlapPct")}
       <div className={styles.advh}>
         <Button
           variant="plain"
@@ -251,43 +248,6 @@ export default function NewSetSheet({
       </div>
       {open && (
         <div className={styles.adv}>
-          <AdvField
-            label={ts.keepPct}
-            range={ts.range(5, 100, defaults.keepPct)}
-            desc={f.tile ? ts.keepPctDesc : ts.tileOnly}
-            problem={live("keepPct")}
-            errId="keepPct-err"
-          >
-            {pct("keepPct", 5, 100, !f.tile)}
-          </AdvField>
-          <AdvField
-            group
-            label={ts.emptyTiles}
-            range={ts.recommendedAll}
-            desc={f.tile ? ts.emptyTilesDesc : ts.tileOnly}
-          >
-            <Segmented
-              label={ts.emptyTiles}
-              value={f.emptySome ? "some" : "all"}
-              options={[
-                { value: "all", label: ts.emptyAll, disabled: !f.tile },
-                { value: "some", label: ts.emptySome, disabled: !f.tile },
-              ]}
-              onChange={(v) => setF({ ...f, emptySome: v === "some" })}
-            />
-          </AdvField>
-          {f.emptySome && (
-            <AdvField
-              sub
-              label={ts.emptyTarget}
-              range={ts.range(5, 50, defaults.emptyTargetPct)}
-              desc={f.tile ? ts.emptyTargetDesc : ts.tileOnly}
-              problem={live("emptyTargetPct")}
-              errId="emptyTargetPct-err"
-            >
-              {pct("emptyTargetPct", 5, 50, !f.tile)}
-            </AdvField>
-          )}
           <AdvField
             label={ts.bgWarn}
             range={ts.range(10, 90, defaults.bgWarnPct)}

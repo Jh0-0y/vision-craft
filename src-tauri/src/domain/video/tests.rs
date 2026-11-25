@@ -322,20 +322,23 @@ fn registered_frames_are_read_only_and_split_by_video() {
         .unwrap()
         .map(Result::unwrap)
         .collect();
-    crate::domain::labeling::set_negative(&mut e.conn, &e.ds, &ids, true).unwrap();
-    let set = crate::domain::training::create(
-        &mut e.conn,
-        &crate::domain::training::NewTrainingSet {
-            name: "s".into(),
-            dataset_id: e.ds.clone(),
-            seed: 1,
-            val_pct: 20,
-            tile: None,
-            bg_warn_pct: 50,
-            reviewed_only: true,
-        },
-    )
-    .unwrap();
+    let car = crate::domain::labeling::create_class(&e.conn, &e.ds, "car")
+        .unwrap()
+        .id;
+    for id in &ids {
+        let b = crate::domain::labeling::Shape {
+            class_id: car.clone(),
+            geom: crate::domain::labeling::Geom::Box {
+                x: 1.0,
+                y: 1.0,
+                w: 5.0,
+                h: 5.0,
+            },
+        };
+        crate::domain::labeling::save(&mut e.conn, id, None, &[b], false).unwrap();
+    }
+    let new = crate::domain::training::like_before(&e.conn, &e.ds, "s", 1, 20, None);
+    let set = crate::domain::training::create(&mut e.conn, &new).unwrap();
     let sides: Vec<(String, i64)> = e
         .conn
         .prepare(

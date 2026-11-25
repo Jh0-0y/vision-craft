@@ -93,6 +93,8 @@ pub fn tile_label(txt: &str, w: u32, h: u32, t: Tile, keep_pct: u32) -> String {
     out
 }
 
+// Sets made before ADR-012 picked empty tiles this way; new sets use `background::fill`.
+#[allow(dead_code)]
 /// Section 6: which train empty tiles to keep for a background target of `pct` percent,
 /// given `n` train tiles with boxes. Returns the picked (image id, tile index) in key order.
 pub fn pick_empty<'a>(

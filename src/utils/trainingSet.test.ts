@@ -11,8 +11,7 @@ import {
   missingInVal,
   pct,
   setChips,
-  strideFor,
-  tileSettings,
+  tileInput,
   type SetForm,
 } from "./trainingSet.ts";
 
@@ -26,6 +25,7 @@ const item = (over: Partial<SetItem> = {}, files = "ready"): SetItem => ({
     valPct: 20,
     tile: null,
     tileRule: null,
+    background: null,
     bgWarnPct: 50,
     classes: [],
     excludedUnlabeled: 0,
@@ -83,16 +83,10 @@ test("only a tiled set needs the engine to build", () => {
       size: 640,
       stride: 512,
       keepPct: 10,
-      empty: { mode: "all" },
+      overlapPct: 20,
     }),
     true,
   );
-});
-
-test("stride follows T like the Rust default", () => {
-  assert.equal(strideFor(640), 512);
-  assert.equal(strideFor(352), 256);
-  assert.equal(strideFor(1280), 1024);
 });
 
 const form: SetForm = {
@@ -101,10 +95,7 @@ const form: SetForm = {
   seed: 0,
   tile: true,
   tileSize: 640,
-  tileStride: 512,
-  keepPct: 10,
-  emptySome: true,
-  emptyTargetPct: 10,
+  tileOverlapPct: 20,
   bgWarnPct: 50,
 };
 
@@ -117,25 +108,20 @@ test("form checks match training::create", () => {
       valPct: 51,
       bgWarnPct: 52,
       tileSize: 600,
-      keepPct: 12,
-      emptyTargetPct: 7,
+      tileOverlapPct: 51,
     }),
-    ["name", "valPct", "bgWarnPct", "tileSize", "keepPct", "emptyTargetPct"],
+    ["name", "valPct", "bgWarnPct", "tileSize", "tileOverlapPct"],
   );
-  assert.deepEqual(formProblems({ ...form, tileStride: 641 }), ["tileStride"]);
   // Tile values are ignored when tiles are off.
   assert.deepEqual(formProblems({ ...form, tile: false, tileSize: 1 }), []);
-  assert.equal(tileSettings({ ...form, tile: false }), null);
-  assert.deepEqual(tileSettings(form)?.empty, { mode: "some", targetPct: 10 });
-  assert.deepEqual(tileSettings({ ...form, emptySome: false })?.empty, {
-    mode: "all",
-  });
+  assert.equal(tileInput({ ...form, tile: false }), null);
+  assert.deepEqual(tileInput(form), { size: 640, overlapPct: 20 });
 });
 
 test("warnings: banner ones, val misses and background", () => {
   const ws = [
     { kind: "classMissingInVal", classId: "truck" },
-    { kind: "noValNegatives" },
+    { kind: "backgroundHigh", split: "val", pct: 60 },
     { kind: "tileBackgroundHigh", split: "train", pct: 60 },
   ] as const;
   assert.deepEqual(ws.map(isBanner), [true, false, false]);

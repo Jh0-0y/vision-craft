@@ -2,14 +2,26 @@
 
 export type Split = "train" | "val";
 
-export type EmptyTiles = { mode: "all" } | { mode: "some"; targetPct: number };
-
+/** A set's tiles. `overlapPct` is null on sets made before ADR-012. */
 export interface TileSettings {
   size: number;
   stride: number;
   /** A box cut by a tile edge stays when this % of it is inside. */
   keepPct: number;
-  empty: EmptyTiles;
+  overlapPct: number | null;
+}
+
+/** Tiling as the user gives it (ADR-012 decision 11-2). */
+export interface TileInput {
+  size: number;
+  overlapPct: number;
+}
+
+/** Add Background: picked by hand, then optionally filled up to `autoPct` % of the training images (tiles). */
+export interface Background {
+  picked: string[];
+  autoFill: boolean;
+  autoPct: number;
 }
 
 export interface NewTrainingSet {
@@ -17,7 +29,11 @@ export interface NewTrainingSet {
   datasetId: string;
   seed: number;
   valPct: number;
-  tile: TileSettings | null;
+  /** Chosen classes (ADR-012 decision 10). */
+  classIds: string[];
+  /** null = Add Background off. */
+  background: Background | null;
+  tile: TileInput | null;
   bgWarnPct: number;
   /** Reviewed images only (ADR-011 decision 3). */
   reviewedOnly: boolean;
@@ -41,6 +57,7 @@ export interface TrainingSet {
   valPct: number;
   tile: TileSettings | null;
   tileRule: string | null;
+  background: Background | null;
   bgWarnPct: number;
   classes: ClassNo[];
   excludedUnlabeled: number;
@@ -65,7 +82,8 @@ export interface SetItem {
 export interface SideCounts {
   images: number;
   withBoxes: number;
-  negatives: number;
+  /** Images without a box of a chosen class. */
+  background: number;
   boxes: number;
 }
 
@@ -82,7 +100,6 @@ export interface ClassCount {
 export type Warning =
   | { kind: "valEmpty" }
   | { kind: "classMissingInVal"; classId: string }
-  | { kind: "noValNegatives" }
   | { kind: "noTrainBoxes" }
   | { kind: "backgroundHigh"; split: Split; pct: number }
   | { kind: "tileBackgroundHigh"; split: Split; pct: number };
@@ -91,6 +108,34 @@ export interface TileCounts {
   used: number;
   empty: number;
   dropped: number;
+  /** Left out because a chosen-class box was cut away at the edge. */
+  cut: number;
+}
+
+/** One image of a set (read-only result view). */
+export interface SetImageItem {
+  imageId: string;
+  split: Split;
+  /** null for a training image. */
+  background: "picked" | "auto" | null;
+  /** Used tiles; null when not tiled. */
+  tiles: number | null;
+}
+
+export interface Candidate {
+  imageId: string;
+  /** Has boxes of other classes only ("Other Classes" filter). */
+  other: boolean;
+}
+
+/** Sheet numbers before making a set; tiles when tiled. */
+export interface Preview {
+  training: number;
+  other: number;
+  empty: number;
+  picked: number;
+  auto: number;
+  candidates: Candidate[];
 }
 
 export interface Summary {
@@ -115,8 +160,9 @@ export interface Defaults {
   seed: number;
   tileSize: number;
   tileStride: number;
+  tileOverlapPct: number;
   keepPct: number;
-  emptyTargetPct: number;
+  bgAutoPct: number;
   bgWarnPct: number;
   epochs: number;
   imgsz: number;

@@ -689,15 +689,7 @@ mod tests {
                         labeling::set_negative(&mut c, &other, &imgs[1..], n % 2 == 1).map(drop);
                     note("set_negative", t, r);
                     let t = Instant::now();
-                    let set = training::NewTrainingSet {
-                        name: format!("s{n}"),
-                        dataset_id: other.clone(),
-                        seed: n,
-                        val_pct: 20,
-                        tile: None,
-                        bg_warn_pct: 50,
-                        reviewed_only: true,
-                    };
+                    let set = training::like_before(&c, &other, &format!("s{n}"), n, 20, None);
                     note(
                         "training::create",
                         t,

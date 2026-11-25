@@ -147,7 +147,8 @@ pub struct Prepared {
     bytes: u64,
 }
 
-/// One YOLO line per box: class number and center/size normalized to the upright image.
+/// One YOLO line per box of the set's classes: class number and center/size normalized to the
+/// upright image.
 pub(super) fn label_text(
     shapes: &[labeling::Shape],
     numbers: &HashMap<&str, u32>,
@@ -157,9 +158,10 @@ pub(super) fn label_text(
     let (w, h) = (f64::from(w), f64::from(h));
     let mut out = String::new();
     for s in shapes {
-        let no = numbers.get(s.class_id.as_str()).ok_or_else(|| {
-            AppError::InvalidInput(format!("class {} not in the set's class table", s.class_id))
-        })?;
+        // Boxes of classes outside the set are left out (ADR-012 decision 10).
+        let Some(no) = numbers.get(s.class_id.as_str()) else {
+            continue;
+        };
         let Geom::Box { x, y, w: bw, h: bh } = s.geom;
         let _ = writeln!(
             out,
@@ -468,7 +470,7 @@ pub(crate) mod tests {
     use super::*;
     use crate::domain::dataset;
     use crate::domain::labeling::Shape;
-    use crate::domain::training::model::{EmptyTiles, NewTrainingSet, TileSettings};
+    use crate::domain::training::model::TileInput;
     use crate::shared::db;
     use std::cell::Cell;
 
@@ -531,16 +533,8 @@ pub(crate) mod tests {
         }
     }
 
-    pub(crate) fn set(e: &Env, tile: Option<TileSettings>) -> String {
-        let new = NewTrainingSet {
-            name: "s".into(),
-            dataset_id: e.ds.clone(),
-            seed: 0,
-            val_pct: 20,
-            tile,
-            bg_warn_pct: 50,
-            reviewed_only: true,
-        };
+    pub(crate) fn set(e: &Env, tile: Option<TileInput>) -> String {
+        let new = super::super::like_before(&e.db.lock().unwrap(), &e.ds, "s", 0, 20, tile);
         super::super::create(&mut e.db.lock().unwrap(), &new)
             .unwrap()
             .id
@@ -572,7 +566,9 @@ pub(crate) mod tests {
     fn a_build_left_by_a_dead_app_fails_on_open() {
         let e = env();
         add(&e, "a");
-        labeling::save(&mut e.db.lock().unwrap(), "a", None, &[], true).unwrap();
+        let car = e.car.clone();
+        let a = [bx(&car, 0.0, 0.0, 10.0, 10.0)];
+        labeling::save(&mut e.db.lock().unwrap(), "a", None, &a, false).unwrap();
         let (dead, live) = (set(&e, None), set(&e, None));
         for id in [&dead, &live] {
             repository::set_files(&e.db.lock().unwrap(), id, "building", None).unwrap();
@@ -804,11 +800,9 @@ pub(crate) mod tests {
         labeling::save(&mut e.db.lock().unwrap(), "small", None, &[], true).unwrap();
         let id = set(
             &e,
-            Some(TileSettings {
+            Some(TileInput {
                 size: 320,
-                stride: 256,
-                keep_pct: 10,
-                empty: EmptyTiles::All,
+                overlap_pct: 20,
             }),
         );
         (e, id)
@@ -826,10 +820,18 @@ pub(crate) mod tests {
         );
         let dir = e.root().join(DIR).join(&id);
         let (sb, ss) = (split_of(&e, &id, "big"), split_of(&e, &id, "small"));
-        for i in 0..6 {
+        for i in [0, 3] {
             assert_eq!(
                 png_size(&dir.join(format!("images/{sb}/big_{i}.png"))).unwrap(),
                 (320, 320),
+                "tile {i}"
+            );
+        }
+        // Empty tiles of "big" go in only as Background, which this set didn't ask for beyond
+        // "small" (ADR-012 decision 12).
+        for i in [1, 2, 4, 5] {
+            assert!(
+                !dir.join(format!("images/{sb}/big_{i}.png")).exists(),
                 "tile {i}"
             );
         }
@@ -838,7 +840,6 @@ pub(crate) mod tests {
             |i: u32| std::fs::read_to_string(dir.join(format!("labels/{sb}/big_{i}.txt"))).unwrap();
         assert_eq!(label(0), "0 0.156250 0.156250 0.312500 0.312500\n");
         assert_eq!(label(3), "0 0.156250 0.031250 0.312500 0.062500\n");
-        assert_eq!(label(1), "");
         assert_eq!(
             std::fs::read_to_string(dir.join(format!("images/{ss}/small_0.png"))).unwrap(),
             "png bytes of small"
@@ -905,13 +906,19 @@ pub(crate) mod tests {
         // Same images, same T/S: every cut tile already exists, the job isn't started.
         let second = set(
             &e,
-            Some(TileSettings {
+            Some(TileInput {
                 size: 320,
-                stride: 256,
-                keep_pct: 50,
-                empty: EmptyTiles::All,
+                overlap_pct: 20,
             }),
         );
+        // Sets made before ADR-012 could hold another keep ratio.
+        e.db.lock()
+            .unwrap()
+            .execute(
+                "UPDATE training_sets SET keep_pct = 50 WHERE id = ?1",
+                [&second],
+            )
+            .unwrap();
         build(&e.root(), &e.db, &second, false, &no_tiles).unwrap();
         let sb = split_of(&e, &second, "big");
         let p = e
@@ -930,11 +937,9 @@ pub(crate) mod tests {
         // A reused file of the wrong size is cut again.
         let third = set(
             &e,
-            Some(TileSettings {
+            Some(TileInput {
                 size: 320,
-                stride: 256,
-                keep_pct: 10,
-                empty: EmptyTiles::All,
+                overlap_pct: 20,
             }),
         );
         let old = e

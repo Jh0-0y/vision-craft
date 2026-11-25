@@ -2,8 +2,11 @@ import type {
   BuildResult,
   Defaults,
   NewTrainingSet,
+  Preview,
+  SetImageItem,
   SetItem,
   Summary,
+  TileInput,
   TrainingSet,
 } from "@/domain/training/apis/training.dto";
 import call from "@/shared/api";
@@ -15,6 +18,15 @@ export const listTrainingSets = () => call<SetItem[]>("list_training_sets");
 
 export const createTrainingSet = (newSet: NewTrainingSet) =>
   call<TrainingSet>("create_training_set", { new: newSet });
+
+export const previewTrainingSet = (newSet: NewTrainingSet) =>
+  call<Preview>("preview_training_set", { new: newSet });
+
+export const getTileCount = (width: number, height: number, tile: TileInput) =>
+  call<number>("get_tile_count", { width, height, tile });
+
+export const listTrainingSetItems = (id: string) =>
+  call<SetImageItem[]>("list_training_set_items", { id });
 
 export const getTrainingSetSummary = (id: string) =>
   call<Summary>("get_training_set_summary", { id });

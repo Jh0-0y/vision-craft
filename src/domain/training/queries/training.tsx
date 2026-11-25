@@ -8,8 +8,11 @@ import {
   deleteTrainingSet,
   deleteTrainingSetFiles,
   getTrainingDefaults,
+  getTileCount,
   getTrainingSetSummary,
+  listTrainingSetItems,
   listTrainingSets,
+  previewTrainingSet,
   stopJob,
 } from "@/domain/training/apis/training";
 import {
@@ -17,8 +20,11 @@ import {
   type BuildResult,
   type Defaults,
   type NewTrainingSet,
+  type Preview,
+  type SetImageItem,
   type SetItem,
   type Summary,
+  type TileInput,
   type TileProgress,
   type TrainingSet,
 } from "@/domain/training/apis/training.dto";
@@ -63,6 +69,36 @@ export function useTrainingSetSummary(session: string, id: string) {
     queryFn: () => getTrainingSetSummary(id),
   });
   return { summary: data, error };
+}
+
+/** Sheet numbers for the form as it is; off while no class is chosen. */
+export function useTrainingSetPreview(session: string, form: NewTrainingSet) {
+  // The name doesn't change the numbers.
+  const { data, error, isFetching } = useQuery<Preview, AppError>({
+    queryKey: ["training", session, "preview", { ...form, name: "" }],
+    queryFn: () => previewTrainingSet(form),
+    enabled: form.classIds.length > 0,
+  });
+  return { preview: data, error, isFetching };
+}
+
+/** "W×H px → N tiles" (rule tiling-v1, counted in Rust). */
+export function useTileCount(width: number, height: number, tile: TileInput) {
+  const { data } = useQuery<number, AppError>({
+    queryKey: ["training", "tile-count", width, height, tile],
+    queryFn: () => getTileCount(width, height, tile),
+    staleTime: Infinity,
+  });
+  return data;
+}
+
+/** Train and val lists of a made set (read-only). */
+export function useTrainingSetItems(session: string, id: string) {
+  const { data, error, isLoading } = useQuery<SetImageItem[], AppError>({
+    queryKey: ["training", session, "items", id],
+    queryFn: () => listTrainingSetItems(id),
+  });
+  return { items: data ?? [], error, isLoading };
 }
 
 export function useCreateTrainingSet(session: string) {

@@ -9,6 +9,7 @@ import type {
   NewTrainingSet,
   SetItem,
 } from "@/domain/training/apis/training.dto";
+import { useClasses } from "@/domain/labeling/queries/labeling";
 import {
   useBuildFiles,
   useCreateTrainingSet,
@@ -61,6 +62,7 @@ export default function TrainingSetsPage({
   const { sets } = useTrainingSets(session, dataset.id);
   const defaults = useTrainingDefaults();
   const create = useCreateTrainingSet(session);
+  const classIds = useClasses(session, dataset.id).classes.map((c) => c.id);
   const files = useBuildFiles(session);
   const deleteFiles = useDeleteSetFiles(session);
   const deleteSet = useDeleteSet(session);
@@ -329,6 +331,7 @@ export default function TrainingSetsPage({
       {creating && defaults && (
         <NewSetSheet
           dataset={dataset}
+          classIds={classIds}
           defaults={defaults}
           suggestedName={`${dataset.name}-v${sets.length + 1}`}
           pending={create.isPending}

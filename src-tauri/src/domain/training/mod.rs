@@ -1,6 +1,7 @@
 //! Training sets (B5/B6): a snapshot of a dataset's labels, split into train/val, later tiled and
 //! written as a YOLO folder. ADR-004 decisions 6, 7, 10 and 14.
 
+pub mod background;
 pub mod commands;
 pub mod defaults;
 pub mod files;
@@ -9,12 +10,14 @@ pub(crate) mod model;
 pub(crate) mod repository;
 pub mod tiling;
 
-pub use model::{NewTrainingSet, Summary, TrainingSet, Warning};
+pub use model::{NewTrainingSet, Preview, SetImageItem, Summary, TrainingSet, Warning};
 
 use crate::domain::dataset::{new_id, now_ms};
 use crate::domain::labeling;
 use crate::shared::error::{AppError, AppResult};
-use model::{ClassCount, ClassNo, EmptyTiles, SideCounts, Split, TileCounts};
+use model::{
+    Candidate, ClassCount, ClassNo, SideCounts, Split, TileCounts, TileInput, TileSettings,
+};
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
@@ -78,124 +81,386 @@ fn check(new: &NewTrainingSet) -> AppResult<()> {
     if !(10..=90).contains(&new.bg_warn_pct) || !new.bg_warn_pct.is_multiple_of(5) {
         return Err(bad("bg_warn_pct must be 10..=90 in steps of 5"));
     }
+    if new.class_ids.is_empty() {
+        return Err(bad("choose at least one class"));
+    }
+    if let Some(b) = &new.background
+        && b.auto_pct > 100
+    {
+        return Err(bad("background auto_pct must be 0..=100"));
+    }
     if let Some(t) = &new.tile {
-        if t.size % 32 != 0 || !(320..=1280).contains(&t.size) {
-            return Err(bad("tile size must be a multiple of 32 in 320..=1280"));
-        }
-        if !(1..=t.size).contains(&t.stride) {
-            return Err(bad("tile stride must be 1..=size"));
-        }
-        if !(5..=100).contains(&t.keep_pct) || !t.keep_pct.is_multiple_of(5) {
-            return Err(bad("keep_pct must be 5..=100 in steps of 5"));
-        }
-        if let EmptyTiles::Some { target_pct } = t.empty
-            && (!(5..=50).contains(&target_pct) || !target_pct.is_multiple_of(5))
-        {
-            return Err(bad("empty tile target must be 5..=50 in steps of 5"));
-        }
+        check_tile(*t)?;
     }
     Ok(())
 }
 
-/// Records a training set: snapshot of the visible labeled and negative images at their current
-/// revision, split, and class numbers. Unlabeled images are left out and counted; unreviewed ones
-/// are left out when `reviewed_only` (ADR-011 decision 3). Files come later.
+fn check_tile(t: TileInput) -> AppResult<()> {
+    if !t.size.is_multiple_of(32) || !(320..=1280).contains(&t.size) {
+        return Err(bad("tile size must be a multiple of 32 in 320..=1280"));
+    }
+    if t.overlap_pct > 50 {
+        return Err(bad("tile overlap must be 0..=50 %"));
+    }
+    Ok(())
+}
+
+fn tile_settings(t: TileInput) -> TileSettings {
+    TileSettings {
+        size: t.size,
+        stride: defaults::stride_from(t.size, t.overlap_pct),
+        keep_pct: defaults::defaults().keep_pct,
+        overlap_pct: Some(t.overlap_pct),
+    }
+}
+
+/// "W×H px → N tiles" under the sheet's tiling fields (rule `tiling-v1`).
+pub fn tile_count(width: u32, height: u32, tile: TileInput) -> AppResult<u32> {
+    check_tile(tile)?;
+    let s = tile_settings(tile);
+    Ok(tiling::tiles(width, height, s.size, s.stride)?.len() as u32)
+}
+
+/// A usable image with its labels split by the chosen classes.
+struct Img {
+    row: repository::SnapshotRow,
+    /// YOLO text of the chosen-class boxes (set numbers).
+    txt: String,
+    /// Boxes of other classes, all numbered 0: only where they are matters.
+    other_txt: String,
+    chosen: usize,
+}
+
+impl Img {
+    /// Source and time order, so an even pick spreads over videos, time and import.
+    fn key(&self) -> (&str, i64, i64, &str) {
+        let r = &self.row;
+        (
+            r.video.as_deref().unwrap_or(""),
+            r.time_ms.map_or(r.imported_at, |t| t as i64),
+            r.imported_at,
+            &r.id,
+        )
+    }
+}
+
+struct Plan {
+    classes: Vec<ClassNo>,
+    unlabeled: u32,
+    images: Vec<Img>,
+}
+
+/// Classes chosen in YOLO order, and the usable images: labeled (reviewed when asked) with a
+/// box of a chosen class, or reviewed without one (a Background candidate, ADR-012 decision 10).
+fn classify(conn: &Connection, new: &NewTrainingSet) -> AppResult<Plan> {
+    let live = repository::live_classes(conn, &new.dataset_id)?;
+    if let Some(c) = new
+        .class_ids
+        .iter()
+        .find(|c| !live.iter().any(|(id, _)| id == *c))
+    {
+        return Err(bad(format!("unknown class {c}")));
+    }
+    let classes: Vec<ClassNo> = live
+        .into_iter()
+        .filter(|(id, _)| new.class_ids.contains(id))
+        .zip(0..)
+        .map(|((class_id, name), no)| ClassNo { no, class_id, name })
+        .collect();
+    let numbers: HashMap<&str, u32> = classes
+        .iter()
+        .map(|c| (c.class_id.as_str(), c.no))
+        .collect();
+    let mut unlabeled = 0;
+    let mut images = Vec::new();
+    for row in repository::visible_images(conn, &new.dataset_id)? {
+        let Some(rev) = row.rev.filter(|_| row.label_state != "none") else {
+            unlabeled += 1;
+            continue;
+        };
+        if new.reviewed_only && !row.reviewed {
+            continue;
+        }
+        let (chosen, other): (Vec<_>, Vec<_>) = labeling::shapes_at(conn, &row.id, rev)?
+            .into_iter()
+            .partition(|s| numbers.contains_key(s.class_id.as_str()));
+        if chosen.is_empty() && !row.reviewed {
+            continue;
+        }
+        let zero: HashMap<&str, u32> = other.iter().map(|s| (s.class_id.as_str(), 0)).collect();
+        let txt = files::label_text(&chosen, &numbers, row.width, row.height)?;
+        let other_txt = files::label_text(&other, &zero, row.width, row.height)?;
+        images.push(Img {
+            txt,
+            other_txt,
+            chosen: chosen.len(),
+            row,
+        });
+    }
+    images.sort_by(|a, b| a.key().cmp(&b.key()));
+    Ok(Plan {
+        classes,
+        unlabeled,
+        images,
+    })
+}
+
+/// One tile of a usable image (rule `tiling-v1` sections 3 and 5).
+struct TileUnit {
+    img: usize,
+    idx: u32,
+    tile: tiling::Tile,
+    whole: bool,
+    boxes: u32,
+    /// A chosen-class box touched this tile but was cut away: never Background.
+    cut: bool,
+    other: bool,
+}
+
+fn tile_units(images: &[Img], t: TileSettings) -> AppResult<Vec<TileUnit>> {
+    let mut out = Vec::new();
+    for (i, img) in images.iter().enumerate() {
+        let (w, h) = (img.row.width, img.row.height);
+        for (idx, tile) in tiling::tiles(w, h, t.size, t.stride)?
+            .into_iter()
+            .enumerate()
+        {
+            let lines = |txt: &str, keep| tiling::tile_label(txt, w, h, tile, keep).lines().count();
+            let boxes = lines(&img.txt, t.keep_pct) as u32;
+            out.push(TileUnit {
+                img: i,
+                idx: idx as u32,
+                tile,
+                whole: tile.w == w && tile.h == h,
+                boxes,
+                // keep 0 keeps every box that overlaps the tile at all.
+                cut: boxes == 0 && lines(&img.txt, 0) > 0,
+                other: lines(&img.other_txt, 0) > 0,
+            });
+        }
+    }
+    Ok(out)
+}
+
+/// What goes in: per image `None` (left out), or `Some(bg)` with bg `None` for a training image,
+/// "picked" or "auto"; per tile whether it is used. Counts for the preview come along.
+struct Picked {
+    bg: Vec<Option<Option<&'static str>>>,
+    used: Vec<bool>,
+    preview: Preview,
+}
+
+fn pick(plan: &Plan, new: &NewTrainingSet, units: Option<&[TileUnit]>) -> Picked {
+    let bg = new.background.as_ref();
+    let hand: Vec<&str> = bg.map_or(Vec::new(), |b| {
+        b.picked.iter().map(String::as_str).collect()
+    });
+    let is_picked = |i: usize| {
+        let img = &plan.images[i];
+        img.chosen == 0 && hand.contains(&img.row.id.as_str())
+    };
+    let mut out = Picked {
+        bg: vec![None; plan.images.len()],
+        used: Vec::new(),
+        preview: Preview::default(),
+    };
+    for img in &plan.images {
+        if img.chosen == 0 {
+            out.preview.candidates.push(Candidate {
+                image_id: img.row.id.clone(),
+                other: !img.other_txt.is_empty(),
+            });
+        }
+    }
+    let auto_pct = bg.filter(|b| b.auto_fill).map_or(0, |b| b.auto_pct);
+    match units {
+        None => {
+            let mut other = Vec::new();
+            let mut empty = Vec::new();
+            let mut picked = 0;
+            for (i, img) in plan.images.iter().enumerate() {
+                if img.chosen > 0 {
+                    out.bg[i] = Some(None);
+                    out.preview.training += 1;
+                } else if is_picked(i) {
+                    out.bg[i] = Some(Some("picked"));
+                    picked += 1;
+                } else if img.other_txt.is_empty() {
+                    empty.push(i);
+                } else {
+                    other.push(i);
+                }
+            }
+            let k =
+                background::target(auto_pct, out.preview.training as usize).saturating_sub(picked);
+            let auto = background::fill(&other, &empty, k, new.seed);
+            for &i in &auto {
+                out.bg[i] = Some(Some("auto"));
+            }
+            out.preview.other = other.len() as u32;
+            out.preview.empty = empty.len() as u32;
+            out.preview.picked = picked as u32;
+            out.preview.auto = auto.len() as u32;
+        }
+        Some(units) => {
+            // ADR-012 decision 12: object tiles always, empty tiles only as Background, the
+            // picked originals' tiles first (PM 16:28), cut tiles never.
+            out.used = vec![false; units.len()];
+            let mut other = Vec::new();
+            let mut empty = Vec::new();
+            let mut picked = 0;
+            for (u, t) in units.iter().enumerate() {
+                if t.boxes > 0 {
+                    out.used[u] = true;
+                    out.preview.training += 1;
+                } else if t.cut || bg.is_none() {
+                } else if is_picked(t.img) {
+                    out.used[u] = true;
+                    picked += 1;
+                } else if t.other {
+                    other.push(u);
+                } else {
+                    empty.push(u);
+                }
+            }
+            let k =
+                background::target(auto_pct, out.preview.training as usize).saturating_sub(picked);
+            let auto = background::fill(&other, &empty, k, new.seed);
+            for &u in &auto {
+                out.used[u] = true;
+            }
+            for (_, t) in units.iter().enumerate().filter(|(u, _)| out.used[*u]) {
+                out.bg[t.img] = Some(if plan.images[t.img].chosen > 0 {
+                    None
+                } else if is_picked(t.img) {
+                    Some("picked")
+                } else {
+                    Some("auto")
+                });
+            }
+            out.preview.other = other.len() as u32;
+            out.preview.empty = empty.len() as u32;
+            out.preview.picked = picked as u32;
+            out.preview.auto = auto.len() as u32;
+        }
+    }
+    out
+}
+
+/// The sheet's numbers before making a set (counted in tiles when tiled).
+pub fn preview(conn: &Connection, new: &NewTrainingSet) -> AppResult<Preview> {
+    if new.class_ids.is_empty() {
+        return Ok(Preview::default());
+    }
+    if let Some(t) = new.tile {
+        check_tile(t)?;
+    }
+    let plan = classify(conn, new)?;
+    let units = match new.tile {
+        Some(t) => Some(tile_units(&plan.images, tile_settings(t))?),
+        None => None,
+    };
+    Ok(pick(&plan, new, units.as_deref()).preview)
+}
+
+/// Records a training set (ADR-012 decisions 10-13): the chosen classes' images at their current
+/// revision, Background only when asked, the split, and how Background was picked. Unlabeled
+/// images are left out and counted. Files come later.
 pub fn create(conn: &mut Connection, new: &NewTrainingSet) -> AppResult<TrainingSet> {
     check(new)?;
     let tx = conn.transaction()?;
     let change_no =
         repository::change_no(&tx, &new.dataset_id)?.ok_or_else(|| bad("unknown dataset"))?;
-    let images = repository::visible_images(&tx, &new.dataset_id)?;
-    let (unlabeled, taken): (Vec<_>, Vec<_>) = images
-        .into_iter()
-        .partition(|i| i.label_state == "none" || i.rev.is_none());
-    let taken: Vec<_> = taken
-        .into_iter()
-        .filter(|i| i.reviewed || !new.reviewed_only)
-        .collect();
-    if taken.is_empty() {
-        return Err(bad("no labeled or negative images"));
+    let plan = classify(&tx, new)?;
+    let tile = new.tile.map(tile_settings);
+    let units = match tile {
+        Some(t) => Some(tile_units(&plan.images, t)?),
+        None => None,
+    };
+    let picked = pick(&plan, new, units.as_deref());
+    if picked.preview.training == 0 {
+        return Err(bad("no images with the chosen classes"));
     }
+    let taken: Vec<(usize, Option<&str>)> = picked
+        .bg
+        .iter()
+        .enumerate()
+        .filter_map(|(i, b)| Some((i, (*b)?)))
+        .collect();
     // shortcut: frames dropped at span edges are not counted on the split screen; add a count
     // to `Summary` if people ask where they went.
-    let sides = assign(new.seed, new.val_pct, &taken);
-    let taken: Vec<_> = taken
-        .into_iter()
-        .zip(sides)
-        .filter_map(|(img, side)| Some((img, side?)))
+    let rows: Vec<repository::SnapshotRow> = taken
+        .iter()
+        .map(|(i, _)| {
+            let r = &plan.images[*i].row;
+            repository::SnapshotRow {
+                id: r.id.clone(),
+                rev: r.rev,
+                label_state: r.label_state.clone(),
+                width: r.width,
+                height: r.height,
+                video: r.video.clone(),
+                time_ms: r.time_ms,
+                video_ms: r.video_ms,
+                reviewed: r.reviewed,
+                imported_at: r.imported_at,
+            }
+        })
         .collect();
-    let classes: Vec<ClassNo> = repository::live_classes(&tx, &new.dataset_id)?
-        .into_iter()
-        .zip(0..)
-        .map(|((class_id, name), no)| ClassNo { no, class_id, name })
-        .collect();
+    let sides = assign(new.seed, new.val_pct, &rows);
+    // The hand-picked list as it was used: ids that are no longer candidates drop out.
+    let hand: Option<Vec<String>> = new.background.as_ref().map(|_| {
+        taken
+            .iter()
+            .filter(|(_, b)| *b == Some("picked"))
+            .map(|(i, _)| plan.images[*i].row.id.clone())
+            .collect()
+    });
     let id = new_id();
     repository::insert_set(
         &tx,
         &id,
         new,
+        tile,
+        hand.as_deref(),
         change_no,
-        &classes,
-        unlabeled.len() as u32,
+        &plan.classes,
+        plan.unlabeled,
         now_ms(),
     )?;
-    for (img, split) in &taken {
-        let rev = img.rev.expect("partitioned");
-        repository::insert_image(&tx, &id, &img.id, rev, &img.label_state, split.as_str())?;
+    let mut kept = vec![false; plan.images.len()];
+    for ((i, bg), side) in taken.iter().zip(sides) {
+        let Some(split) = side else { continue };
+        let img = &plan.images[*i].row;
+        let rev = img.rev.expect("classified");
+        repository::insert_image(
+            &tx,
+            &id,
+            &img.id,
+            rev,
+            &img.label_state,
+            split.as_str(),
+            *bg,
+        )?;
+        kept[*i] = true;
     }
-    if let Some(t) = new.tile {
-        record_tiles(&tx, &id, new, t, &classes, &taken)?;
+    for (u, t) in units.iter().flatten().enumerate() {
+        if kept[t.img] {
+            let id_img = &plan.images[t.img].row.id;
+            let used = picked.used[u];
+            repository::insert_tile(
+                &tx, &id, id_img, t.idx, &t.tile, t.whole, t.boxes, used, t.cut,
+            )?;
+        }
     }
     tx.commit()?;
     repository::get(conn, &id)?.ok_or_else(|| bad("training set vanished"))
 }
 
-/// Tile rows with their box counts (rule `tiling-v1` sections 3 and 5), then the train
-/// empty-tile pick (section 6). Negative originals give only empty tiles.
-fn record_tiles(
-    conn: &Connection,
-    set_id: &str,
-    new: &NewTrainingSet,
-    t: model::TileSettings,
-    classes: &[ClassNo],
-    images: &[(repository::SnapshotRow, Split)],
-) -> AppResult<()> {
-    let numbers: HashMap<&str, u32> = classes
-        .iter()
-        .map(|c| (c.class_id.as_str(), c.no))
-        .collect();
-    let mut train_empty: Vec<(&str, u32)> = Vec::new();
-    let mut train_boxed = 0u64;
-    for (img, split) in images {
-        let shapes = labeling::shapes_at(conn, &img.id, img.rev.expect("snapshotted"))?;
-        let txt = files::label_text(&shapes, &numbers, img.width, img.height)?;
-        let is_train = *split == Split::Train;
-        for (idx, tile) in tiling::tiles(img.width, img.height, t.size, t.stride)?
-            .into_iter()
-            .enumerate()
-        {
-            let idx = idx as u32;
-            let boxes = tiling::tile_label(&txt, img.width, img.height, tile, t.keep_pct)
-                .lines()
-                .count() as u32;
-            let whole = tile.w == img.width && tile.h == img.height;
-            repository::insert_tile(conn, set_id, &img.id, idx, &tile, whole, boxes)?;
-            if is_train {
-                if boxes > 0 {
-                    train_boxed += 1;
-                } else {
-                    train_empty.push((img.id.as_str(), idx));
-                }
-            }
-        }
-    }
-    if let EmptyTiles::Some { target_pct } = t.empty {
-        let keep = tiling::pick_empty(new.seed, &train_empty, train_boxed, target_pct);
-        for e in train_empty.iter().filter(|e| !keep.contains(e)) {
-            repository::set_unused(conn, set_id, e.0, e.1)?;
-        }
-    }
-    Ok(())
+/// The snapshot as the read-only result view shows it: train and val lists.
+pub fn items(conn: &Connection, set_id: &str) -> AppResult<Vec<SetImageItem>> {
+    let set = repository::get(conn, set_id)?.ok_or_else(|| bad("unknown training set"))?;
+    repository::set_items(conn, set_id, set.tile.is_some())
 }
 
 fn tile_counts(conn: &Connection, set_id: &str) -> AppResult<[TileCounts; 2]> {
@@ -203,6 +468,7 @@ fn tile_counts(conn: &Connection, set_id: &str) -> AppResult<[TileCounts; 2]> {
     for r in repository::tile_rows(conn, set_id)? {
         let side = &mut c[usize::from(r.split == "val")];
         match (r.used, r.boxes) {
+            (false, _) if r.cut => side.cut += 1,
             (false, _) => side.dropped += 1,
             (true, 0) => {
                 side.used += 1;
@@ -212,6 +478,42 @@ fn tile_counts(conn: &Connection, set_id: &str) -> AppResult<[TileCounts; 2]> {
         }
     }
     Ok(c)
+}
+
+/// Tests made before ADR-012: every live class, and the negative images picked by hand as
+/// Background (no auto fill).
+#[cfg(test)]
+pub(crate) fn like_before(
+    conn: &Connection,
+    dataset_id: &str,
+    name: &str,
+    seed: u32,
+    val_pct: u32,
+    tile: Option<TileInput>,
+) -> NewTrainingSet {
+    let ids = |sql: &str| -> Vec<String> {
+        conn.prepare(sql)
+            .unwrap()
+            .query_map([dataset_id], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    };
+    NewTrainingSet {
+        name: name.into(),
+        dataset_id: dataset_id.into(),
+        seed,
+        val_pct,
+        class_ids: ids("SELECT id FROM classes WHERE dataset_id = ?1 AND deleted_at IS NULL"),
+        background: Some(model::Background {
+            picked: ids("SELECT id FROM images WHERE dataset_id = ?1 AND label_state = 'negative'"),
+            auto_fill: false,
+            auto_pct: 0,
+        }),
+        tile,
+        bg_warn_pct: 50,
+        reviewed_only: true,
+    }
 }
 
 /// Counts on originals and the warnings the split screen shows.
@@ -225,15 +527,20 @@ pub fn summary(conn: &Connection, set_id: &str) -> AppResult<Summary> {
         let is_val = img.split == "val";
         let side = if is_val { &mut val } else { &mut train };
         side.images += 1;
-        if img.label_state == "negative" {
-            side.negatives += 1;
-        }
-        if !img.class_ids.is_empty() {
+        // Boxes of classes outside the set are not written (ADR-012 decision 10).
+        let class_ids: Vec<&String> = img
+            .class_ids
+            .iter()
+            .filter(|c| set.classes.iter().any(|k| k.class_id == **c))
+            .collect();
+        if class_ids.is_empty() {
+            side.background += 1;
+        } else {
             side.with_boxes += 1;
         }
-        side.boxes += img.class_ids.len() as u32;
+        side.boxes += class_ids.len() as u32;
         let mut seen: Vec<&str> = Vec::new();
-        for c in &img.class_ids {
+        for c in class_ids {
             let e = per_class.entry(c.as_str()).or_default();
             e[usize::from(is_val)] += 1;
             if !seen.contains(&c.as_str()) {
@@ -276,14 +583,11 @@ pub fn summary(conn: &Connection, set_id: &str) -> AppResult<Summary> {
                 });
             }
         }
-        if val.negatives == 0 {
-            warnings.push(Warning::NoValNegatives);
-        }
     }
     for (split, side) in [(Split::Train, &train), (Split::Val, &val)] {
-        // Background share on originals = negatives / images; integer compare, no rounding.
-        if side.images > 0 && side.negatives * 100 > set.bg_warn_pct * side.images {
-            let pct = side.negatives * 100 / side.images;
+        // Background share on originals = background / images; integer compare, no rounding.
+        if side.images > 0 && side.background * 100 > set.bg_warn_pct * side.images {
+            let pct = side.background * 100 / side.images;
             warnings.push(Warning::BackgroundHigh { split, pct });
         }
     }
@@ -317,7 +621,7 @@ mod tests {
     use crate::domain::dataset;
     use crate::domain::labeling::{self, Geom, Shape};
     use crate::shared::db;
-    use model::TileSettings;
+    use model::{TileInput, TileSettings};
 
     struct Env {
         conn: Connection,
@@ -365,16 +669,8 @@ mod tests {
         labeling::save(&mut e.conn, id, None, &[], true).unwrap();
     }
 
-    fn new(ds: &str, seed: u32) -> NewTrainingSet {
-        NewTrainingSet {
-            name: "set".into(),
-            dataset_id: ds.into(),
-            seed,
-            val_pct: 20,
-            tile: None,
-            bg_warn_pct: 50,
-            reviewed_only: true,
-        }
+    fn new(e: &Env, seed: u32) -> NewTrainingSet {
+        like_before(&e.conn, &e.ds, "set", seed, 20, None)
     }
 
     fn splits(conn: &Connection, set: &str) -> Vec<(String, String)> {
@@ -407,6 +703,7 @@ mod tests {
             time_ms: Some(t),
             video_ms: Some(video_ms),
             reviewed: true,
+            imported_at: 0,
         }
     }
 
@@ -482,22 +779,38 @@ mod tests {
     fn same_seed_same_split_and_adding_images_keeps_assignments() {
         let mut e = env();
         many(&mut e, 0, 40);
-        let a = create(&mut e.conn, &new(&e.ds, 7)).unwrap();
-        let b = create(&mut e.conn, &new(&e.ds, 7)).unwrap();
+        let a = {
+            let n = new(&e, 7);
+            create(&mut e.conn, &n)
+        }
+        .unwrap();
+        let b = {
+            let n = new(&e, 7);
+            create(&mut e.conn, &n)
+        }
+        .unwrap();
         let first = splits(&e.conn, &a.id);
         assert_eq!(first, splits(&e.conn, &b.id));
         let vals = first.iter().filter(|(_, s)| s == "val").count();
         assert!((2..=16).contains(&vals), "{vals} of 40 in val at 20%");
 
         many(&mut e, 40, 80);
-        let c = create(&mut e.conn, &new(&e.ds, 7)).unwrap();
+        let c = {
+            let n = new(&e, 7);
+            create(&mut e.conn, &n)
+        }
+        .unwrap();
         let later = splits(&e.conn, &c.id);
         assert_eq!(later.len(), 80);
         for (id, split) in &first {
             assert!(later.contains(&(id.clone(), split.clone())), "{id} moved");
         }
 
-        let d = create(&mut e.conn, &new(&e.ds, 8)).unwrap();
+        let d = {
+            let n = new(&e, 8);
+            create(&mut e.conn, &n)
+        }
+        .unwrap();
         assert_ne!(
             splits(&e.conn, &d.id),
             later,
@@ -516,7 +829,11 @@ mod tests {
         negative(&mut e, "b");
         label(&mut e, "d", &[&car]);
         dataset::hide(&mut e.conn, &e.ds, &["d".into()]).unwrap();
-        let set = create(&mut e.conn, &new(&e.ds, 0)).unwrap();
+        let set = {
+            let n = new(&e, 0);
+            create(&mut e.conn, &n)
+        }
+        .unwrap();
         let ids: Vec<String> = splits(&e.conn, &set.id)
             .into_iter()
             .map(|(i, _)| i)
@@ -535,7 +852,11 @@ mod tests {
             label(&mut e, id, &[&car]);
         }
         labeling::set_reviewed(&mut e.conn, &e.ds, &["b".into()], false).unwrap();
-        let set = create(&mut e.conn, &new(&e.ds, 0)).unwrap();
+        let set = {
+            let n = new(&e, 0);
+            create(&mut e.conn, &n)
+        }
+        .unwrap();
         let ids: Vec<String> = splits(&e.conn, &set.id)
             .into_iter()
             .map(|(i, _)| i)
@@ -546,7 +867,7 @@ mod tests {
 
         let all = NewTrainingSet {
             reviewed_only: false,
-            ..new(&e.ds, 0)
+            ..new(&e, 0)
         };
         let set = create(&mut e.conn, &all).unwrap();
         assert_eq!(splits(&e.conn, &set.id).len(), 3);
@@ -555,7 +876,13 @@ mod tests {
         // Nothing reviewed: refused, like a dataset without labels.
         let ids: Vec<String> = ["a", "c"].map(String::from).into();
         labeling::set_reviewed(&mut e.conn, &e.ds, &ids, false).unwrap();
-        assert!(create(&mut e.conn, &new(&e.ds, 0)).is_err());
+        assert!(
+            {
+                let n = new(&e, 0);
+                create(&mut e.conn, &n)
+            }
+            .is_err()
+        );
     }
 
     #[test]
@@ -564,11 +891,15 @@ mod tests {
         let car = e.car.clone();
         add_image(&e, "a");
         label(&mut e, "a", &[&car]);
-        let set = create(&mut e.conn, &new(&e.ds, 0)).unwrap();
+        let set = {
+            let n = new(&e, 0);
+            create(&mut e.conn, &n)
+        }
+        .unwrap();
         labeling::save(&mut e.conn, "a", Some(1), &[], true).unwrap(); // now negative
         let s = summary(&e.conn, &set.id).unwrap();
         assert_eq!(s.train.boxes + s.val.boxes, 1);
-        assert_eq!(s.train.negatives + s.val.negatives, 0);
+        assert_eq!(s.train.background + s.val.background, 0);
     }
 
     #[test]
@@ -577,12 +908,10 @@ mod tests {
         let car = e.car.clone();
         add_image(&e, "a");
         label(&mut e, "a", &[&car]);
-        let mut n = new(&e.ds, 0);
-        n.tile = Some(TileSettings {
+        let mut n = new(&e, 0);
+        n.tile = Some(TileInput {
             size: 640,
-            stride: 512,
-            keep_pct: 10,
-            empty: EmptyTiles::Some { target_pct: 10 },
+            overlap_pct: 20,
         });
         let set = create(&mut e.conn, &n).unwrap();
         assert_eq!(
@@ -593,7 +922,15 @@ mod tests {
             [(0, "car"), (1, "bus")]
         );
         assert_eq!(set.tile_rule.as_deref(), Some("tiling-v1"));
-        assert_eq!(set.tile, n.tile);
+        assert_eq!(
+            set.tile,
+            Some(TileSettings {
+                size: 640,
+                stride: 512,
+                keep_pct: 10,
+                overlap_pct: Some(20)
+            })
+        );
         assert_eq!(set.bg_warn_pct, 50);
         assert_eq!(set.files, "none");
         let change_no: i64 = e
@@ -602,7 +939,11 @@ mod tests {
             .unwrap();
         assert_eq!(set.dataset_change_no, change_no);
 
-        let plain = create(&mut e.conn, &new(&e.ds, 0)).unwrap();
+        let plain = {
+            let n = new(&e, 0);
+            create(&mut e.conn, &n)
+        }
+        .unwrap();
         assert_eq!((plain.tile, plain.tile_rule), (None, None));
     }
 
@@ -630,14 +971,18 @@ mod tests {
         }
         label(&mut e, &va[0], &[&car]);
         label(&mut e, &va[1], &[&car]);
-        let set = create(&mut e.conn, &new(&e.ds, 0)).unwrap();
+        let set = {
+            let n = new(&e, 0);
+            create(&mut e.conn, &n)
+        }
+        .unwrap();
         let s = summary(&e.conn, &set.id).unwrap();
         assert_eq!(
             s.train,
             SideCounts {
                 images: 4,
                 with_boxes: 1,
-                negatives: 3,
+                background: 3,
                 boxes: 3
             }
         );
@@ -646,7 +991,7 @@ mod tests {
             SideCounts {
                 images: 2,
                 with_boxes: 2,
-                negatives: 0,
+                background: 0,
                 boxes: 2
             }
         );
@@ -665,7 +1010,6 @@ mod tests {
                 Warning::ClassMissingInVal {
                     class_id: bus.clone()
                 },
-                Warning::NoValNegatives,
                 Warning::BackgroundHigh {
                     split: Split::Train,
                     pct: 75
@@ -677,13 +1021,20 @@ mod tests {
     #[test]
     fn no_train_boxes_and_empty_val_are_pointed_out() {
         let mut e = env();
-        let id = (0..100)
-            .map(|i| format!("n{i}"))
-            .find(|i| split_of(0, i, 20) == Split::Train)
-            .unwrap();
-        add_image(&e, &id);
-        negative(&mut e, &id);
-        let mut n = new(&e.ds, 0);
+        let car = e.car.clone();
+        let id = |side| {
+            (0..100)
+                .map(|i| format!("n{i}"))
+                .find(|i| split_of(0, i, 20) == side)
+                .unwrap()
+        };
+        let (tr, va) = (id(Split::Train), id(Split::Val));
+        // The only car image lands in val; the picked empty one in train.
+        add_image(&e, &tr);
+        negative(&mut e, &tr);
+        add_image(&e, &va);
+        label(&mut e, &va, &[&car]);
+        let mut n = new(&e, 0);
         n.bg_warn_pct = 90;
         let set = create(&mut e.conn, &n).unwrap();
         let w = summary(&e.conn, &set.id).unwrap().warnings;
@@ -691,12 +1042,34 @@ mod tests {
             w,
             [
                 Warning::NoTrainBoxes,
-                Warning::ValEmpty,
                 Warning::BackgroundHigh {
                     split: Split::Train,
                     pct: 100
                 }
             ]
+        );
+        // Without a val image.
+        dataset::hide(&mut e.conn, &e.ds, std::slice::from_ref(&va)).unwrap();
+        let other = (0..100)
+            .map(|i| format!("m{i}"))
+            .find(|i| split_of(0, i, 20) == Split::Train)
+            .unwrap();
+        add_image(&e, &other);
+        label(&mut e, &other, &[&car]);
+        let set = {
+            let n = new(&e, 0);
+            create(&mut e.conn, &n).unwrap()
+        };
+        let w = summary(&e.conn, &set.id).unwrap().warnings;
+        assert!(w.contains(&Warning::ValEmpty), "{w:?}");
+        // Only empty images: refused, nothing to learn.
+        dataset::hide(&mut e.conn, &e.ds, &[other]).unwrap();
+        assert!(
+            {
+                let n = new(&e, 0);
+                create(&mut e.conn, &n)
+            }
+            .is_err()
         );
     }
 
@@ -705,67 +1078,75 @@ mod tests {
         let mut e = env();
         add_image(&e, "a");
         assert!(
-            create(&mut e.conn, &new(&e.ds, 0)).is_err(),
+            {
+                let n = new(&e, 0);
+                create(&mut e.conn, &n)
+            }
+            .is_err(),
             "only unlabeled images"
         );
         let car = e.car.clone();
         label(&mut e, "a", &[&car]);
-        let tile = |size, stride, keep_pct, empty| {
-            Some(TileSettings {
-                size,
-                stride,
-                keep_pct,
-                empty,
+        let tile = |size, overlap_pct| Some(TileInput { size, overlap_pct });
+        let bg = |auto_pct| {
+            Some(model::Background {
+                picked: vec![],
+                auto_fill: true,
+                auto_pct,
             })
         };
         for broken in [
             NewTrainingSet {
                 name: " ".into(),
-                ..new(&e.ds, 0)
+                ..new(&e, 0)
             },
             NewTrainingSet {
                 val_pct: 0,
-                ..new(&e.ds, 0)
+                ..new(&e, 0)
             },
             NewTrainingSet {
                 val_pct: 51,
-                ..new(&e.ds, 0)
+                ..new(&e, 0)
             },
             NewTrainingSet {
                 bg_warn_pct: 95,
-                ..new(&e.ds, 0)
+                ..new(&e, 0)
             },
             NewTrainingSet {
                 bg_warn_pct: 52,
-                ..new(&e.ds, 0)
+                ..new(&e, 0)
             },
             NewTrainingSet {
-                tile: tile(640, 512, 12, EmptyTiles::All),
-                ..new(&e.ds, 0)
+                tile: tile(600, 20),
+                ..new(&e, 0)
             },
             NewTrainingSet {
-                tile: tile(640, 512, 10, EmptyTiles::Some { target_pct: 7 }),
-                ..new(&e.ds, 0)
+                tile: tile(1312, 20),
+                ..new(&e, 0)
             },
             NewTrainingSet {
-                tile: tile(600, 600, 10, EmptyTiles::All),
-                ..new(&e.ds, 0)
+                tile: tile(640, 51),
+                ..new(&e, 0)
             },
             NewTrainingSet {
-                tile: tile(640, 641, 10, EmptyTiles::All),
-                ..new(&e.ds, 0)
+                background: bg(101),
+                ..new(&e, 0)
             },
             NewTrainingSet {
-                tile: tile(640, 512, 0, EmptyTiles::All),
-                ..new(&e.ds, 0)
+                class_ids: vec![],
+                ..new(&e, 0)
             },
             NewTrainingSet {
-                tile: tile(640, 512, 10, EmptyTiles::Some { target_pct: 60 }),
-                ..new(&e.ds, 0)
+                class_ids: vec!["nope".into()],
+                ..new(&e, 0)
+            },
+            NewTrainingSet {
+                class_ids: vec![e.bus.clone()],
+                ..new(&e, 0)
             },
             NewTrainingSet {
                 dataset_id: "nope".into(),
-                ..new(&e.ds, 0)
+                ..new(&e, 0)
             },
         ] {
             assert!(
@@ -780,107 +1161,294 @@ mod tests {
         assert_eq!(count, 0);
     }
 
-    fn tile_set(e: &mut Env, empty: EmptyTiles) -> TrainingSet {
-        let car = e.car.clone();
-        // 30 images of 1000x500 -> T=320, S=256: x [0, 256, 512, 680], y [0, 180] = 8 tiles each.
-        for i in 0..30 {
-            let id = format!("t{i:02}");
-            add_image(e, &id);
-            e.conn
-                .execute(
-                    "UPDATE images SET width = 1000, height = 500 WHERE id = ?1",
-                    [&id],
-                )
-                .unwrap();
-            if i % 3 == 0 {
-                negative(e, &id);
-            } else {
-                label(e, &id, &[&car]); // box 1..6 -> only tile 0
-            }
-        }
-        tile_only(e, empty)
+    fn sized(e: &Env, id: &str, w: u32, h: u32) {
+        add_image(e, id);
+        e.conn
+            .execute(
+                "UPDATE images SET width = ?2, height = ?3 WHERE id = ?1",
+                rusqlite::params![id, w, h],
+            )
+            .unwrap();
     }
 
-    fn tile_only(e: &mut Env, empty: EmptyTiles) -> TrainingSet {
-        let mut n = new(&e.ds, 3);
-        n.tile = Some(TileSettings {
-            size: 320,
-            stride: 256,
-            keep_pct: 10,
-            empty,
-        });
-        create(&mut e.conn, &n).unwrap()
+    fn boxed(e: &mut Env, id: &str, class: &str, x: f64, y: f64, w: f64, h: f64) {
+        let s = Shape {
+            class_id: class.into(),
+            geom: Geom::Box { x, y, w, h },
+        };
+        labeling::save(&mut e.conn, id, None, &[s], false).unwrap();
+    }
+
+    fn bg(picked: &[&str], auto_fill: bool, auto_pct: u32) -> Option<model::Background> {
+        Some(model::Background {
+            picked: picked.iter().map(|p| (*p).to_string()).collect(),
+            auto_fill,
+            auto_pct,
+        })
+    }
+
+    /// 40 car images, 10 empty (reviewed, no boxes) and 10 with a bus only.
+    fn mixed(e: &mut Env) {
+        let (car, bus) = (e.car.clone(), e.bus.clone());
+        for i in 0..40 {
+            let id = format!("c{i:02}");
+            add_image(e, &id);
+            label(e, &id, &[&car, &bus]);
+        }
+        for i in 0..10 {
+            let (em, bu) = (format!("e{i}"), format!("b{i}"));
+            add_image(e, &em);
+            negative(e, &em);
+            add_image(e, &bu);
+            label(e, &bu, &[&bus]);
+        }
+    }
+
+    fn car_only(e: &Env, background: Option<model::Background>) -> NewTrainingSet {
+        NewTrainingSet {
+            class_ids: vec![e.car.clone()],
+            background,
+            ..new(e, 5)
+        }
+    }
+
+    fn kinds(conn: &Connection, set: &str) -> Vec<(String, Option<String>)> {
+        items(conn, set)
+            .unwrap()
+            .into_iter()
+            .map(|i| (i.image_id, i.background))
+            .collect()
     }
 
     #[test]
-    fn tiles_are_recorded_and_empty_ones_picked_in_train_only() {
+    fn only_the_chosen_classes_and_no_background_unless_asked() {
         let mut e = env();
-        let all = tile_set(&mut e, EmptyTiles::All);
-        let rows = repository::tile_rows(&e.conn, &all.id).unwrap();
-        assert_eq!(rows.len(), 240);
-        assert!(rows.iter().all(|r| r.used && !r.whole));
+        mixed(&mut e);
+        let set = {
+            let n = car_only(&e, None);
+            create(&mut e.conn, &n).unwrap()
+        };
         assert_eq!(
-            rows.iter().filter(|r| r.boxes > 0).count(),
-            20,
-            "tile 0 of the 20 labeled images"
+            set.classes
+                .iter()
+                .map(|c| c.name.as_str())
+                .collect::<Vec<_>>(),
+            ["car"]
         );
-        let s = summary(&e.conn, &all.id).unwrap();
-        let (tt, vt) = (s.train_tiles.clone().unwrap(), s.val_tiles.clone().unwrap());
-        assert_eq!(tt.used + vt.used, 240);
-        assert_eq!((tt.dropped, vt.dropped), (0, 0));
-        assert!(s.warnings.iter().any(|w| matches!(
-            w,
-            Warning::TileBackgroundHigh {
-                split: Split::Train,
-                ..
-            }
-        )));
-
-        let some = tile_only(&mut e, EmptyTiles::Some { target_pct: 10 });
-        let rows = repository::tile_rows(&e.conn, &some.id).unwrap();
-        let train: Vec<_> = rows.iter().filter(|r| r.split == "train").collect();
-        let boxed = train.iter().filter(|r| r.boxes > 0).count() as u64;
-        let empty: Vec<(&str, u32)> = train
-            .iter()
-            .filter(|r| r.boxes == 0)
-            .map(|r| (r.image_id.as_str(), r.idx))
-            .collect();
-        let mut want = tiling::pick_empty(3, &empty, boxed, 10);
-        want.sort();
-        let mut got: Vec<(&str, u32)> = train
-            .iter()
-            .filter(|r| r.boxes == 0 && r.used)
-            .map(|r| (r.image_id.as_str(), r.idx))
-            .collect();
-        got.sort();
-        assert_eq!(got, want);
-        assert_eq!(got.len() as u64, 10 * boxed / 90);
-        assert!(
-            rows.iter().filter(|r| r.split == "val").all(|r| r.used),
-            "val keeps every tile"
-        );
-        let s = summary(&e.conn, &some.id).unwrap();
-        let tt = s.train_tiles.unwrap();
-        assert_eq!(
-            (tt.used, tt.empty, tt.dropped as usize),
-            (
-                boxed as u32 + got.len() as u32,
-                got.len() as u32,
-                empty.len() - got.len()
-            )
-        );
-        assert!(!s.warnings.iter().any(|w| matches!(
-            w,
-            Warning::TileBackgroundHigh {
-                split: Split::Train,
-                ..
-            }
-        )));
-        let plain = e_plain(&mut e);
-        assert_eq!(summary(&e.conn, &plain).unwrap().train_tiles, None);
+        assert_eq!(set.background, None);
+        let k = kinds(&e.conn, &set.id);
+        assert_eq!(k.len(), 40, "bus-only and empty images are only candidates");
+        assert!(k.iter().all(|(id, b)| id.starts_with('c') && b.is_none()));
+        let s = summary(&e.conn, &set.id).unwrap();
+        assert_eq!(s.train.boxes + s.val.boxes, 40, "bus boxes are not counted");
+        assert_eq!(s.train.background + s.val.background, 0);
+        assert!(s.classes.iter().all(|c| c.name == "car"));
     }
 
-    fn e_plain(e: &mut Env) -> String {
-        create(&mut e.conn, &new(&e.ds, 0)).unwrap().id
+    #[test]
+    fn auto_fill_takes_a_share_of_the_training_images_half_from_each_kind() {
+        let mut e = env();
+        mixed(&mut e);
+        // 10 % of 40 = 4: e0 by hand, 3 auto (1 bus-only, 2 empty). c01 and "zz" are not
+        // candidates and drop out of the stored list.
+        let n = car_only(&e, bg(&["e0", "c01", "zz"], true, 10));
+        let p = preview(&e.conn, &n).unwrap();
+        assert_eq!(
+            (p.training, p.other, p.empty, p.picked, p.auto),
+            (40, 10, 9, 1, 3)
+        );
+        assert_eq!(p.candidates.len(), 20);
+        assert_eq!(p.candidates.iter().filter(|c| c.other).count(), 10);
+        let set = create(&mut e.conn, &n).unwrap();
+        assert_eq!(set.background, bg(&["e0"], true, 10));
+        let k = kinds(&e.conn, &set.id);
+        let of = |kind: &str, prefix: char| {
+            k.iter()
+                .filter(|(id, b)| b.as_deref() == Some(kind) && id.starts_with(prefix))
+                .count()
+        };
+        assert_eq!(
+            (of("picked", 'e'), of("auto", 'b'), of("auto", 'e')),
+            (1, 1, 2)
+        );
+        assert_eq!(k.len(), 44);
+        let s = summary(&e.conn, &set.id).unwrap();
+        assert_eq!(s.train.background + s.val.background, 4);
+
+        // The same seed and list give the same set; the stored list brings it back.
+        let again = create(&mut e.conn, &n).unwrap();
+        assert_eq!(kinds(&e.conn, &again.id), k);
+        assert_eq!(splits(&e.conn, &again.id), splits(&e.conn, &set.id));
+        let from_last = NewTrainingSet {
+            background: set.background.clone(),
+            ..car_only(&e, None)
+        };
+        let last = create(&mut e.conn, &from_last).unwrap();
+        assert_eq!(kinds(&e.conn, &last.id), k);
+
+        // Auto fill off: only the hand-picked one.
+        let set = {
+            let n = car_only(&e, bg(&["e0"], false, 10));
+            create(&mut e.conn, &n).unwrap()
+        };
+        assert_eq!(kinds(&e.conn, &set.id).len(), 41);
+        // More picked than the share: no auto fill.
+        let many = ["e0", "e1", "e2", "e3", "e4"];
+        let set = {
+            let n = car_only(&e, bg(&many, true, 10));
+            create(&mut e.conn, &n).unwrap()
+        };
+        assert_eq!(kinds(&e.conn, &set.id).len(), 45);
+    }
+
+    #[test]
+    fn auto_fill_moves_the_share_to_the_other_kind_when_one_is_short() {
+        let mut e = env();
+        mixed(&mut e);
+        // 25 % of 40 = 10: 5 bus-only and 5 empty.
+        let k = |e: &mut Env| {
+            let n = car_only(e, bg(&[], true, 25));
+            let set = create(&mut e.conn, &n).unwrap();
+            let k = kinds(&e.conn, &set.id);
+            let n = |p: char| k.iter().filter(|(id, _)| id.starts_with(p)).count();
+            (n('b'), n('e'))
+        };
+        assert_eq!(k(&mut e), (5, 5));
+        // Only 2 empty left: the other 3 come from bus-only images.
+        let gone: Vec<String> = (2..10).map(|i| format!("e{i}")).collect();
+        dataset::hide(&mut e.conn, &e.ds, &gone).unwrap();
+        assert_eq!(k(&mut e), (8, 2));
+    }
+
+    #[test]
+    fn tile_counts_follow_tiling_v1() {
+        let t =
+            |w, h, size, overlap_pct| tile_count(w, h, TileInput { size, overlap_pct }).unwrap();
+        // 1920: starts 0, 512, 1024, 1280; 1080: 0, 440 (vc-ai 2026-11-24 answer).
+        assert_eq!(t(1920, 1080, 640, 20), 8);
+        assert_eq!(t(1920, 1080, 640, 0), 6);
+        assert_eq!(t(1920, 1080, 1280, 20), 2);
+        assert_eq!(t(640, 640, 640, 20), 1);
+        assert_eq!(t(500, 300, 640, 20), 1);
+        assert_eq!(t(1280, 720, 640, 50), 6);
+        assert!(
+            tile_count(
+                1920,
+                1080,
+                TileInput {
+                    size: 600,
+                    overlap_pct: 20
+                }
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn tiled_sets_apply_the_rule_per_tile_and_never_use_cut_tiles() {
+        let mut e = env();
+        let (car, bus) = (e.car.clone(), e.bus.clone());
+        // 1000x500, T=320, overlap 20 % -> S=256: x [0, 256, 512, 680], y [0, 180] = 8 tiles.
+        // A car at x 826..906 is whole in tile 3 and 7.5 % in tile 2 (< keep 10 %): cut.
+        for i in 0..10 {
+            let id = format!("o{i}");
+            sized(&e, &id, 1000, 500);
+            boxed(&mut e, &id, &car, 826.0, 1.0, 80.0, 5.0);
+        }
+        sized(&e, "q", 1000, 500);
+        boxed(&mut e, "q", &bus, 1.0, 1.0, 5.0, 5.0); // tile 0 has another class
+        sized(&e, "p", 1000, 500);
+        negative(&mut e, "p");
+        let tiled = |e: &Env, background| NewTrainingSet {
+            tile: Some(TileInput {
+                size: 320,
+                overlap_pct: 20,
+            }),
+            ..car_only(e, background)
+        };
+        let used = |e: &Env, set: &str| -> Vec<(String, u32)> {
+            repository::tile_rows(&e.conn, set)
+                .unwrap()
+                .into_iter()
+                .filter(|r| r.used)
+                .map(|r| (r.image_id, r.idx))
+                .collect()
+        };
+
+        // No Background: the object tiles only; the empty and cut ones are recorded unused.
+        let set = {
+            let n = tiled(&e, None);
+            create(&mut e.conn, &n).unwrap()
+        };
+        let u = used(&e, &set.id);
+        assert_eq!(u.len(), 10);
+        assert!(u.iter().all(|(id, idx)| id.starts_with('o') && *idx == 3));
+        assert_eq!(
+            kinds(&e.conn, &set.id).len(),
+            10,
+            "q and p have no used tile"
+        );
+        let s = summary(&e.conn, &set.id).unwrap();
+        let (tt, vt) = (s.train_tiles.unwrap(), s.val_tiles.unwrap());
+        assert_eq!((tt.used + vt.used, tt.cut + vt.cut), (10, 10));
+        assert_eq!(tt.dropped + vt.dropped, 60);
+
+        // 40 % of 10 object tiles = 4: one tile with a bus (the only one), 3 empty, never cut.
+        let n = tiled(&e, bg(&[], true, 40));
+        let p = preview(&e.conn, &n).unwrap();
+        assert_eq!((p.training, p.other, p.auto), (10, 1, 4));
+        let set = create(&mut e.conn, &n).unwrap();
+        let u = used(&e, &set.id);
+        assert_eq!(u.len(), 14);
+        assert!(u.contains(&("q".into(), 0)));
+        let rows = repository::tile_rows(&e.conn, &set.id).unwrap();
+        assert!(rows.iter().all(|r| !(r.used && r.cut)));
+        assert_eq!(rows.iter().filter(|r| r.cut).count(), 10);
+        assert!(
+            kinds(&e.conn, &set.id).contains(&("q".into(), Some("auto".into()))),
+            "an image in only for Background tiles is marked auto"
+        );
+
+        // A picked original gives all its tiles first; they fill the share, so no auto.
+        let set = {
+            let n = tiled(&e, bg(&["p"], true, 40));
+            create(&mut e.conn, &n).unwrap()
+        };
+        let u = used(&e, &set.id);
+        assert_eq!(u.iter().filter(|(id, _)| id == "p").count(), 8);
+        assert_eq!(u.len(), 18);
+        let items = items(&e.conn, &set.id).unwrap();
+        let p = items.iter().find(|i| i.image_id == "p").unwrap();
+        assert_eq!(
+            (p.background.as_deref(), p.tiles),
+            (Some("picked"), Some(8))
+        );
+    }
+
+    #[test]
+    fn label_text_leaves_other_classes_out() {
+        let numbers: HashMap<&str, u32> = [("car", 0)].into();
+        let shapes = [
+            Shape {
+                class_id: "car".into(),
+                geom: Geom::Box {
+                    x: 0.0,
+                    y: 0.0,
+                    w: 10.0,
+                    h: 10.0,
+                },
+            },
+            Shape {
+                class_id: "bus".into(),
+                geom: Geom::Box {
+                    x: 0.0,
+                    y: 0.0,
+                    w: 10.0,
+                    h: 10.0,
+                },
+            },
+        ];
+        let txt = files::label_text(&shapes, &numbers, 100, 100).unwrap();
+        assert_eq!(txt, "0 0.050000 0.050000 0.100000 0.100000\n");
     }
 }
