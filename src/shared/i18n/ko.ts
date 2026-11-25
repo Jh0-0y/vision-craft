@@ -1635,6 +1635,33 @@ export const ko: Dict = {
     compareDoneText: (n: number, map: string, name: string, mode: string) =>
       `${n}줄 · 가장 높은 mAP50-95 ${map} (${name} · ${mode})`,
     sortBy: (col: string) => `${col}로 정렬`,
+    openRow: (name: string, mode: string) =>
+      `${name} ${mode}: 곡선과 틀린 것 보기`,
+    tallyTip: "Confidence 0.25, IoU 0.45 기준으로 셉니다",
+    detail: {
+      curves: "P / R / F1 vs Confidence",
+      matrix: "Confusion Matrix",
+      truth: "정답",
+      predicted: "예측",
+      bg: "BG",
+      cell: (truth: string, pred: string, n: number) =>
+        `정답 ${truth} · 예측 ${pred} · 개수 ${n}`,
+      basis: (conf: number, iou: number) =>
+        `Confidence ${conf} · IoU ${iou} 기준`,
+      matrixDropped: "결과가 커서 혼동행렬은 남기지 않았습니다.",
+      hiddenClasses: (n: number) =>
+        `상자가 하나도 없는 클래스 ${n}개는 뺐습니다.`,
+      wrong: "틀린 것이 많은 이미지",
+      wrongOf: (shown: number, total: number) => `${total}장 중 ${shown}장`,
+      noWrong: "Confidence 0.25에서 틀린 이미지가 없습니다.",
+      noDetail: "곡선을 남기기 전에 잰 점수입니다. 다시 비교하면 보입니다.",
+      imageGone: "이 이미지는 프로젝트에 없습니다.",
+      boxesDropped: "결과가 커서 박스는 남기지 않았습니다.",
+      openImage: "이미지 열기",
+      prev: "이전 이미지",
+      next: "다음 이미지",
+      close: "닫기",
+    },
   },
   scores: {
     sliceName: "슬라이스 점수",
@@ -1760,6 +1787,8 @@ export const ko: Dict = {
     settings: "추론 설정",
     more: "더 보기",
     mergeIou: "Merge IoU",
+    mergeIos: "Merge IoS",
+    mergeBy: "합치기 기준",
     mergeBad: "0.3~0.9 사이의 값을 넣으세요.",
     colClass: "클래스",
     colCount: "개수",
@@ -1983,6 +2012,10 @@ export const ko: Dict = {
     overlap: {
       name: "Overlap",
       tip: "이웃한 타일이 겹치는 정도입니다. 타일 경계에 걸린 물체가 반으로 잘리지 않게 합니다.",
+    },
+    edgeMargin: {
+      name: "Edge Margin",
+      tip: "타일 안쪽 경계에서 이만큼(px) 안에 닿은 상자는 잘린 상자로 보고, 이웃 타일의 온전한 상자를 먼저 남깁니다. 0이면 끕니다.",
     },
     seed: {
       name: "Seed",

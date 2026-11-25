@@ -11,6 +11,8 @@ export interface TileOpts {
   /** 0..0.5 of the tile. */
   overlap: number;
   mergeIou: number;
+  /** Edge Margin, 0~64 px of the tile; left out = off. */
+  edgeMargin?: number;
 }
 
 export interface PickedModel {

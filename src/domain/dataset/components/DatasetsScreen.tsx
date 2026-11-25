@@ -826,6 +826,9 @@ export default function DatasetsScreen({
               />
             ) : (
               <ComparePage
+                session={session}
+                classes={classes}
+                onOpenImage={(id) => showList("all", [id], true)}
                 models={myModels(models)}
                 modelName={evalName}
                 sets={allSets.filter((i) => i.set.datasetId === selected.id)}

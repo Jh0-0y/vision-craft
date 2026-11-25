@@ -46,7 +46,7 @@ interface Rect {
 
 /** An image (or the `crop` of it) at its own shape with its boxes. `cell` is the width / height
  * of the box it sits in (centered, letterboxed); without it the picture takes the full width. */
-function Pic({
+export function Pic({
   src,
   width,
   height,

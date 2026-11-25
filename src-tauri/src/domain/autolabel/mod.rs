@@ -132,6 +132,9 @@ pub struct TileOpts {
     pub overlap: f64,
     /// merge-v1 threshold, 0.1–0.9.
     pub merge_iou: f64,
+    /// Edge Margin in tile pixels, 0–64 (merge-v2); `None` = off (merge-v1).
+    #[serde(default)]
+    pub edge_margin: Option<u32>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -300,9 +303,12 @@ fn check(new: &NewAutolabel) -> AppResult<()> {
         if let Some(t) = m.tile {
             let ok = size_ok(t.size)
                 && (0.0..=0.5).contains(&t.overlap)
-                && (0.1..=0.9).contains(&t.merge_iou);
+                && (0.1..=0.9).contains(&t.merge_iou)
+                && t.edge_margin.is_none_or(|m| m <= 64);
             if !ok {
-                return bad("tile: size 320-1920 in 32s, overlap 0-0.5, merge iou 0.1-0.9");
+                return bad(
+                    "tile: size 320-1920 in 32s, overlap 0-0.5, merge iou 0.1-0.9, edge margin 0-64",
+                );
             }
         }
     }
@@ -312,8 +318,12 @@ fn check(new: &NewAutolabel) -> AppResult<()> {
 /// The worker's `slice` for a tile: stride = tile less the overlap, at least 1 pixel.
 pub fn slice_of(t: &TileOpts) -> Value {
     let stride = ((f64::from(t.size) * (1.0 - t.overlap)).round() as u32).clamp(1, t.size);
-    json!({ "tile": t.size, "stride": stride, "match": "iou",
-            "threshold": (t.merge_iou * 100.0).round() / 100.0 })
+    let mut s = json!({ "tile": t.size, "stride": stride, "match": "iou",
+            "threshold": (t.merge_iou * 100.0).round() / 100.0 });
+    if let Some(m) = t.edge_margin {
+        s["edge_margin"] = json!(m);
+    }
+    s
 }
 
 /// A started run's fixed inputs, made under the workspace lock.
@@ -960,6 +970,7 @@ mod tests {
                 size,
                 overlap: 0.2,
                 merge_iou: 0.5,
+                edge_margin: None,
             }),
             imgsz,
             classes: vec![Some(ClassTarget::Existing {
@@ -976,6 +987,12 @@ mod tests {
             n.models = vec![pick(imgsz, tile)];
             assert_eq!(check(&n).is_ok(), ok, "{imgsz:?} {tile:?}");
         }
+        for (margin, ok) in [(64, true), (65, false)] {
+            let mut p = pick(None, Some(640));
+            p.tile.as_mut().unwrap().edge_margin = Some(margin);
+            n.models = vec![p];
+            assert_eq!(check(&n).is_ok(), ok, "edge margin {margin}");
+        }
     }
 
     #[test]
@@ -984,11 +1001,19 @@ mod tests {
             size: 640,
             overlap: 0.2,
             merge_iou: 0.5,
+            edge_margin: None,
         });
         assert_eq!(
             s,
             json!({"tile": 640, "stride": 512, "match": "iou", "threshold": 0.5})
         );
+        let t = TileOpts {
+            size: 640,
+            overlap: 0.2,
+            merge_iou: 0.5,
+            edge_margin: Some(8),
+        };
+        assert_eq!(slice_of(&t)["edge_margin"], 8);
     }
 
     /// The whole run on the real engine: two models (one sliced) fused, every batch written as
@@ -1049,6 +1074,7 @@ mod tests {
                     size: 640,
                     overlap: 0.2,
                     merge_iou: 0.5,
+                    edge_margin: None,
                 }),
                 imgsz: None,
                 classes: all,

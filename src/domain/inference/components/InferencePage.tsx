@@ -108,8 +108,17 @@ export default function InferencePage({
   const nameOf = useModelName(session);
   const probe = usePickProbe();
   const { predictor, view, set, video: vrun } = inference;
-  const { modelId, media, image, video, slice, threshold, overlap, conf } =
-    view;
+  const {
+    modelId,
+    media,
+    image,
+    video,
+    slice,
+    match,
+    threshold,
+    overlap,
+    conf,
+  } = view;
   const setImage = (img: ProbeImage | null) => set({ image: img });
   const setShown = (v: typeof view.shown) => set({ shown: v });
   // "My models" are finished runs' best models (handoff 6); imported ones are all usable.
@@ -157,17 +166,17 @@ export default function InferencePage({
       imageId,
       slice,
       size,
-      slice && [overlap, threshold],
+      slice && [overlap, match, threshold],
       conf,
     ]);
-  // Merge IoU (UI-58 More): boxes of neighbouring tiles join by IoU, like auto-label's.
+  // UI-58 More: boxes of neighbouring tiles join by IoU or IoS (ADR-009 decision 3, b5 F27).
   const request = () => ({
     modelId: model!.id,
     conf,
     ...(slice
       ? {
           slice: {
-            match: "iou" as const,
+            match,
             threshold,
             size,
             overlap: overlap / 100,
@@ -677,9 +686,25 @@ export default function InferencePage({
               {!okConf && <span className={ev.err}>{ti.confBad}</span>}
               {slice && (
                 <div className={styles.setRow}>
-                  <span className={ev.lab}>{ti.mergeIou}</span>
+                  <span className={ev.lab}>{ti.mergeBy}</span>
+                  <Segmented
+                    label={ti.mergeBy}
+                    value={match}
+                    onChange={(v) => set({ match: v })}
+                    options={[
+                      { value: "iou", label: "IoU" },
+                      { value: "ios", label: "IoS" },
+                    ]}
+                  />
+                </div>
+              )}
+              {slice && (
+                <div className={styles.setRow}>
+                  <span className={ev.lab}>
+                    {match === "ios" ? ti.mergeIos : ti.mergeIou}
+                  </span>
                   <NumberInput
-                    label={ti.mergeIou}
+                    label={match === "ios" ? ti.mergeIos : ti.mergeIou}
                     value={Number.isNaN(threshold) ? null : threshold}
                     min={0.3}
                     max={0.9}

@@ -77,7 +77,7 @@ export function useInference(session: string) {
     image: null,
     video: null,
     slice: false,
-    match: "ios",
+    match: "iou",
     threshold: 0.5,
     size: null,
     overlap: 20,

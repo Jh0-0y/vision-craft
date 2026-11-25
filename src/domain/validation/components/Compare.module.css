@@ -1,0 +1,180 @@
+/* UI-51 row link and UI-52 detail (publish app.css .cmgrid, .cm*, .wgrid, .ovleg). */
+.rowOpen {
+  cursor: pointer;
+}
+
+.rowOpen:hover td {
+  background: var(--surface-hover);
+}
+
+.nameb {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: var(--type-body-strong-weight);
+  text-align: start;
+  cursor: pointer;
+}
+
+.nameb:focus-visible {
+  border-radius: var(--radius-sm);
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+.detail {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 380px;
+  gap: var(--space-4);
+  align-items: start;
+}
+
+/* Confusion matrix */
+.cm {
+  align-content: start;
+}
+
+.scale {
+  display: inline-flex;
+  gap: var(--space-0h);
+  align-items: center;
+  margin-left: auto;
+  color: var(--text-muted);
+  font-size: var(--type-caption-size);
+}
+
+.scale i {
+  width: 14px;
+  height: 10px;
+  outline: var(--border-width) solid var(--border);
+  background: color-mix(in srgb, var(--chart-1) var(--a), var(--surface));
+}
+
+.scale span:first-child {
+  margin-right: var(--space-1);
+}
+
+.scale span:last-child {
+  margin-left: var(--space-1);
+}
+
+.cmwrap {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
+  column-gap: var(--space-2);
+  overflow-x: auto;
+}
+
+.axx {
+  grid-column: 2;
+  color: var(--text-muted);
+  font-size: var(--type-caption-size);
+  text-align: center;
+}
+
+.axy {
+  align-self: center;
+  color: var(--text-muted);
+  font-size: var(--type-caption-size);
+  transform: rotate(180deg);
+  writing-mode: vertical-rl;
+}
+
+.cmg {
+  width: 100%;
+  border-spacing: var(--space-0h);
+  table-layout: fixed;
+}
+
+.cx,
+.cy {
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: var(--type-caption-size);
+  font-weight: inherit;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cx {
+  padding-bottom: var(--space-1);
+  text-align: center;
+}
+
+.cy {
+  width: 64px;
+  padding-right: var(--space-2);
+  text-align: end;
+}
+
+.cmc {
+  height: 36px;
+  border-radius: var(--radius-sm);
+  outline: var(--border-width) solid var(--border);
+  outline-offset: calc(var(--border-width) * -1);
+  background: color-mix(in srgb, var(--chart-1) var(--a), var(--surface));
+  text-align: center;
+}
+
+.cmc b {
+  color: var(--text);
+  font-weight: var(--fw-semibold);
+}
+
+.cmc.on {
+  outline: var(--border-strong-width) solid var(--text);
+  outline-offset: calc(var(--border-strong-width) * -1);
+}
+
+/* Wrong images: six across (design .wgrid). */
+.wgrid {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
+/* Overlay ① */
+.otitle {
+  display: inline-flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.ovleg {
+  display: inline-flex;
+  gap: var(--space-3);
+  margin-left: var(--space-3);
+  color: var(--text-muted);
+  font-size: var(--type-caption-size);
+  font-weight: var(--fw-regular);
+}
+
+.ovleg > span {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+}
+
+.ovleg i {
+  width: 14px;
+  height: 10px;
+  border: var(--border-strong-width) solid var(--text-muted);
+  border-radius: var(--radius-xs);
+}
+
+.box {
+  position: absolute;
+  border: var(--border-strong-width) solid var(--c, var(--accent));
+  border-radius: var(--radius-xs);
+}
+
+.ovleg i.da,
+.box.da {
+  border-style: dashed;
+}

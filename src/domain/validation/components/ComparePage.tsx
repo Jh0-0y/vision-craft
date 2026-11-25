@@ -2,8 +2,11 @@ import { Menu } from "@tauri-apps/api/menu";
 
 import runs from "@/domain/training/components/Runs.module.css";
 import sets from "@/domain/training/components/TrainingSets.module.css";
+import type { LabelClass } from "@/domain/labeling/apis/labeling.dto";
 import type { Model } from "@/domain/training/apis/run.dto";
 import type { SetItem } from "@/domain/training/apis/training.dto";
+import cmp from "@/domain/validation/components/Compare.module.css";
+import CompareDetail from "@/domain/validation/components/CompareDetail";
 import styles from "@/domain/validation/components/Evaluate.module.css";
 import {
   type GateProps,
@@ -15,6 +18,7 @@ import type {
   CompareRow,
   useCompare,
 } from "@/domain/validation/queries/compare";
+import type { ValScore } from "@/domain/validation/apis/validation.dto";
 import type { ValLive } from "@/domain/validation/queries/validation";
 import Button from "@/shared/components/ui/Button";
 import { Badge } from "@/shared/components/ui/Chip";
@@ -24,14 +28,45 @@ import Icon from "@/shared/components/ui/Icon";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 import { tileGrid } from "@/utils/autolabel";
 import {
+  apShort,
   bestOf,
   type Column,
   type Combo,
   COLUMNS,
+  paramsShort,
   sortRows,
+  tally,
   valShare,
   valueOf,
 } from "@/utils/evaluate";
+
+const PLAIN_HEAD = {
+  tally: "TP/FP/FN",
+  sizes: "AP S/M/L",
+  params: "Params",
+} as const;
+
+/** A UI-51 cell; "—" for what a score from before P15a doesn't have. */
+function cell(s: ValScore, c: Col): string {
+  if (sortable(c)) {
+    const v = valueOf(s, c);
+    if (v === null) return "—";
+    return c === "ms" ? String(Math.round(v)) : v.toFixed(2);
+  }
+  if (c === "tally") {
+    const n = tally(s);
+    return n ? `${n.tp}/${n.fp}/${n.fn}` : "—";
+  }
+  if (c === "sizes") {
+    const a = s.detail?.size_ap;
+    return a
+      ? [a.small, a.medium, a.large]
+          .map((x) => apShort(x["mAP50-95"]))
+          .join("/")
+      : "—";
+  }
+  return s.detail?.params ? paramsShort(s.detail.params) : "—";
+}
 
 /** One model's ticks in UI-50: Full with its Image Size, Tiled with Tile Size and Overlap. */
 export interface Pick {
@@ -42,9 +77,11 @@ export interface Pick {
   overlap: number;
 }
 
-/** UI-50·51 state kept above the tabs; the sidebar's Compare Models goes back to `set`. */
+/** UI-50·51·52 state kept above the tabs; the sidebar's Compare Models goes back to `set`. */
 export interface CompareUi {
-  view: "set" | "res";
+  view: "set" | "res" | "det";
+  /** UI-52: the shown comparison's row key. */
+  row?: string;
   setId?: string;
   picks: Record<string, Pick>;
   sort: { col: Column; desc: boolean };
@@ -59,13 +96,34 @@ export const COMPARE_UI: CompareUi = {
 const HEAD: Record<Column, string> = {
   mAP50: "mAP50",
   "mAP50-95": "50-95",
+  mAP75: "AP75",
   precision: "P",
   recall: "R",
   f1: "F1",
+  ms: "ms",
 };
+/** UI-51 columns in order: the sortable ones and three that only show a value. */
+const COLS = [
+  "mAP50",
+  "mAP50-95",
+  "mAP75",
+  "precision",
+  "recall",
+  "f1",
+  "tally",
+  "sizes",
+  "ms",
+  "params",
+] as const;
+type Col = (typeof COLS)[number];
+const sortable = (c: Col): c is Column =>
+  (COLUMNS as readonly string[]).includes(c);
 
-/** UI-50 Compare Models setup and UI-51 its table. */
+/** UI-50 Compare Models setup, UI-51 its table and UI-52 a row's detail. */
 export default function ComparePage({
+  session,
+  classes,
+  onOpenImage,
   models,
   modelName,
   sets: all,
@@ -76,6 +134,9 @@ export default function ComparePage({
   onUi,
   gateProps,
 }: Readonly<{
+  session: string;
+  classes: LabelClass[];
+  onOpenImage: (imageId: string) => void;
   models: Model[];
   modelName: (m: Model) => string;
   sets: SetItem[];
@@ -174,9 +235,29 @@ export default function ComparePage({
     await menu.popup();
   };
 
+  const detailRow =
+    ui.view === "det"
+      ? compare.shown?.rows.find((r) => r.key === ui.row && r.score)
+      : undefined;
   const head = (
     <div className={sets.phead}>
-      <h2>{t.shell.items.compare}</h2>
+      {detailRow ? (
+        <>
+          <Button
+            variant="plain"
+            icon="chevron-left"
+            onClick={() => onUi({ ...ui, view: "res" })}
+          >
+            {t.shell.items.compare}
+          </Button>
+          <h2 className={sets.ellipsis}>{nameOf(detailRow.combo.modelId)}</h2>
+          <span className={`${runs.num} ${styles.muted}`}>
+            {modeOf(detailRow.combo)}
+          </span>
+        </>
+      ) : (
+        <h2>{t.shell.items.compare}</h2>
+      )}
       <span className={sets.sp} />
       <Button
         icon="history"
@@ -185,7 +266,7 @@ export default function ComparePage({
       >
         {ev.history}
       </Button>
-      {compare.running ? (
+      {detailRow ? null : compare.running ? (
         <Button onClick={() => void compare.stop()}>{ev.stop}</Button>
       ) : (
         <Button variant="primary" icon="play" disabled={off} onClick={run}>
@@ -204,7 +285,18 @@ export default function ComparePage({
     );
 
   let body;
-  if (ui.view === "res" && compare.shown) {
+  if (detailRow) {
+    body = (
+      <div className={sets.pbody}>
+        <CompareDetail
+          session={session}
+          detail={detailRow.score!.detail}
+          classes={classes}
+          onOpenImage={onOpenImage}
+        />
+      </div>
+    );
+  } else if (ui.view !== "set" && compare.shown) {
     const shown = compare.shown;
     const best = bestOf(shown.rows.map((r) => r.score));
     const order = compare.running
@@ -213,7 +305,11 @@ export default function ComparePage({
     const sortBy = (col: Column) =>
       onUi({
         ...ui,
-        sort: { col, desc: ui.sort.col === col ? !ui.sort.desc : true },
+        sort: {
+          col,
+          // ms: smaller is better, so it starts ascending.
+          desc: ui.sort.col === col ? !ui.sort.desc : col !== "ms",
+        },
       });
     const chip = (r: CompareRow) => {
       if (r.state === "run") {
@@ -256,59 +352,92 @@ export default function ComparePage({
             <tr>
               <th>{ev.model}</th>
               <th>{ev.modeCol}</th>
-              {COLUMNS.map((c) => (
-                <th
-                  key={c}
-                  className={sets.r}
-                  aria-sort={
-                    !compare.running && ui.sort.col === c
-                      ? ui.sort.desc
-                        ? "descending"
-                        : "ascending"
-                      : undefined
-                  }
-                >
-                  <button
-                    type="button"
-                    className={styles.sortb}
-                    disabled={compare.running}
-                    aria-label={ev.sortBy(HEAD[c])}
-                    onClick={() => sortBy(c)}
+              {COLS.map((c) =>
+                !sortable(c) ? (
+                  <th
+                    key={c}
+                    className={sets.r}
+                    title={c === "tally" ? ev.tallyTip : undefined}
                   >
-                    {HEAD[c]}
-                    {!compare.running && ui.sort.col === c && (
-                      <Icon
-                        name={ui.sort.desc ? "arrow-down" : "arrow-up"}
-                        size="sm"
-                      />
-                    )}
-                  </button>
-                </th>
-              ))}
+                    {PLAIN_HEAD[c]}
+                  </th>
+                ) : (
+                  <th
+                    key={c}
+                    className={sets.r}
+                    aria-sort={
+                      !compare.running && ui.sort.col === c
+                        ? ui.sort.desc
+                          ? "descending"
+                          : "ascending"
+                        : undefined
+                    }
+                  >
+                    <button
+                      type="button"
+                      className={styles.sortb}
+                      disabled={compare.running}
+                      aria-label={ev.sortBy(HEAD[c])}
+                      onClick={() => sortBy(c)}
+                    >
+                      {HEAD[c]}
+                      {!compare.running && ui.sort.col === c && (
+                        <Icon
+                          name={ui.sort.desc ? "arrow-down" : "arrow-up"}
+                          size="sm"
+                        />
+                      )}
+                    </button>
+                  </th>
+                ),
+              )}
             </tr>
           </thead>
           <tbody>
-            {order.map((r) => (
-              <tr key={r.key}>
-                <td className={styles.mname}>{nameOf(r.combo.modelId)}</td>
-                <td className={runs.num}>{modeOf(r.combo)}</td>
-                {r.score ? (
-                  COLUMNS.map((c) => {
-                    const v = valueOf(r.score!, c);
-                    return (
+            {order.map((r) => {
+              const open = () => onUi({ ...ui, view: "det", row: r.key });
+              return (
+                <tr
+                  key={r.key}
+                  className={r.score ? cmp.rowOpen : undefined}
+                  onClick={r.score ? open : undefined}
+                >
+                  <td className={styles.mname}>
+                    {r.score ? (
+                      <button
+                        type="button"
+                        className={cmp.nameb}
+                        aria-label={ev.openRow(
+                          nameOf(r.combo.modelId),
+                          modeOf(r.combo),
+                        )}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          open();
+                        }}
+                      >
+                        {nameOf(r.combo.modelId)}
+                      </button>
+                    ) : (
+                      nameOf(r.combo.modelId)
+                    )}
+                  </td>
+                  <td className={runs.num}>{modeOf(r.combo)}</td>
+                  {r.score ? (
+                    COLS.map((c) => (
                       <td
                         key={c}
-                        className={`${sets.r} ${runs.num} ${best.get(c) === v ? styles.best : ""}`}
+                        className={`${sets.r} ${runs.num} ${sortable(c) && best.get(c) !== undefined && best.get(c) === valueOf(r.score!, c) ? styles.best : ""}`}
                       >
-                        {v.toFixed(2)}
+                        {cell(r.score!, c)}
                       </td>
-                    );
-                  })
-                ) : (
-                  <td colSpan={COLUMNS.length}>{chip(r)}</td>
-                )}
-              </tr>
-            ))}
+                    ))
+                  ) : (
+                    <td colSpan={COLS.length}>{chip(r)}</td>
+                  )}
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>

@@ -42,6 +42,58 @@ export interface ValMetrics {
   recall: number;
   mAP50: number;
   "mAP50-95": number;
+  /** From P15a (A1 worker); absent on older scores. */
+  mAP75?: number;
+}
+
+/** UI-52: one wrong box (A1 worker report); `xyxy` in original pixels. */
+export interface WrongBox {
+  kind: "wrong_class" | "fp" | "fn";
+  /** wrong_class·fp: the predicted class, fn: the true class (model class numbers). */
+  cls: number;
+  xyxy: [number, number, number, number];
+  true_cls?: number;
+  true_xyxy?: [number, number, number, number];
+}
+
+/** A wrong image; Rust swaps the worker's path for the image (null when none matches). */
+export interface WrongImage {
+  image_id: string | null;
+  name: string;
+  width?: number;
+  height?: number;
+  fp: number;
+  fn: number;
+  boxes: WrongBox[];
+}
+
+export interface SizeAp {
+  "mAP50-95": number | null;
+  instances: number;
+}
+
+/** `val_scores.detail`: the worker's A1 fields, null on scores from before P15a. Values the
+ * worker may null when its result is too big: `curves.per_class`, `confusion.matrix`, boxes. */
+export interface ValDetail {
+  size_ap?: { small: SizeAp; medium: SizeAp; large: SizeAp };
+  ms_per_image?: number;
+  params?: number;
+  /** 101 points each; x = `conf` (0~1). */
+  curves?: {
+    conf: number[];
+    precision: number[];
+    recall: number[];
+    f1: number[];
+  };
+  /** Rows = truth, columns = prediction; the last of each = background. */
+  confusion?: {
+    conf: number;
+    iou: number;
+    labels: string[];
+    matrix: number[][] | null;
+  };
+  wrong_images?: WrongImage[];
+  wrong_images_total?: number;
 }
 
 export interface ValScore {
@@ -51,7 +103,14 @@ export interface ValScore {
   mode: "plain" | "slice";
   settings: ValSettings;
   metrics: ValMetrics;
-  perClass: ({ cls: number; images: number; instances: number } & ValMetrics)[];
+  perClass: ({
+    cls: number;
+    images: number;
+    instances: number;
+    tp?: number;
+    fp?: number;
+    fn?: number;
+  } & ValMetrics)[];
   images: number;
   instances: number;
   namesDiffer: boolean;
@@ -60,6 +119,7 @@ export interface ValScore {
   ultralytics: string | null;
   device: string;
   createdAt: number;
+  detail: ValDetail | null;
 }
 
 /** `job://progress` of a validation (worker line + `valId`). */

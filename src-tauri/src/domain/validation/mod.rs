@@ -9,7 +9,7 @@ use crate::domain::run::{self, Model};
 use crate::domain::training::{self, files};
 use crate::domain::workspace::resolve_inside;
 use crate::shared::error::{AppError, AppResult};
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
@@ -204,7 +204,20 @@ pub struct ValScore {
     pub ultralytics: Option<String>,
     pub device: String,
     pub created_at: i64,
+    /// UI-51·52: the worker's `DETAIL` fields; `None` for scores from before P15a.
+    pub detail: Option<Value>,
 }
+
+/// The `done.result` fields kept in `detail` (A1 worker report).
+const DETAIL: [&str; 7] = [
+    "size_ap",
+    "ms_per_image",
+    "params",
+    "curves",
+    "confusion",
+    "wrong_images",
+    "wrong_images_total",
+];
 
 /// Turns a `val` `done.result` into a row. `None` when it was stopped (nothing is kept).
 pub fn score_of(
@@ -256,7 +269,53 @@ pub fn score_of(
         ultralytics: Some(ultralytics.into()),
         device: device.into(),
         created_at: now,
+        detail: detail_of(result),
     }))
+}
+
+fn detail_of(result: &Value) -> Option<Value> {
+    let d: Map<String, Value> = DETAIL
+        .iter()
+        .filter_map(|k| result.get(*k).map(|v| ((*k).to_owned(), v.clone())))
+        .collect();
+    (!d.is_empty()).then_some(Value::Object(d))
+}
+
+/// Swaps each wrong image's absolute path for its image (`image_id`, `name`, `width`, `height`):
+/// set files are named `<image id>.<ext>` or `<image id>_<tile>.<ext>`. The screen reads images
+/// by ID only (media protocol); a path that names no image keeps just the file name.
+fn wrong_images_by_id(conn: &Connection, detail: &mut Value) -> AppResult<()> {
+    let Some(list) = detail.get_mut("wrong_images").and_then(Value::as_array_mut) else {
+        return Ok(());
+    };
+    for w in list.iter_mut().filter_map(Value::as_object_mut) {
+        let file = w.remove("file").and_then(|f| f.as_str().map(PathBuf::from));
+        let stem = file
+            .as_ref()
+            .and_then(|f| f.file_stem())
+            .and_then(|s| s.to_str())
+            .unwrap_or_default();
+        let id = stem.split('_').next().unwrap_or_default();
+        let found: Option<(String, u32, u32)> = conn
+            .query_row(
+                "SELECT original_name, width, height FROM images WHERE id = ?1",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()?;
+        match found {
+            Some((name, width, height)) => {
+                w.insert("image_id".into(), json!(id));
+                w.insert("name".into(), json!(name));
+                w.insert("width".into(), json!(width));
+                w.insert("height".into(), json!(height));
+            }
+            None => {
+                w.insert("image_id".into(), Value::Null);
+            }
+        }
+    }
+    Ok(())
 }
 
 /// A job result that says `cleaned` scrubbed an imported model's file; later jobs skip that step.
@@ -277,7 +336,11 @@ pub fn record(
 ) -> AppResult<()> {
     note_cleaned(conn, model_id, result)?;
     if let Some(s) = score {
-        repository::insert(conn, s, lock_sha256)?;
+        let mut s = s.clone();
+        if let Some(d) = s.detail.as_mut() {
+            wrong_images_by_id(conn, d)?;
+        }
+        repository::insert(conn, &s, lock_sha256)?;
     }
     Ok(())
 }
@@ -545,6 +608,128 @@ mod tests {
                "settings": {"imgsz": 640, "batch": 16, "conf": 0.001, "iou": 0.7, "max_det": 300,
                             "split": "val", "slice": null},
                "timing": {"load_secs": 0.2, "run_secs": 1.0}})
+    }
+
+    /// P15a on the real engine: a real `val` result keeps its detail and finds its wrong images.
+    /// `VC_ENGINE_PYTHON=… VC_WEIGHTS=<yolo26n.pt> VC_VAL_YAML=<data.yaml of b0.png, b1.png>
+    /// cargo test -- --ignored real_val_detail --nocapture`.
+    #[test]
+    #[ignore]
+    fn real_val_detail() {
+        use crate::domain::job::{Event, Runner, Status};
+        let engine = ft::Real::new();
+        let weights = std::env::var("VC_WEIGHTS").expect("set VC_WEIGHTS");
+        let yaml = std::env::var("VC_VAL_YAML").expect("set VC_VAL_YAML");
+        let (e, set) = env(&["car", "bus"]);
+        let c = e.db.lock().unwrap();
+        for id in ["b0", "b1"] {
+            c.execute(
+                "INSERT INTO images (id, dataset_id, file, original_name, format, width, height,
+                                     bytes, imported_at, source)
+                 VALUES (?1, ?2, 'media/x.png', ?3, 'png', 640, 640, 1, 0, 'files')",
+                rusqlite::params![id, e.ds, format!("{id}-original.png")],
+            )
+            .unwrap();
+        }
+        let out = e.root().join("jobs/v");
+        let Value::Object(start) = json!({
+            "kind": "val", "weights": weights, "cleaned": true, "data": yaml, "out": out,
+            "imgsz": 640, "batch": VAL_BATCH, "conf": VAL_CONF, "iou": IOU, "max_det": MAX_DET,
+            "device": "cpu", "slice": null,
+        }) else {
+            unreachable!()
+        };
+        let (tx, rx) = std::sync::mpsc::channel();
+        let tx = std::sync::Mutex::new(tx);
+        Runner::default()
+            .start(engine.spec("v", start), move |ev| {
+                let _ = tx.lock().unwrap().send(ev);
+            })
+            .unwrap();
+        let mut done = None;
+        let status = loop {
+            match rx.recv().unwrap() {
+                Event::Done(r) => done = Some(r),
+                Event::Status(s) if s.is_final() => break s,
+                _ => {}
+            }
+        };
+        assert_eq!(status, Status::Done);
+        let r = done.unwrap();
+        let s = score_of("v1", &new(&set, None), &r, "x", "cpu", 1)
+            .unwrap()
+            .unwrap();
+        record(&c, Some(&s), "lock", "m", &r).unwrap();
+        let row = &repository::list(&c, "m").unwrap()[0];
+        let d = row.detail.as_ref().unwrap();
+        eprintln!(
+            "mAP75 {} params {} ms {} labels {} wrong {} total {} first {}",
+            row.metrics["mAP75"],
+            d["params"],
+            d["ms_per_image"],
+            d["confusion"]["labels"].as_array().unwrap().len(),
+            d["wrong_images"].as_array().unwrap().len(),
+            d["wrong_images_total"],
+            d["wrong_images"][0]
+        );
+        assert_eq!(d["curves"]["f1"].as_array().unwrap().len(), 101);
+        assert!(row.per_class[0].get("tp").is_some());
+        for w in d["wrong_images"].as_array().unwrap() {
+            assert!(w.get("file").is_none());
+            assert!(w["image_id"] == "b0" || w["image_id"] == "b1", "{w}");
+            assert!(w["name"].as_str().unwrap().ends_with("-original.png"));
+        }
+    }
+
+    /// P15a: the worker's detail is kept with the score, wrong images by image ID (no paths).
+    #[test]
+    fn detail_is_kept_with_wrong_images_by_id() {
+        let (e, set) = env(&["car", "bus"]);
+        let c = e.db.lock().unwrap();
+        let mut r = result(false);
+        r["ms_per_image"] = json!(30.6);
+        r["params"] = json!(2_572_280);
+        r["confusion"] = json!({"conf": 0.25, "iou": 0.45, "labels": ["car", "background"],
+                                "matrix": [[1, 1], [2, 0]]});
+        r["wrong_images"] = json!([
+            {"file": "/w/sets/x/images/val_full/small.png", "name": "small.png", "fp": 1, "fn": 0,
+             "boxes": [{"kind": "fp", "cls": 0, "xyxy": [1.0, 2.0, 3.0, 4.0]}]},
+            {"file": "/w/sets/x/images/val/small_3.png", "name": "small_3.png", "fp": 0, "fn": 1,
+             "boxes": []},
+            {"file": "/elsewhere/gone.png", "name": "gone.png", "fp": 1, "fn": 0, "boxes": []}
+        ]);
+        r["wrong_images_total"] = json!(3);
+        let s = score_of("v1", &new(&set, None), &r, "8.4.215", "cpu", 5)
+            .unwrap()
+            .unwrap();
+        record(&c, Some(&s), "lock", "m", &r).unwrap();
+        let d = repository::list(&c, "m").unwrap()[0]
+            .detail
+            .clone()
+            .unwrap();
+        assert_eq!(d["params"], 2_572_280);
+        assert_eq!(d["confusion"]["matrix"][1][0], 2);
+        assert_eq!(d["wrong_images_total"], 3);
+        let w = d["wrong_images"].as_array().unwrap();
+        assert!(w.iter().all(|x| x.get("file").is_none()), "no paths kept");
+        for x in &w[..2] {
+            assert_eq!(x["image_id"], "small");
+            assert_eq!(
+                (x["name"].as_str(), x["width"].as_u64()),
+                (Some("n"), Some(200))
+            );
+        }
+        assert_eq!(w[0]["boxes"][0]["xyxy"], json!([1.0, 2.0, 3.0, 4.0]));
+        assert_eq!(
+            (w[2]["image_id"].clone(), w[2]["name"].clone()),
+            (Value::Null, json!("gone.png"))
+        );
+        // A result from before A1 keeps no detail.
+        assert!(s.detail.is_some());
+        let old = score_of("v2", &new(&set, None), &result(false), "x", "cpu", 6)
+            .unwrap()
+            .unwrap();
+        assert_eq!(old.detail, None);
     }
 
     #[test]

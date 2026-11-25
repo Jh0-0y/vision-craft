@@ -137,6 +137,8 @@ export default function AutolabelSheet({
   const [conf, setConf] = useState<number | null>(0.25);
   const [wbfIou, setWbfIou] = useState<number | null>(0.55);
   const [mergeIou, setMergeIou] = useState<number | null>(0.5);
+  /** UI-16 Edge Margin: 8 px suggested (A1 report; not measured, ADR-008). */
+  const [edgeMargin, setEdgeMargin] = useState<number | null>(8);
   const [perClassMax, setPerClassMax] = useState<number | null>(null);
   const [batch, setBatch] = useState<number | null>(null);
   const [askEngine, setAskEngine] = useState<{
@@ -205,6 +207,7 @@ export default function AutolabelSheet({
     within(conf, 0.05, 0.95) &&
     (rows.length < 2 || within(wbfIou, 0.3, 0.9)) &&
     (!tiled || within(mergeIou, 0.3, 0.9)) &&
+    (!tiled || marginOk(edgeMargin)) &&
     (perClassMax === null ||
       (Number.isInteger(perClassMax) && perClassMax >= 1));
   const ready =
@@ -249,7 +252,12 @@ export default function AutolabelSheet({
     const picked: PickedModel[] = rows.map((r, i) => ({
       weights: r.ref,
       tile: r.tiled
-        ? { size: r.size, overlap: r.overlap / 100, mergeIou: mergeIou! }
+        ? {
+            size: r.size,
+            overlap: r.overlap / 100,
+            mergeIou: mergeIou!,
+            edgeMargin: edgeMargin!,
+          }
         : null,
       imgsz: r.tiled ? null : r.size,
       classes: (names[i] ?? []).map(pickOf),
@@ -285,6 +293,7 @@ export default function AutolabelSheet({
     `Confidence ${fmt(conf)}`,
     `${al.wbfIou} ${fmt(wbfIou)}`,
     `${al.mergeIou} ${fmt(mergeIou)}`,
+    `${t.terms.edgeMargin.name} ${edgeMargin === null ? al.noLimit : `${edgeMargin}px`}`,
     `${al.perClass} ${fmt(perClassMax)}`,
     `Batch ${batch === null ? al.batchAuto : batch}`,
   ].join(" · ");
@@ -591,6 +600,25 @@ export default function AutolabelSheet({
                 onClear={() => setMergeIou(null)}
               />
             </Field>
+            <Field
+              label={<Term id="edgeMargin" />}
+              stacked
+              help={tiled ? undefined : al.mergeOnlyTiled}
+            >
+              <span className={styles.fl}>
+                <NumberInput
+                  label={t.terms.edgeMargin.name}
+                  value={edgeMargin}
+                  min={0}
+                  max={64}
+                  disabled={!tiled}
+                  invalid={tiled && !marginOk(edgeMargin)}
+                  onChange={setEdgeMargin}
+                  onClear={() => setEdgeMargin(null)}
+                />
+                <span className={styles.muted}>px</span>
+              </span>
+            </Field>
             <Field label={al.perClass} stacked>
               <NumberInput
                 label={al.perClass}
@@ -653,6 +681,10 @@ export default function AutolabelSheet({
     </Dialog>
   );
 }
+
+/** Edge Margin: a whole number of pixels, 0~64 (the worker refuses others). */
+const marginOk = (v: number | null) =>
+  v !== null && Number.isInteger(v) && v >= 0 && v <= 64;
 
 /** Steppers add 0.05 in floats; keep two decimals. */
 const round2 = (v: number) => Math.round(v * 100) / 100;

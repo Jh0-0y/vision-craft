@@ -3,12 +3,13 @@
 use super::ValScore;
 use crate::shared::error::AppResult;
 use rusqlite::{Connection, Row, params};
+use serde_json::Value;
 
 pub fn insert(conn: &Connection, s: &ValScore, lock_sha256: &str) -> AppResult<()> {
     conn.execute(
         "INSERT INTO val_scores (id, model_id, set_id, mode, settings, metrics, per_class, images,
-           instances, names_differ, wide_objects, ultralytics, lock_sha256, device, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+           instances, names_differ, wide_objects, ultralytics, lock_sha256, device, created_at, detail)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
         params![
             s.id,
             s.model_id,
@@ -24,7 +25,8 @@ pub fn insert(conn: &Connection, s: &ValScore, lock_sha256: &str) -> AppResult<(
             s.ultralytics,
             lock_sha256,
             s.device,
-            s.created_at
+            s.created_at,
+            s.detail.as_ref().map(Value::to_string)
         ],
     )?;
     Ok(())
@@ -49,6 +51,9 @@ fn row(r: &Row) -> rusqlite::Result<ValScore> {
         ultralytics: r.get(11)?,
         device: r.get(12)?,
         created_at: r.get(13)?,
+        detail: r
+            .get::<_, Option<String>>(14)?
+            .and_then(|d| serde_json::from_str(&d).ok()),
     })
 }
 
@@ -56,7 +61,7 @@ fn row(r: &Row) -> rusqlite::Result<ValScore> {
 pub fn list(conn: &Connection, model_id: &str) -> AppResult<Vec<ValScore>> {
     let mut st = conn.prepare(
         "SELECT id, model_id, set_id, mode, settings, metrics, per_class, images, instances,
-           names_differ, wide_objects, ultralytics, device, created_at
+           names_differ, wide_objects, ultralytics, device, created_at, detail
          FROM val_scores WHERE model_id = ?1 ORDER BY created_at DESC, rowid DESC",
     )?;
     Ok(st.query_map([model_id], row)?.collect::<Result<_, _>>()?)

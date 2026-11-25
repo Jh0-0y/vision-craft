@@ -3,12 +3,16 @@ import { test } from "node:test";
 
 import type { ValScore } from "../domain/validation/apis/validation.dto.ts";
 import {
+  apShort,
   bestOf,
   type Combo,
   f1,
   newValOf,
+  paramsShort,
   scoreFor,
+  shade,
   sortRows,
+  tally,
   valShare,
 } from "./evaluate.ts";
 
@@ -45,6 +49,7 @@ function score(id: string, o: Partial<ValScore> = {}, map = 0.5): ValScore {
     ultralytics: null,
     device: "mps",
     createdAt: 0,
+    detail: null,
     ...o,
   };
 }
@@ -116,4 +121,84 @@ test("best values need two done rows; sorting keeps unfinished rows last", () =>
     sortRows(rows, "mAP50-95", false).map((r) => r.k),
     [2, 3, 1],
   );
+});
+
+test("A1 columns: ms best is the smallest, missing values sort last and show —", () => {
+  const ms = (v: number) => ({ detail: { ms_per_image: v } });
+  const best = bestOf([score("a", ms(30)), score("b", ms(12)), score("c")]);
+  assert.equal(best.get("ms"), 12);
+  // Only one row has AP75: nothing to compare, so no best.
+  assert.equal(
+    bestOf([
+      score("a"),
+      score("b", { metrics: { ...score("b").metrics, mAP75: 0.6 } }),
+    ]).get("mAP75"),
+    undefined,
+  );
+  const rows = [
+    { k: 1, score: score("old") },
+    { k: 2, score: score("a", ms(30)) },
+    { k: 3, score: score("b", ms(12)) },
+  ];
+  assert.deepEqual(
+    sortRows(rows, "ms", false).map((r) => r.k),
+    [3, 2, 1],
+  );
+  assert.deepEqual(
+    sortRows(rows, "ms", true).map((r) => r.k),
+    [2, 3, 1],
+  );
+  assert.equal(apShort(0.41), ".41");
+  assert.equal(apShort(1), "1.00");
+  assert.equal(apShort(null), "—");
+  assert.equal(paramsShort(2_572_280), "2.6M");
+  assert.equal(paramsShort(812_000), "812K");
+});
+
+test("TP/FP/FN from the confusion matrix, else per-class sums, else nothing", () => {
+  // Rows truth (car, bus, bg), columns prediction: 5 car right, 1 car called bus,
+  // 2 cars missed, 3 boxes on nothing (2 car, 1 bus), 4 bus right.
+  const matrix = [
+    [5, 1, 2],
+    [0, 4, 0],
+    [2, 1, 0],
+  ];
+  const detail = {
+    confusion: {
+      conf: 0.25,
+      iou: 0.45,
+      labels: ["car", "bus", "background"],
+      matrix,
+    },
+  };
+  assert.deepEqual(tally(score("a", { detail })), { tp: 9, fp: 4, fn: 3 });
+  const perClass = [
+    {
+      cls: 0,
+      images: 1,
+      instances: 8,
+      tp: 5,
+      fp: 2,
+      fn: 3,
+      ...score("x").metrics,
+    },
+    {
+      cls: 1,
+      images: 1,
+      instances: 4,
+      tp: 4,
+      fp: 2,
+      fn: 0,
+      ...score("x").metrics,
+    },
+  ];
+  assert.deepEqual(tally(score("b", { perClass })), { tp: 9, fp: 4, fn: 3 });
+  assert.equal(tally(score("c")), null);
+});
+
+test("matrix shades: 0 is the surface, then five steps up to the largest", () => {
+  assert.equal(shade(0, 92), 0);
+  assert.equal(shade(1, 92), 10);
+  assert.equal(shade(92, 92), 72);
+  assert.equal(shade(46, 92), 36);
 });

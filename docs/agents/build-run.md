@@ -28,6 +28,7 @@ description: 빌드·실행·테스트 명령. 명령을 실행할 때
 | 동영상 시험(실제 ffmpeg) | `cd src-tauri && VC_FFMPEG=<ffmpeg> VC_FFPROBE=<ffprobe> VC_P6_SAMPLES=<security 시료 폴더> cargo test` (세 변수가 없으면 실제 ffmpeg 시험은 그냥 통과) |
 | 동영상 넣기·추론 실제 엔진 시험 | 위 변수에 `VC_ENGINE_PYTHON=<엔진 python> VC_WEIGHTS=<yolo .pt>`를 더해 `cargo test -- --ignored real_video_import`, `… real_predict_video` |
 | S16 프레임 번호 대조 | `sh src-tauri/tests/video_frames/make.sh <폴더>` → `VC_FRAMES_DIR=<폴더> cargo test -- --ignored real_frame_check_files`(VC_FFMPEG·VC_FFPROBE도) → `VC_PUPPETEER=<puppeteer-core가 있는 폴더> node src-tauri/tests/video_frames/run.mjs <폴더>/app` (Chrome 필요. `make.sh`는 만든 시료의 pts를 ffprobe로 확인. `run.mjs`는 `src/utils/video.ts`를 바로 import하므로 형 지우기가 기본인 Node 22.18 이상, mise의 Node면 된다. 끝에 1배속 앞선 비율을 값으로만 찍는다) |
+| 검증 상세 실제 엔진 시험 | `cd src-tauri && VC_ENGINE_PYTHON=<엔진 python> VC_WEIGHTS=<yolo26n.pt> VC_VAL_YAML=<b0.png·b1.png를 가리키는 data.yaml> cargo test -- --ignored real_val_detail --nocapture` (곡선·혼동행렬·틀린 이미지가 저장되고 틀린 이미지가 이미지 ID로 바뀌는지) |
 | 진짜 받기·설치 시험 | `cd src-tauri && cargo test -- --ignored real_components --nocapture`, `… real_engine --nocapture` (인터넷 필요, 엔진은 macOS만, 약 1 GB) |
 
 - `package.json`의 `prettier` 스크립트는 `src/`만 `--write`한다. 저장소 전체는 위 `yarn exec prettier` 명령을 쓴다.

@@ -32,6 +32,7 @@ export default function RunChart({
   tip,
   onHover,
   wide,
+  x: xAxis,
 }: Readonly<{
   title: string;
   lines: ChartLine[];
@@ -45,6 +46,8 @@ export default function RunChart({
   tip?: (epoch: number) => [string, string][];
   onHover: (epoch: number | null, here: boolean) => void;
   wide?: boolean;
+  /** Another x than epochs (UI-52 Confidence): its name and the label of step i (1..total). */
+  x?: { name: string; label: (i: number) => string };
 }>) {
   const { t } = useI18n();
   const [lo, hi] = axis;
@@ -52,6 +55,8 @@ export default function RunChart({
   const x = (epoch: number) => (epoch / Math.max(1, total)) * 100;
   const y = (v: number) => (1 - (v - lo) / (hi - lo || 1)) * 100;
   const fmt = (v: number) => v.toFixed(digits);
+  const at = (i: number) =>
+    xAxis ? `${xAxis.name} ${xAxis.label(i)}` : t.runs.tipTitle(i);
   const tick = (v: number) =>
     hi >= 10
       ? v.toFixed(0)
@@ -116,15 +121,13 @@ export default function RunChart({
       className={`${styles.ccard} ${wide ? styles.wide : ""}`}
       tabIndex={0}
       role="img"
-      aria-label={t.runs.chartLabel(title, last)}
+      aria-label={xAxis ? title : t.runs.chartLabel(title, last)}
       onKeyDown={onKey}
       onBlur={() => tipped && onHover(null, false)}
     >
       <div className={styles.ch}>
         <b>{title}</b>
-        <span className={styles.muted}>
-          {last > 0 && t.runs.tipTitle(h ?? last)}
-        </span>
+        <span className={styles.muted}>{last > 0 && at(h ?? last)}</span>
         {lines.length > 1 && (
           <span className={styles.legend}>
             {lines.map((l) => (
@@ -242,7 +245,7 @@ export default function RunChart({
               className={`${styles.ctip} ${x(h) < 36 ? styles.ctipRight : ""}`}
               style={{ left: `${x(h)}%` }}
             >
-              <b>{t.runs.tipTitle(h)}</b>
+              <b>{at(h)}</b>
               <div className={styles.kvs}>
                 {tip(h).map(([k, v]) => (
                   <span key={k} className={styles.kv}>
@@ -259,12 +262,12 @@ export default function RunChart({
         >
           {xs.map((v, i) => (
             <span key={i} style={{ left: `${i * 25}%` }}>
-              {v}
+              {xAxis ? xAxis.label(v) : v}
             </span>
           ))}
         </div>
       </div>
-      <div className={styles.xt}>{t.runs.epoch}</div>
+      <div className={styles.xt}>{xAxis?.name ?? t.runs.epoch}</div>
     </div>
   );
 }

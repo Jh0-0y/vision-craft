@@ -1687,6 +1687,35 @@ export const en = {
     compareDoneText: (n: number, map: string, name: string, mode: string) =>
       `${n} rows · highest mAP50-95 ${map} (${name} · ${mode})`,
     sortBy: (col: string) => `Sort by ${col}`,
+    openRow: (name: string, mode: string) =>
+      `${name} ${mode}: curves and mistakes`,
+    tallyTip: "Counted at Confidence 0.25 and IoU 0.45",
+    detail: {
+      curves: "P / R / F1 vs Confidence",
+      matrix: "Confusion Matrix",
+      truth: "Truth",
+      predicted: "Predicted",
+      bg: "BG",
+      cell: (truth: string, pred: string, n: number) =>
+        `Truth ${truth} · Predicted ${pred} · Count ${n}`,
+      basis: (conf: number, iou: number) => `Confidence ${conf} · IoU ${iou}`,
+      matrixDropped: "The matrix was too large to keep.",
+      hiddenClasses: (n: number) =>
+        n === 1
+          ? "1 class with no boxes is left out."
+          : `${n} classes with no boxes are left out.`,
+      wrong: "Images with the Most Mistakes",
+      wrongOf: (shown: number, total: number) => `${shown} of ${total}`,
+      noWrong: "No mistakes at Confidence 0.25.",
+      noDetail:
+        "This score was measured before curves were kept. Run Compare again to see them.",
+      imageGone: "This image is no longer in the project.",
+      boxesDropped: "Boxes weren't kept because the result was too large.",
+      openImage: "Open Image",
+      prev: "Previous Image",
+      next: "Next Image",
+      close: "Close",
+    },
   },
   scores: {
     sliceName: "Slice score",
@@ -1816,6 +1845,8 @@ export const en = {
     settings: "Inference settings",
     more: "More",
     mergeIou: "Merge IoU",
+    mergeIos: "Merge IoS",
+    mergeBy: "Merge By",
     mergeBad: "Enter a value from 0.3 to 0.9.",
     colClass: "Class",
     colCount: "Count",
@@ -2050,6 +2081,10 @@ export const en = {
     overlap: {
       name: "Overlap",
       tip: "How much neighbouring tiles share, so objects on a tile edge aren't cut in half.",
+    },
+    edgeMargin: {
+      name: "Edge Margin",
+      tip: "A box touching a tile’s inner edge within this many pixels counts as cut, and whole boxes from the neighbouring tile are kept first. 0 turns it off.",
     },
     seed: {
       name: "Seed",
