@@ -126,6 +126,34 @@ export interface SetImageItem {
   tiles: number | null;
   /** Chosen-class boxes as made, one class id per box. */
   classIds: string[];
+  width: number;
+  height: number;
+  /** Path in the set folder; null for a tiled set's train originals (tiles only). */
+  file: string | null;
+  /** Chosen-class boxes as made, on the original. */
+  boxes: SetBox[];
+  /** Used tiles in tile order; null when not tiled. */
+  tileList: SetTile[] | null;
+}
+
+/** A box as written, 0..1 of its image or tile, top-left corner. */
+export interface SetBox {
+  classId: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** A used tile: its place in the original (px), file and boxes as written. */
+export interface SetTile {
+  idx: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  file: string;
+  boxes: SetBox[];
 }
 
 export interface Candidate {

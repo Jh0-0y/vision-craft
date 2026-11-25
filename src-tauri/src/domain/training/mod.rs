@@ -16,7 +16,8 @@ use crate::domain::dataset::{new_id, now_ms};
 use crate::domain::labeling;
 use crate::shared::error::{AppError, AppResult};
 use model::{
-    Candidate, ClassCount, ClassNo, SideCounts, Split, TileCounts, TileInput, TileSettings,
+    Candidate, ClassCount, ClassNo, SetBox, SetTile, SideCounts, Split, TileCounts, TileInput,
+    TileSettings,
 };
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};
@@ -457,19 +458,86 @@ pub fn create(conn: &mut Connection, new: &NewTrainingSet) -> AppResult<Training
     repository::get(conn, &id)?.ok_or_else(|| bad("training set vanished"))
 }
 
-/// The snapshot as the read-only result view shows it: train and val lists.
+/// The snapshot as the read-only result view shows it: train and val lists, each image with its
+/// boxes and used tiles as written to the folder (same text as `files::prepare`).
 pub fn items(conn: &Connection, set_id: &str) -> AppResult<Vec<SetImageItem>> {
     let set = repository::get(conn, set_id)?.ok_or_else(|| bad("unknown training set"))?;
+    let numbers: HashMap<&str, u32> = set
+        .classes
+        .iter()
+        .map(|c| (c.class_id.as_str(), c.no))
+        .collect();
+    let mut tiles: HashMap<String, Vec<repository::TileRow>> = HashMap::new();
+    for t in repository::tile_rows(conn, set_id)?
+        .into_iter()
+        .filter(|t| t.used)
+    {
+        tiles.entry(t.image_id.clone()).or_default().push(t);
+    }
     let mut items = repository::set_items(conn, set_id, set.tile.is_some())?;
     // Both lists are in image order, one row per image.
-    for (item, img) in items.iter_mut().zip(repository::set_images(conn, set_id)?) {
-        item.class_ids = img
-            .class_ids
-            .into_iter()
-            .filter(|c| set.classes.iter().any(|k| k.class_id == *c))
-            .collect();
+    for (item, r) in items.iter_mut().zip(repository::build_rows(conn, set_id)?) {
+        let ext = files::ext_of(&r.file);
+        let shapes = labeling::shapes_at(conn, &r.image_id, r.rev)?;
+        let label = files::label_text(&shapes, &numbers, r.width, r.height)?;
+        item.boxes = boxes_of(&label, &set.classes);
+        item.class_ids = item.boxes.iter().map(|b| b.class_id.clone()).collect();
+        (item.width, item.height) = (r.width, r.height);
+        item.file = match (set.tile, r.split.as_str()) {
+            (None, split) => Some(format!("images/{split}/{}.{ext}", r.image_id)),
+            (Some(_), "val") => Some(format!("images/{}/{}.{ext}", files::FULL_VAL, r.image_id)),
+            (Some(_), _) => None,
+        };
+        item.tile_list = set.tile.map(|t| {
+            tiles
+                .remove(&r.image_id)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|u| SetTile {
+                    idx: u.idx,
+                    x: u.tile.x,
+                    y: u.tile.y,
+                    w: u.tile.w,
+                    h: u.tile.h,
+                    file: format!(
+                        "images/{}/{}_{}.{}",
+                        r.split,
+                        r.image_id,
+                        u.idx,
+                        if u.whole { ext.as_str() } else { "png" }
+                    ),
+                    boxes: boxes_of(
+                        &tiling::tile_label(&label, r.width, r.height, u.tile, t.keep_pct),
+                        &set.classes,
+                    ),
+                })
+                .collect()
+        });
     }
     Ok(items)
+}
+
+/// YOLO lines back to boxes with their class ids (top-left corner, 0..1).
+fn boxes_of(txt: &str, classes: &[ClassNo]) -> Vec<SetBox> {
+    txt.lines()
+        .filter_map(|l| {
+            let v: Vec<f64> = l
+                .split_whitespace()
+                .filter_map(|s| s.parse().ok())
+                .collect();
+            let [no, cx, cy, w, h] = v[..] else {
+                return None;
+            };
+            let c = classes.iter().find(|c| f64::from(c.no) == no)?;
+            Some(SetBox {
+                class_id: c.class_id.clone(),
+                x: cx - w / 2.0,
+                y: cy - h / 2.0,
+                w,
+                h,
+            })
+        })
+        .collect()
 }
 
 fn tile_counts(conn: &Connection, set_id: &str) -> AppResult<[TileCounts; 2]> {
@@ -1229,6 +1297,231 @@ mod tests {
         }
     }
 
+    #[test]
+    fn items_carry_boxes_and_files_as_written() {
+        let mut e = env();
+        mixed(&mut e);
+        let n = car_only(&e, None);
+        let set = create(&mut e.conn, &n).unwrap();
+        let all = items(&e.conn, &set.id).unwrap();
+        let c = all.iter().find(|i| i.image_id == "c00").unwrap();
+        let side = if c.split == Split::Val {
+            "val"
+        } else {
+            "train"
+        };
+        // The bus box is not in a car-only set; the car box is at (1,1) 5×5 on a 100×50 image.
+        assert_eq!(
+            c.file.as_deref(),
+            Some(format!("images/{side}/c00.png").as_str())
+        );
+        assert_eq!((c.width, c.height, c.tile_list.is_none()), (100, 50, true));
+        assert_eq!(c.boxes.len(), 1);
+        let b = &c.boxes[0];
+        assert_eq!(b.class_id, e.car);
+        assert!((b.x - 0.01).abs() < 1e-6 && (b.y - 0.02).abs() < 1e-6);
+        assert!((b.w - 0.05).abs() < 1e-6 && (b.h - 0.1).abs() < 1e-6);
+        assert_eq!(c.class_ids, vec![e.car.clone()]);
+    }
+
+    /// `VC_WS_COPY=<copy of a real workspace> VC_DUMP=<out.json> cargo test real_training_numbers
+    /// -- --ignored --nocapture`: makes four sets on the copy (plain, tiled, tiled with
+    /// Background, plain with Background), checks what Rust hands the screen against counts taken
+    /// straight from the tables, and writes the command answers for the screen harness.
+    #[test]
+    #[ignore]
+    fn real_training_numbers() {
+        use serde_json::{Value, json};
+        let dir = std::path::PathBuf::from(std::env::var("VC_WS_COPY").unwrap());
+        let ws = crate::domain::workspace::open_existing(&dir).unwrap();
+        let mut conn = ws.conn.lock().unwrap();
+        let ds: String = conn
+            .query_row(
+                "SELECT value FROM workspace WHERE key = 'dataset_id'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let class_ids: Vec<String> = labeling::classes(&conn, &ds)
+            .unwrap()
+            .into_iter()
+            .map(|c| c.id)
+            .collect();
+        let tile = TileInput {
+            size: 640,
+            overlap_pct: 20,
+        };
+        let auto = |pct| {
+            Some(model::Background {
+                picked: Vec::new(),
+                auto_fill: true,
+                auto_pct: pct,
+            })
+        };
+        let configs = [
+            ("p10c plain", None, None),
+            ("p10c tile", Some(tile), None),
+            ("p10c tile bg30", Some(tile), auto(30)),
+            ("p10c plain bg30", None, auto(30)),
+        ];
+        let mut previews = Vec::new();
+        for (name, tile, background) in configs {
+            let n = NewTrainingSet {
+                name: name.into(),
+                dataset_id: ds.clone(),
+                seed: 4821,
+                val_pct: 20,
+                class_ids: class_ids.clone(),
+                background,
+                tile,
+                bg_warn_pct: 50,
+                reviewed_only: true,
+            };
+            let pv = preview(&conn, &n).unwrap();
+            let set = create(&mut conn, &n).unwrap();
+            let s = summary(&conn, &set.id).unwrap();
+            // The sheet's numbers are the made set's numbers.
+            if let (Some(t), Some(v)) = (&s.train_tiles, &s.val_tiles) {
+                assert_eq!(pv.training + pv.picked + pv.auto, t.used + v.used, "{name}");
+                assert_eq!(pv.picked + pv.auto, t.empty + v.empty, "{name}");
+            } else {
+                assert_eq!(pv.training, s.train.with_boxes + s.val.with_boxes, "{name}");
+                assert_eq!(
+                    pv.picked + pv.auto,
+                    s.train.background + s.val.background,
+                    "{name}"
+                );
+            }
+            println!("{name}: preview {pv:?}");
+            previews.push(
+                json!({ "tile": tile.map(|t| json!({"size": t.size, "overlapPct": t.overlap_pct})),
+                "background": n.background, "preview": pv }),
+            );
+        }
+        let list = manage::list(&conn, &ws.root).unwrap();
+        let q = |sql: &str, id: &str| -> u32 { conn.query_row(sql, [id], |r| r.get(0)).unwrap() };
+        let mut summaries = serde_json::Map::new();
+        let mut all_items = serde_json::Map::new();
+        for it in &list {
+            let id = it.set.id.as_str();
+            let s = summary(&conn, id).unwrap();
+            let items = items(&conn, id).unwrap();
+            let img = |split: &str, bg: bool| {
+                q(
+                    &format!(
+                        "SELECT count(*) FROM training_set_images WHERE set_id = ?1 AND split = '{split}' AND bg IS {}NULL",
+                        if bg { "NOT " } else { "" }
+                    ),
+                    id,
+                )
+            };
+            let boxes = |split: &str| {
+                q(&format!("SELECT count(*) FROM training_set_images s JOIN annotations a ON a.image_id = s.image_id AND a.rev = s.rev
+                     WHERE s.set_id = ?1 AND s.split = '{split}'
+                       AND a.class_id IN (SELECT value ->> '$.classId' FROM json_each((SELECT classes FROM training_sets WHERE id = ?1)))"), id)
+            };
+            let tiles = |split: &str, extra: &str| {
+                q(&format!("SELECT count(*) FROM training_set_tiles t JOIN training_set_images s USING (set_id, image_id)
+                     WHERE t.set_id = ?1 AND s.split = '{split}' AND t.used = 1 {extra}"), id)
+            };
+            for (split, side) in [("train", &s.train), ("val", &s.val)] {
+                assert_eq!(
+                    side.images,
+                    img(split, false) + img(split, true),
+                    "{id} {split} images"
+                );
+                assert_eq!(side.background, img(split, true), "{id} {split} background");
+                assert_eq!(side.boxes, boxes(split), "{id} {split} boxes");
+            }
+            assert_eq!(
+                (it.train_images, it.val_images),
+                (s.train.images, s.val.images)
+            );
+            let item_boxes: usize = items.iter().map(|i| i.boxes.len()).sum();
+            assert_eq!(item_boxes as u32, s.train.boxes + s.val.boxes);
+            if let (Some(t), Some(v)) = (&s.train_tiles, &s.val_tiles) {
+                assert_eq!(t.used, tiles("train", ""), "{id} train tiles");
+                assert_eq!(v.used, tiles("val", ""), "{id} val tiles");
+                assert_eq!(t.empty, tiles("train", "AND t.boxes = 0"));
+                assert_eq!(v.empty, tiles("val", "AND t.boxes = 0"));
+                assert_eq!(it.tiles, Some(t.used + v.used));
+                assert_eq!(it.background, t.empty + v.empty);
+                let listed: usize = items
+                    .iter()
+                    .map(|i| i.tile_list.as_ref().unwrap().len())
+                    .sum();
+                assert_eq!(listed as u32, t.used + v.used);
+                // 1920×1080, 640 with 20 % overlap: stride 512, x 0 512 1024 1280, y 0 440 (by hand).
+                let all: u32 = q(
+                    "SELECT count(*) FROM training_set_tiles WHERE set_id = ?1",
+                    id,
+                );
+                assert_eq!(all, 8 * (s.train.images + s.val.images));
+                let xs: Vec<u32> = conn
+                    .prepare(
+                        "SELECT DISTINCT x FROM training_set_tiles WHERE set_id = ?1 ORDER BY 1",
+                    )
+                    .unwrap()
+                    .query_map([id], |r| r.get(0))
+                    .unwrap()
+                    .collect::<Result<_, _>>()
+                    .unwrap();
+                let ys: Vec<u32> = conn
+                    .prepare(
+                        "SELECT DISTINCT y FROM training_set_tiles WHERE set_id = ?1 ORDER BY 1",
+                    )
+                    .unwrap()
+                    .query_map([id], |r| r.get(0))
+                    .unwrap()
+                    .collect::<Result<_, _>>()
+                    .unwrap();
+                assert_eq!((xs, ys), (vec![0, 512, 1024, 1280], vec![0, 440]));
+                println!(
+                    "{} ({}): train {} tiles (bg {}), val {} tiles (bg {}), boxes {}, originals {}",
+                    it.set.name,
+                    id,
+                    t.used,
+                    t.empty,
+                    v.used,
+                    v.empty,
+                    s.train.boxes + s.val.boxes,
+                    s.train.images + s.val.images
+                );
+            } else {
+                assert_eq!(it.background, s.train.background + s.val.background);
+                println!(
+                    "{} ({}): train {} (bg {}), val {} (bg {}), boxes {}",
+                    it.set.name,
+                    id,
+                    s.train.images,
+                    s.train.background,
+                    s.val.images,
+                    s.val.background,
+                    s.train.boxes + s.val.boxes
+                );
+            }
+            summaries.insert(id.into(), serde_json::to_value(&s).unwrap());
+            all_items.insert(id.into(), serde_json::to_value(&items).unwrap());
+        }
+        if let Ok(out) = std::env::var("VC_DUMP") {
+            let dump: Value = json!({
+                "datasets": crate::domain::dataset::list(&conn).unwrap(),
+                "datasetId": ds,
+                "images": crate::domain::dataset::images(&conn, &ds, "").unwrap(),
+                "classes": labeling::classes(&conn, &ds).unwrap(),
+                "sets": list,
+                "summaries": summaries,
+                "items": all_items,
+                "previews": previews,
+            });
+            std::fs::write(out, serde_json::to_vec_pretty(&dump).unwrap()).unwrap();
+        }
+    }
+
+    fn objects_of(items: &[SetImageItem]) -> Vec<&SetImageItem> {
+        items.iter().filter(|i| i.background.is_none()).collect()
+    }
+
     fn kinds(conn: &Connection, set: &str) -> Vec<(String, Option<String>)> {
         items(conn, set)
             .unwrap()
@@ -1446,6 +1739,28 @@ mod tests {
         );
         // Only chosen-class boxes as of the snapshot; Background has none.
         assert!(p.class_ids.is_empty());
+        // The tiles as written: files where `files::prepare` puts them, boxes the tile's labels.
+        let pt = p.tile_list.as_ref().unwrap();
+        assert_eq!(pt.len(), 8);
+        let side = if p.split == Split::Val {
+            "val"
+        } else {
+            "train"
+        };
+        assert_eq!(pt[0].file, format!("images/{side}/p_{}.png", pt[0].idx));
+        assert!(pt.iter().all(|t| t.boxes.is_empty()));
+        assert_eq!(p.file.is_some(), p.split == Split::Val);
+        for i in &objects_of(&items) {
+            let tl = i.tile_list.as_ref().unwrap();
+            assert_eq!(tl.len() as u32, i.tiles.unwrap());
+            assert_eq!(i.boxes.len(), i.class_ids.len());
+            let mut tb = tl.iter().flat_map(|t| &t.boxes);
+            assert!(
+                tb.clone().count() > 0,
+                "an object image has a tile with a box"
+            );
+            assert!(tb.all(|b| b.x >= -1e-9 && b.y >= -1e-9 && b.x + b.w <= 1.0 + 1e-6));
+        }
         let objects: Vec<_> = items.iter().filter(|i| i.background.is_none()).collect();
         assert!(!objects.is_empty());
         assert!(

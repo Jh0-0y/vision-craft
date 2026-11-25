@@ -840,6 +840,15 @@ export const ko: Dict = {
       image: "이미지",
       asMade: "만든 때의 라벨 그대로입니다(지금 라벨을 고쳐도 안 바뀜).",
       openOriginal: "원본 열기",
+      tile: "타일",
+      tileName: (name: string, idx: number) =>
+        `${name} · t${String(idx + 1).padStart(2, "0")}`,
+      original: "원본",
+      originalAll: "원본: 전체",
+      originalOf: (name: string) => `원본: ${name}`,
+      tileWhere: (name: string, overlap: number | null) =>
+        `원본 ${name} 안의 자리(굵은 칸).` +
+        (overlap ? ` 이웃 칸과 ${overlap}% 겹침` : ""),
     },
     built: "만들었습니다",
     buildFailed: (name: string) => `${name}을(를) 만들지 못했습니다`,

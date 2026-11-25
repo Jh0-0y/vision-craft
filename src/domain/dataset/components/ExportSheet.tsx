@@ -35,6 +35,7 @@ export default function ExportSheet({
   reviewed,
   selectedIds,
   sets,
+  initialSetId,
   onClose,
 }: Readonly<{
   session: string;
@@ -44,15 +45,17 @@ export default function ExportSheet({
   reviewed: number;
   selectedIds: string[];
   sets: SetItem[];
+  /** Opened from a training set (UI-34 Export…): Images = Training Set with it chosen. */
+  initialSetId?: string;
   onClose: () => void;
 }>) {
   // hooks
   const { t } = useI18n();
   const notify = useStore((s) => s.notify);
   const [kind, setKind] = useState<Kind>(
-    selectedIds.length > 1 ? "selected" : "reviewed",
+    initialSetId ? "set" : selectedIds.length > 1 ? "selected" : "reviewed",
   );
-  const [setId, setSetId] = useState(sets[0]?.set.id ?? "");
+  const [setId, setSetId] = useState(initialSetId ?? sets[0]?.set.id ?? "");
   const [split, setSplit] = useState(true);
   const [format, setFormat] = useState<ExportFormat>("zip");
   /** Classes turned off; the rest are written, in the list's order. */

@@ -175,6 +175,15 @@ pub(crate) fn label_text(
     Ok(out)
 }
 
+/// The original's extension, as its copy in the set folder keeps it.
+pub(crate) fn ext_of(file: &str) -> String {
+    Path::new(file)
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("png")
+        .to_owned()
+}
+
 pub fn prepare(conn: &Connection, root: &Path, set_id: &str) -> AppResult<Prepared> {
     let set = repository::get(conn, set_id)?
         .ok_or_else(|| AppError::InvalidInput("unknown training set".into()))?;
@@ -196,11 +205,7 @@ pub fn prepare(conn: &Connection, root: &Path, set_id: &str) -> AppResult<Prepar
     let mut bytes = 0;
     for r in repository::build_rows(conn, set_id)? {
         let src = resolve_inside(root, &r.file)?;
-        let ext = src
-            .extension()
-            .and_then(|e| e.to_str())
-            .unwrap_or("png")
-            .to_owned();
+        let ext = ext_of(&r.file);
         let shapes = labeling::shapes_at(conn, &r.image_id, r.rev)?;
         let label = label_text(&shapes, &numbers, r.width, r.height)?;
         if set.tile.is_some() && r.split == "val" {

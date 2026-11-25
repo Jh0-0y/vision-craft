@@ -862,6 +862,15 @@ export const en = {
       asMade:
         "Labels as they were when it was made (later edits don't change it).",
       openOriginal: "Open Original",
+      tile: "Tile",
+      tileName: (name: string, idx: number) =>
+        `${name} · t${String(idx + 1).padStart(2, "0")}`,
+      original: "Original",
+      originalAll: "Original: All",
+      originalOf: (name: string) => `Original: ${name}`,
+      tileWhere: (name: string, overlap: number | null): string =>
+        `Where it sits in ${name} (bold).` +
+        (overlap ? ` Overlaps its neighbors by ${overlap}%` : ""),
     },
     built: "Training data made",
     buildFailed: (name: string) => `Couldn't make ${name}`,

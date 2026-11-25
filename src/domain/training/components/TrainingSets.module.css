@@ -827,3 +827,54 @@
     width: 220px;
   }
 }
+
+/* UI-34·35 result view: a picture (or a tile of it) at its own shape with its boxes. */
+.pic {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+}
+
+.pic img {
+  position: absolute;
+  max-width: none;
+  border-radius: 0;
+  object-fit: fill;
+}
+
+/* Boxes: class colour outline, no tag (UI-34). */
+.tb {
+  position: absolute;
+  border: var(--border-strong-width) solid var(--c, var(--accent));
+  border-radius: var(--radius-xs);
+}
+
+/* Tile thumbnails are square (UI-35). */
+.square .pkImg {
+  aspect-ratio: 1 / 1;
+}
+
+/* Where the tile sits in its original: the others faint, this one bold. */
+.tm,
+.tmOn {
+  position: absolute;
+  outline: var(--border-width) solid var(--on-accent);
+  outline-offset: calc(var(--border-width) * -1);
+  opacity: 0.7;
+}
+
+.tmOn {
+  z-index: 1;
+  outline: var(--border-strong-width) solid var(--accent);
+  outline-offset: calc(var(--border-strong-width) * -1);
+  background: var(--accent-soft);
+  opacity: 0.9;
+}
+
+.path {
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono);
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line-height);
+}

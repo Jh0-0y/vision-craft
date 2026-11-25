@@ -6,7 +6,10 @@ import { useImages } from "@/domain/dataset/queries/dataset";
 import type { LabelClass } from "@/domain/labeling/apis/labeling.dto";
 import { swatch } from "@/domain/labeling/components/ClassPanel";
 import type {
+  SetBox,
+  SetImageItem,
   SetItem,
+  SetTile,
   Split,
   TileProgress,
 } from "@/domain/training/apis/training.dto";
@@ -26,6 +29,96 @@ import { canBuild, isBanner, missingInVal } from "@/utils/trainingSet";
 
 const windows = navigator.userAgent.includes("Windows");
 type Kind = "all" | "objects" | "background";
+/** One thumbnail: an image, or one used tile of it when the set is tiled. */
+interface Entry {
+  key: string;
+  item: SetImageItem;
+  tile: SetTile | null;
+  boxes: SetBox[];
+  background: boolean;
+}
+interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** An image (or the `crop` of it) at its own shape with its boxes. `cell` is the width / height
+ * of the box it sits in (centered, letterboxed); without it the picture takes the full width. */
+function Pic({
+  src,
+  width,
+  height,
+  crop,
+  boxes,
+  colorOf,
+  cell,
+  children,
+}: Readonly<{
+  src: string;
+  width: number;
+  height: number;
+  crop?: Rect;
+  boxes: SetBox[];
+  colorOf: (classId: string) => number | undefined;
+  cell?: number;
+  children?: React.ReactNode;
+}>) {
+  const c = crop ?? { x: 0, y: 0, w: width, h: height };
+  const ar = c.w / c.h;
+  const pct = (n: number) => `${n * 100}%`;
+  const frame: React.CSSProperties =
+    cell === undefined
+      ? { width: "100%", aspectRatio: `${c.w} / ${c.h}` }
+      : ar > cell
+        ? {
+            position: "absolute",
+            inset: 0,
+            margin: "auto",
+            width: "100%",
+            height: pct(cell / ar),
+          }
+        : {
+            position: "absolute",
+            inset: 0,
+            margin: "auto",
+            height: "100%",
+            width: pct(ar / cell),
+          };
+  return (
+    <span className={styles.pic} style={frame}>
+      <img
+        alt=""
+        loading="lazy"
+        src={src}
+        style={{
+          width: pct(width / c.w),
+          height: pct(height / c.h),
+          left: pct(-c.x / c.w),
+          top: pct(-c.y / c.h),
+        }}
+      />
+      {boxes.map((b, i) => {
+        const color = colorOf(b.classId);
+        return (
+          <i
+            key={i}
+            className={styles.tb}
+            style={{
+              ...(color !== undefined ? swatch(color) : {}),
+              left: pct(b.x),
+              top: pct(b.y),
+              width: pct(b.w),
+              height: pct(b.h),
+            }}
+          />
+        );
+      })}
+      {children}
+    </span>
+  );
+}
 
 /** UI-34·35: what went into a set when it was made. Read only; Duplicate is the way to change it. */
 export default function SetDetail({
@@ -39,6 +132,7 @@ export default function SetDetail({
   onOpenTraining,
   onOpenOriginal,
   onBuildAgain,
+  onExport,
 }: Readonly<{
   session: string;
   item: SetItem;
@@ -51,6 +145,7 @@ export default function SetDetail({
   onOpenTraining: () => void;
   onOpenOriginal: (imageId: string) => void;
   onBuildAgain: () => void;
+  onExport: () => void;
 }>) {
   const { t, locale } = useI18n();
   const ts = t.trainingSets;
@@ -71,6 +166,8 @@ export default function SetDetail({
   const [kind, setKind] = useState<Kind>("all");
   const [classId, setClassId] = useState("");
   const [picked, setPicked] = useState<string | null>(null);
+  /** Tiled sets: the original whose tiles are shown ("" = all). */
+  const [original, setOriginal] = useState("");
   const ready = set.files === "ready";
 
   const head = (
@@ -84,8 +181,11 @@ export default function SetDetail({
         {ts.readOnly}
       </Badge>
       <span className={styles.sp} />
-      {/* shortcut: no export command yet; the save dialog comes with it (designer/PM). */}
-      <Button icon="download" disabled>
+      <Button
+        icon="download"
+        disabled={set.files === "building"}
+        onClick={onExport}
+      >
         {ts.export}
       </Button>
       <Button icon="copy" disabled={!ready} onClick={onDuplicate}>
@@ -127,15 +227,43 @@ export default function SetDetail({
   }
 
   const building = set.files === "building";
-  const sideCount = (s: Split) => items.filter((i) => i.split === s).length;
-  const shown = items.filter(
-    (i) =>
-      i.split === split &&
-      (kind === "all" ||
-        (kind === "objects" ? i.background === null : i.background !== null)) &&
-      (classId === "" || i.classIds.includes(classId)),
+  // Tiled sets are looked at tile by tile: counts, filters and thumbnails (UI-35).
+  const entries: Entry[] = items.flatMap((item): Entry[] =>
+    item.tileList
+      ? item.tileList.map((tile) => ({
+          key: `${item.imageId}_${tile.idx}`,
+          item,
+          tile,
+          boxes: tile.boxes,
+          background: tile.boxes.length === 0,
+        }))
+      : [
+          {
+            key: item.imageId,
+            item,
+            tile: null,
+            boxes: item.boxes,
+            background: item.background !== null,
+          },
+        ],
   );
-  const current = shown.find((i) => i.imageId === picked) ?? null;
+  const sideCount = (s: Split) =>
+    entries.filter((e) => e.item.split === s).length;
+  const originals = tiled
+    ? items.filter((i) => i.split === split && (i.tileList?.length ?? 0) > 0)
+    : [];
+  const shown = entries.filter(
+    (e) =>
+      e.item.split === split &&
+      (original === "" || e.item.imageId === original) &&
+      (kind === "all" || (kind === "objects") !== e.background) &&
+      (classId === "" || e.boxes.some((b) => b.classId === classId)),
+  );
+  const current = shown.find((e) => e.key === picked) ?? null;
+  const nameOfEntry = (e: Entry) => {
+    const name = nameOf.get(e.item.imageId) ?? "";
+    return e.tile ? dt.tileName(stem(name), e.tile.idx) : name;
+  };
   const missing = summary ? missingInVal(summary.warnings) : new Set<string>();
   const className = (id: string) =>
     set.classes.find((c) => c.classId === id)?.name ?? id;
@@ -262,7 +390,10 @@ export default function SetDetail({
           <Segmented<Split>
             label={dt.split}
             value={split}
-            onChange={setSplit}
+            onChange={(s) => {
+              setSplit(s);
+              setOriginal("");
+            }}
             options={[
               { value: "train", label: `train ${fmt(sideCount("train"))}` },
               { value: "val", label: `val ${fmt(sideCount("val"))}` },
@@ -287,41 +418,64 @@ export default function SetDetail({
               </option>
             ))}
           </Select>
+          {tiled && (
+            <Select
+              aria-label={dt.original}
+              className={original ? styles.on : undefined}
+              value={original}
+              onChange={(e) => setOriginal(e.target.value)}
+            >
+              <option value="">{dt.originalAll}</option>
+              {originals.map((i) => (
+                <option key={i.imageId} value={i.imageId}>
+                  {dt.originalOf(nameOf.get(i.imageId) ?? i.imageId)}
+                </option>
+              ))}
+            </Select>
+          )}
         </div>
         <div className={styles.rmain}>
           {shown.length === 0 ? (
             <EmptyState icon="filter" title={dt.noMatch} />
           ) : (
-            <ul className={styles.pkgrid} aria-label={dt.split}>
-              {shown.map((i) => (
-                <li key={i.imageId}>
+            <ul
+              className={`${styles.pkgrid} ${tiled ? styles.square : ""}`}
+              aria-label={dt.split}
+            >
+              {shown.map((e) => (
+                <li key={e.key}>
                   <button
                     type="button"
-                    className={`${styles.pk} ${styles.rthumb} ${picked === i.imageId ? styles.pkOn : ""}`}
-                    aria-pressed={picked === i.imageId}
-                    onClick={() => setPicked(i.imageId)}
-                    onDoubleClick={() => onOpenOriginal(i.imageId)}
+                    className={`${styles.pk} ${styles.rthumb} ${picked === e.key ? styles.pkOn : ""}`}
+                    aria-pressed={picked === e.key}
+                    onClick={() => setPicked(e.key)}
+                    onDoubleClick={() => onOpenOriginal(e.item.imageId)}
                   >
                     <span className={styles.pkImg}>
-                      <img
-                        alt=""
-                        loading="lazy"
-                        src={mediaUrl(session, i.imageId, {
+                      <Pic
+                        src={mediaUrl(session, e.item.imageId, {
                           thumb: true,
                           windows,
                         })}
+                        width={e.item.width}
+                        height={e.item.height}
+                        crop={e.tile ?? undefined}
+                        boxes={e.boxes}
+                        colorOf={colorOf}
+                        cell={tiled ? 1 : 4 / 3}
                       />
-                      {i.background !== null && (
+                      {e.background && (
                         <span className={styles.rbadge}>
                           <Badge tone="neutral">Background</Badge>
                         </span>
                       )}
                     </span>
                     <span className={styles.pkName}>
-                      {nameOf.get(i.imageId) ?? ""}
-                      {i.background === null &&
-                        ` · ${dt.boxN(i.classIds.length)}`}
-                      {i.tiles !== null && ` · ${dt.tilesN(i.tiles)}`}
+                      {nameOfEntry(e)}
+                      {!e.background && ` · ${dt.boxN(e.boxes.length)}`}
+                      {!e.tile &&
+                        e.item.tiles !== null &&
+                        ` · ${dt.tilesN(e.item.tiles)}`}
                     </span>
                   </button>
                 </li>
@@ -329,19 +483,67 @@ export default function SetDetail({
             </ul>
           )}
           {current && (
-            <aside className={styles.rpanel} aria-label={dt.image}>
-              <img
-                alt=""
-                src={mediaUrl(session, current.imageId, {
+            <aside
+              className={styles.rpanel}
+              aria-label={current.tile ? dt.tile : dt.image}
+            >
+              <Pic
+                // shortcut: the 320 px thumbnail, also for tiles (soft when a tile is a small part of a big original); the full image if people ask.
+                src={mediaUrl(session, current.item.imageId, {
                   thumb: true,
                   windows,
                 })}
+                width={current.item.width}
+                height={current.item.height}
+                crop={current.tile ?? undefined}
+                boxes={current.boxes}
+                colorOf={colorOf}
               />
-              <span className={styles.rlabel}>{dt.image}</span>
-              <b className={styles.ellipsis}>
-                {nameOf.get(current.imageId) ?? ""}
-              </b>
-              {current.classIds.length > 0 && (
+              <span className={styles.rlabel}>
+                {current.tile ? dt.tile : dt.image}
+              </span>
+              <b className={styles.ellipsis}>{nameOfEntry(current)}</b>
+              {(current.tile?.file ?? current.item.file) && (
+                <span className={`${styles.path} ${styles.muted}`}>
+                  {current.tile?.file ?? current.item.file}
+                </span>
+              )}
+              {current.tile && (
+                <>
+                  <Pic
+                    src={mediaUrl(session, current.item.imageId, {
+                      thumb: true,
+                      windows,
+                    })}
+                    width={current.item.width}
+                    height={current.item.height}
+                    boxes={[]}
+                    colorOf={colorOf}
+                  >
+                    {current.item.tileList?.map((t) => (
+                      <i
+                        key={t.idx}
+                        className={
+                          t.idx === current.tile!.idx ? styles.tmOn : styles.tm
+                        }
+                        style={{
+                          left: `${(t.x / current.item.width) * 100}%`,
+                          top: `${(t.y / current.item.height) * 100}%`,
+                          width: `${(t.w / current.item.width) * 100}%`,
+                          height: `${(t.h / current.item.height) * 100}%`,
+                        }}
+                      />
+                    ))}
+                  </Pic>
+                  <span className={styles.help}>
+                    {dt.tileWhere(
+                      nameOf.get(current.item.imageId) ?? "",
+                      set.tile?.overlapPct ?? null,
+                    )}
+                  </span>
+                </>
+              )}
+              {current.boxes.length > 0 && (
                 <table className={styles.rtab}>
                   <thead>
                     <tr>
@@ -353,7 +555,7 @@ export default function SetDetail({
                     {set.classes
                       .map((c) => ({
                         c,
-                        n: current.classIds.filter((x) => x === c.classId)
+                        n: current.boxes.filter((b) => b.classId === c.classId)
                           .length,
                       }))
                       .filter((x) => x.n > 0)
@@ -371,7 +573,7 @@ export default function SetDetail({
                               />
                               <span
                                 className={
-                                  current.split === "val" &&
+                                  current.item.split === "val" &&
                                   missing.has(c.classId)
                                     ? styles.warnc
                                     : undefined
@@ -388,7 +590,7 @@ export default function SetDetail({
                 </table>
               )}
               <span className={styles.help}>{dt.asMade}</span>
-              <Button onClick={() => onOpenOriginal(current.imageId)}>
+              <Button onClick={() => onOpenOriginal(current.item.imageId)}>
                 {dt.openOriginal}
               </Button>
             </aside>
@@ -398,3 +600,6 @@ export default function SetDetail({
     </div>
   );
 }
+
+/** File name without its extension ("IMG_4811.jpg" → "IMG_4811"). */
+const stem = (name: string) => name.replace(/\.[^.]+$/, "");

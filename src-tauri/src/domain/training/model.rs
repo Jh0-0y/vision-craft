@@ -166,7 +166,7 @@ pub struct Summary {
 }
 
 /// One image of a built set's snapshot, for the read-only result view (ADR-012 decision 11-2).
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct SetImageItem {
     pub image_id: String,
@@ -177,6 +177,39 @@ pub struct SetImageItem {
     pub tiles: Option<u32>,
     /// Classes of its chosen-class boxes as they were when the set was made, one per box.
     pub class_ids: Vec<String>,
+    pub width: u32,
+    pub height: u32,
+    /// Where the original sits in the set folder (`images/train/<id>.jpg`); `None` for a tiled
+    /// set's train originals, which go in as tiles only.
+    pub file: Option<String>,
+    /// The chosen-class boxes as made, on the original.
+    pub boxes: Vec<SetBox>,
+    /// The tiles that go into the folder, in tile order; `None` when not tiled.
+    pub tile_list: Option<Vec<SetTile>>,
+}
+
+/// A box as written to the set, 0..1 of its image (or tile), top-left corner.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SetBox {
+    pub class_id: String,
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
+/// A used tile: where it sits in the original (px), its file and its boxes as written.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SetTile {
+    pub idx: u32,
+    pub x: u32,
+    pub y: u32,
+    pub w: u32,
+    pub h: u32,
+    pub file: String,
+    pub boxes: Vec<SetBox>,
 }
 
 /// Numbers the sheet shows before a set is made: what the chosen classes give, the Background

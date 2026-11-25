@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import { Menu } from "@tauri-apps/api/menu";
 
+import ExportSheet from "@/domain/dataset/components/ExportSheet";
 import NewSetSheet from "@/domain/training/components/NewSetSheet";
 import SetDetail from "@/domain/training/components/SetDetail";
 import styles from "@/domain/training/components/TrainingSets.module.css";
@@ -97,6 +98,8 @@ export default function TrainingSetsPage({
   const [checking, setChecking] = useState(false);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
+  /** The set the Export sheet (UI-19) opens with. */
+  const [exporting, setExporting] = useState<string | null>(null);
   /** Sets whose result was opened: their "new" chip goes. */
   const [seen, setSeen] = useState<Set<string>>(new Set());
   const [now] = useState(() => Date.now());
@@ -223,8 +226,12 @@ export default function TrainingSetsPage({
           enabled: item.set.files === "ready",
           action: onStartTraining,
         },
-        // shortcut: no export command yet; the save dialog comes with it (designer/PM).
-        { id: "export", text: ts.export, enabled: false },
+        {
+          id: "export",
+          text: ts.export,
+          enabled: !busy,
+          action: () => setExporting(item.set.id),
+        },
         {
           id: "dup",
           text: ts.duplicate,
@@ -297,6 +304,7 @@ export default function TrainingSetsPage({
         onOpenTraining={onOpenTraining}
         onOpenOriginal={onOpenOriginal}
         onBuildAgain={() => buildAgain(current)}
+        onExport={() => setExporting(current.set.id)}
       />
     );
   } else if (!isLoading && sets.length === 0) {
@@ -612,6 +620,18 @@ export default function TrainingSetsPage({
               </Button>
             </>
           }
+        />
+      )}
+      {exporting && (
+        <ExportSheet
+          session={session}
+          datasetId={dataset.id}
+          classes={classes}
+          reviewed={reviewed}
+          selectedIds={[]}
+          sets={sets}
+          initialSetId={exporting}
+          onClose={() => setExporting(null)}
         />
       )}
     </div>
