@@ -4,7 +4,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
   cancelImport,
+  chooseDataset,
   createDataset,
+  getProject,
   hideImages,
   importDropped,
   importYolo,
@@ -19,6 +21,7 @@ import type {
   Dataset,
   ImageItem,
   ImportEvent,
+  Project,
   YoloPreview,
 } from "@/domain/dataset/apis/dataset.dto";
 import { IMPORT_EVENT } from "@/domain/dataset/apis/dataset.dto";
@@ -37,6 +40,28 @@ export function useDatasets(session: string) {
   });
 
   return { datasets: data ?? [], isLoading };
+}
+
+export function useProject(session: string) {
+  const { data } = useQuery<Project>({
+    queryKey: [...datasetKey(session), "project"],
+    queryFn: getProject,
+  });
+
+  return data;
+}
+
+export function useChooseDataset(session: string) {
+  const queryClient = useQueryClient();
+
+  const { mutate, isPending } = useMutation<Dataset, AppError, string>({
+    mutationKey: ["dataset", "choose"],
+    mutationFn: chooseDataset,
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: datasetKey(session) }),
+  });
+
+  return { choose: mutate, isLoading: isPending };
 }
 
 export function useCreateDataset(session: string) {

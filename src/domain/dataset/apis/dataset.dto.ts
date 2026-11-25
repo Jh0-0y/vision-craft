@@ -11,6 +11,12 @@ export interface Dataset {
   createdAt: number;
 }
 
+/** Mirrors `Active` (dataset/active.rs): the project's one dataset, or an older workspace's
+ * datasets with data to pick from (ADR-012 decision 4). */
+export type Project =
+  | { kind: "ready"; dataset: Dataset }
+  | { kind: "choose"; candidates: Dataset[] };
+
 /** Mirrors `ImageItem`. Width and height are after EXIF orientation. */
 export interface ImageItem {
   id: string;

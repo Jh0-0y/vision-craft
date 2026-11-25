@@ -1,5 +1,6 @@
 //! Dataset domain: datasets in the open workspace and the images imported into them.
 
+pub mod active;
 pub mod commands;
 pub mod import;
 pub mod inspect;
@@ -12,7 +13,7 @@ pub use model::{Dataset, ImageItem};
 use crate::shared::error::{AppError, AppResult};
 use rusqlite::Connection;
 
-const MAX_NAME_CHARS: usize = 100;
+pub(crate) const MAX_NAME_CHARS: usize = 100;
 
 pub fn now_ms() -> i64 {
     std::time::SystemTime::now()

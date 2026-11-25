@@ -11,6 +11,7 @@ const errors = {
   NO_WORKSPACE: "no workspace",
   WORKSPACE_NOT_FOUND: "not found",
   NOT_A_WORKSPACE: "not a workspace",
+  FOLDER_EXISTS: "folder exists",
   STALE_LABELS: "stale",
   JOB_BUSY: "busy",
   FFMPEG_MISSING: "no ffmpeg",

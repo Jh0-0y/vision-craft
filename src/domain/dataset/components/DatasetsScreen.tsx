@@ -8,7 +8,6 @@ import {
 
 import { useIsMutating } from "@tanstack/react-query";
 
-import DatasetList from "@/domain/dataset/components/DatasetList";
 import styles from "@/domain/dataset/components/Datasets.module.css";
 import { useAutolabel } from "@/domain/autolabel/queries/autolabel";
 import ImageGrid from "@/domain/dataset/components/ImageGrid";
@@ -31,6 +30,7 @@ import { DROPPED_EVENT } from "@/domain/dataset/apis/dataset.dto";
 import {
   useDatasets,
   useImportDropped,
+  useProject,
 } from "@/domain/dataset/queries/dataset";
 import { useDownloads } from "@/domain/components/queries/components";
 import { copyEngineStatus } from "@/domain/engine/apis/engine";
@@ -43,10 +43,17 @@ import {
   useEngineInstall,
   useEngineStatus,
 } from "@/domain/engine/queries/engine";
-import { usePickWorkspace } from "@/domain/workspace/queries/workspace";
+import { revealProject } from "@/domain/workspace/apis/workspace";
+import NewProjectSheet from "@/domain/workspace/components/NewProjectSheet";
+import PickDataset from "@/domain/workspace/components/PickDataset";
+import {
+  useOpenProject,
+  usePickWorkspace,
+  useRecentProjects,
+  useWorkspace,
+} from "@/domain/workspace/queries/workspace";
+import { takeJustMade } from "@/domain/workspace/store/justMade";
 import ErrorAlert from "@/shared/components/error/ErrorAlert";
-import { EmptyState } from "@/shared/components/ui/Feedback";
-import Button from "@/shared/components/ui/Button";
 import Icon from "@/shared/components/ui/Icon";
 import Segmented from "@/shared/components/ui/Segmented";
 import { NotificationBell } from "@/shared/components/ui/NotificationCenter";
@@ -64,14 +71,18 @@ import { Menu } from "@tauri-apps/api/menu";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 
-/** Main window (S03): dataset list on the side, the selected dataset in the middle. */
+/** Main window: the project's one dataset (ADR-012); the project menu on top of the side. */
 export default function DatasetsScreen({
   session,
 }: Readonly<{ session: string }>) {
   // hooks
   const { t } = useI18n();
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [adding, setAdding] = useState(false);
+  const [projectSheet, setProjectSheet] = useState<"empty" | "yolo" | null>(
+    null,
+  );
+  // New Project's asks for this project's first screen (UI-03, Start from YOLO).
+  const [fresh] = useState(takeJustMade);
   const [page, setPage] = useState<"datasets" | "install">("datasets");
   const [missing, setMissing] = useState<"train" | "data" | null>(null);
   const toast = useStore((s) => s.toast);
@@ -99,7 +110,12 @@ export default function DatasetsScreen({
 
   // queries
   const { datasets } = useDatasets(session);
+  const project = useProject(session);
   const { pick } = usePickWorkspace();
+  const { open } = useOpenProject();
+  const recent = useRecentProjects();
+  const { workspace } = useWorkspace();
+  const projectPath = workspace?.kind === "open" ? workspace.path : "";
   const selected = datasets.find((d) => d.id === selectedId) ?? datasets[0];
   const dropping = useDropImport(selected?.id);
   const { runs } = useRuns(session);
@@ -180,9 +196,11 @@ export default function DatasetsScreen({
 
   useMenuEvent(MENU.importVideo, () => selected && video.pick(selected.id));
   useMenuEvent(MENU.command, (c) => {
-    if (c === "new_dataset") {
-      setAdding(true);
-    } else if (c === "change_workspace") {
+    if (c === "new_project") {
+      setProjectSheet("empty");
+    } else if (c === "start_from_yolo") {
+      setProjectSheet("yolo");
+    } else if (c === "open_project") {
       pick();
     } else if (c === "new_train_data") {
       if (!selected) return;
@@ -200,18 +218,50 @@ export default function DatasetsScreen({
     }
   });
 
-  const workspaceMenu = async () => {
+  const p = t.project;
+  const projectName = baseName(projectPath);
+  // UI-04: this project and the other recent ones, then New / Open / Start from YOLO, Reveal.
+  const projectMenu = async () => {
+    const others = recent.filter((r) => r.path !== projectPath && !r.missing);
     const menu = await Menu.new({
       items: [
+        { id: "current", text: projectName, checked: true, enabled: false },
+        ...others.map((r) => ({
+          id: `recent:${r.path}`,
+          text: r.name,
+          action: () => open(r.path),
+        })),
+        { item: "Separator" as const },
         {
-          id: "change",
-          text: t.datasets.changeWorkspace,
-          action: () => pick(),
+          id: "new",
+          text: p.newProject,
+          action: () => setProjectSheet("empty"),
+        },
+        { id: "open", text: p.openProject, action: () => pick() },
+        {
+          id: "yolo",
+          text: p.fromYolo,
+          action: () => setProjectSheet("yolo"),
+        },
+        { item: "Separator" as const },
+        {
+          id: "reveal",
+          text: navigator.userAgent.includes("Windows")
+            ? p.revealWin
+            : p.reveal,
+          action: () => void revealProject(),
         },
       ],
     });
     await menu.popup();
   };
+  // A new empty project without the engine starts at Components (UI-02), like Create Project.
+  // Decided once, on this project's first engine status (adjusted while rendering).
+  const [setupDecided, setSetupDecided] = useState(false);
+  if (!setupDecided && engine) {
+    setSetupDecided(true);
+    if (fresh.firstRun && !fresh.yolo && !engineReady) setPage("install");
+  }
 
   const dropOverlay = dropping && (
     <div className={styles.drop} role="status">
@@ -237,25 +287,16 @@ export default function DatasetsScreen({
               type="button"
               className={styles.ws}
               aria-haspopup="menu"
-              aria-label={t.datasets.workspaceMenu}
-              onClick={() => void workspaceMenu()}
+              aria-label={p.menu}
+              title={projectPath}
+              onClick={() => void projectMenu()}
             >
               <Icon name="folder" size="sm" />
-              <span>VisionCraft</span>
+              <span>{projectName}</span>
               <Icon name="chevron-down" size="sm" />
             </button>
           </div>
-          <DatasetList
-            session={session}
-            datasets={datasets}
-            selectedId={page === "datasets" ? selected?.id : undefined}
-            onSelect={(id) => {
-              setSelectedId(id);
-              setPage("datasets");
-            }}
-            adding={adding}
-            onAdding={setAdding}
-          />
+          <div className={styles.sideFill} />
           <nav className={styles.sideBottom} aria-label={t.install.nav}>
             <button
               type="button"
@@ -384,30 +425,14 @@ export default function DatasetsScreen({
               autolabel={autolabel}
               busy={busy !== null}
               onImportVideo={() => video.pick(selected.id)}
+              firstRun={fresh.firstRun}
+              startYolo={fresh.yolo}
               askAutolabel={labelAsk === selected.id}
               onAsked={() => setLabelAsk(null)}
             />
-          ) : (
-            <div className={styles.fill}>
-              {dropOverlay}
-              <EmptyState
-                icon="database-plus"
-                title={t.datasets.noDatasetsTitle}
-                text={t.datasets.empty}
-                actions={
-                  <Button
-                    variant="primary"
-                    icon="plus"
-                    onClick={() => {
-                      setAdding(true);
-                    }}
-                  >
-                    {t.datasets.newDataset}
-                  </Button>
-                }
-              />
-            </div>
-          )}
+          ) : project?.kind === "choose" ? (
+            <PickDataset session={session} candidates={project.candidates} />
+          ) : null}
           {page === "install" && dropOverlay}
           <ImportBar
             session={session}
@@ -420,6 +445,12 @@ export default function DatasetsScreen({
             onOpenInstall={() => setPage("install")}
             onAutolabel={askAutolabel}
           />
+          {projectSheet && (
+            <NewProjectSheet
+              yolo={projectSheet === "yolo"}
+              onClose={() => setProjectSheet(null)}
+            />
+          )}
           {missing && (
             <EngineMissingDialog
               reason={missing}
@@ -514,4 +545,8 @@ function useDropImport(datasetId: string | undefined) {
   }, [datasetId, importDropped]);
 
   return dropping;
+}
+
+function baseName(path: string) {
+  return path.split(/[\\/]/).filter(Boolean).pop() ?? path;
 }

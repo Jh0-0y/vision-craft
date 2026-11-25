@@ -29,3 +29,14 @@ pub enum WorkspaceStatus {
     /// The remembered folder could not be opened; `code` is an `AppError` code.
     Unavailable { path: String, code: String },
 }
+
+/// A project in the Recent list.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Recent {
+    pub path: String,
+    /// Folder name.
+    pub name: String,
+    /// The folder or its DB is gone (moved drive, deleted).
+    pub missing: bool,
+}

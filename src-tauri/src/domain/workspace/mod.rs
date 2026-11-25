@@ -5,7 +5,7 @@
 pub mod commands;
 mod model;
 
-pub use model::{Workspace, WorkspaceStatus};
+pub use model::{Recent, Workspace, WorkspaceStatus};
 
 use crate::domain::settings::repository as app_settings;
 use crate::shared::db;
@@ -19,6 +19,9 @@ pub const MEDIA_DIR: &str = "media";
 pub const THUMBS_DIR: &str = "cache/thumbs";
 /// App DB key holding the last opened workspace path.
 const LAST_PATH_KEY: &str = "workspace_path";
+/// App DB key holding opened workspace paths, newest first (JSON array).
+const RECENT_KEY: &str = "recent_workspaces";
+const RECENT_MAX: usize = 10;
 
 pub type Slot = RwLock<Option<Workspace>>;
 
@@ -53,6 +56,39 @@ pub fn open_or_create(dir: &Path) -> AppResult<Workspace> {
     std::fs::create_dir_all(root.join(MEDIA_DIR))?;
     std::fs::create_dir_all(root.join(THUMBS_DIR))?;
     connect(root)
+}
+
+/// New Project (UI-05): makes `<location>/<name>` (location too, if missing) as an empty project.
+/// Never reuses a folder that is already there.
+pub fn create_project(location: &Path, name: &str) -> AppResult<Workspace> {
+    let name = name.trim();
+    let bad = name.is_empty()
+        || name.chars().count() > 100
+        || name.starts_with('.')
+        || name.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|'])
+        || name.chars().any(char::is_control);
+    if bad || !location.is_absolute() {
+        return Err(AppError::InvalidInput(format!("bad project name: {name}")));
+    }
+    let dir = location.join(crate::shared::nfc(name));
+    if dir.exists() {
+        return Err(AppError::FolderExists);
+    }
+    std::fs::create_dir_all(location)?;
+    open_or_create(&dir)
+}
+
+/// Shows the project folder in Finder / Explorer.
+pub fn reveal(root: &Path) -> AppResult<()> {
+    let opener = if cfg!(target_os = "macos") {
+        "open"
+    } else if cfg!(windows) {
+        "explorer"
+    } else {
+        "xdg-open"
+    };
+    std::process::Command::new(opener).arg(root).spawn()?;
+    Ok(())
 }
 
 /// Opens a connection to the workspace DB. Long jobs (imports) use their own one.
@@ -107,7 +143,51 @@ pub fn last_path(app_db: &Connection) -> AppResult<Option<PathBuf>> {
 }
 
 pub fn remember(app_db: &Connection, ws: &Workspace) -> AppResult<()> {
-    app_settings::set(app_db, LAST_PATH_KEY, &ws.root.to_string_lossy())
+    let path = ws.root.to_string_lossy();
+    let mut list = recent_paths(app_db)?;
+    list.retain(|p| *p != path);
+    list.insert(0, path.clone().into_owned());
+    list.truncate(RECENT_MAX);
+    app_settings::set(
+        app_db,
+        RECENT_KEY,
+        &serde_json::to_string(&list).unwrap_or_default(),
+    )?;
+    app_settings::set(app_db, LAST_PATH_KEY, &path)
+}
+
+/// Projects opened before, newest first (the open one included); `missing` when the folder is gone.
+pub fn recent(app_db: &Connection) -> AppResult<Vec<Recent>> {
+    Ok(recent_paths(app_db)?
+        .into_iter()
+        .map(|path| {
+            let p = Path::new(&path);
+            Recent {
+                name: p
+                    .file_name()
+                    .map_or_else(|| path.clone(), |n| n.to_string_lossy().into_owned()),
+                missing: !p.join(DB_FILE).is_file(),
+                path,
+            }
+        })
+        .collect())
+}
+
+pub fn forget_recent(app_db: &Connection, path: &str) -> AppResult<()> {
+    let mut list = recent_paths(app_db)?;
+    list.retain(|p| p != path);
+    app_settings::set(
+        app_db,
+        RECENT_KEY,
+        &serde_json::to_string(&list).unwrap_or_default(),
+    )
+}
+
+fn recent_paths(app_db: &Connection) -> AppResult<Vec<String>> {
+    // A broken value (edited by hand) is an empty list, not an error on every open.
+    Ok(app_settings::get(app_db, RECENT_KEY)?
+        .and_then(|v| serde_json::from_str(&v).ok())
+        .unwrap_or_default())
 }
 
 /// Status for the screen. With no workspace open, retries the remembered path so a
@@ -220,6 +300,26 @@ mod tests {
     }
 
     #[test]
+    fn create_project_makes_a_new_folder_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let loc = dir.path().join("VisionCraft");
+        let ws = create_project(&loc, " Safety ").unwrap();
+        assert_eq!(ws.root, loc.join("Safety").canonicalize().unwrap());
+        drop(ws);
+        assert!(matches!(
+            create_project(&loc, "Safety"),
+            Err(AppError::FolderExists)
+        ));
+        for bad in ["", " ", "a/b", "..", ".hidden", "a:b"] {
+            assert!(
+                matches!(create_project(&loc, bad), Err(AppError::InvalidInput(_))),
+                "{bad}"
+            );
+        }
+        assert!(create_project(Path::new("rel"), "x").is_err());
+    }
+
+    #[test]
     fn refuses_non_empty_folder_and_relative_path() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("photo.jpg"), b"x").unwrap();
@@ -281,6 +381,34 @@ mod tests {
             WorkspaceStatus::Open { .. }
         ));
         assert!(slot.read().unwrap().is_some());
+    }
+
+    #[test]
+    fn recent_keeps_newest_first_without_repeats() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = app_db();
+        let slot: Slot = RwLock::new(None);
+        let mut roots = Vec::new();
+        for i in 0..12 {
+            let ws = open_or_create(&dir.path().join(format!("p{i}"))).unwrap();
+            roots.push(ws.root.clone());
+            activate(&app, &slot, ws).unwrap();
+        }
+        activate(&app, &slot, open_or_create(&roots[5]).unwrap()).unwrap();
+        let names: Vec<_> = recent(&app).unwrap().into_iter().map(|r| r.name).collect();
+        assert_eq!(
+            names,
+            ["p5", "p11", "p10", "p9", "p8", "p7", "p6", "p4", "p3", "p2"]
+        );
+
+        std::fs::remove_dir_all(&roots[11]).unwrap();
+        let list = recent(&app).unwrap();
+        assert!(list[1].missing && !list[0].missing);
+        forget_recent(&app, &list[1].path).unwrap();
+        assert_eq!(recent(&app).unwrap().len(), 9);
+
+        app_settings::set(&app, RECENT_KEY, "not json").unwrap();
+        assert!(recent(&app).unwrap().is_empty());
     }
 
     #[test]

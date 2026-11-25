@@ -1,28 +1,13 @@
-import styles from "@/domain/workspace/components/Workspace.module.css";
-import {
-  useCreateDefaultWorkspace,
-  usePickWorkspace,
-  useWorkspace,
-} from "@/domain/workspace/queries/workspace";
-import ErrorAlert from "@/shared/components/error/ErrorAlert";
-import Button from "@/shared/components/ui/Button";
-import Icon from "@/shared/components/ui/Icon";
-import TitleBar from "@/shared/components/ui/TitleBar";
-import { useI18n } from "@/shared/providers/i18n/I18nProvider";
-import { errorMessage } from "@/utils/errorMessage";
+import Welcome from "@/domain/workspace/components/Welcome";
+import { useWorkspace } from "@/domain/workspace/queries/workspace";
 
-/** Shows `children` once a workspace is open; otherwise the first-run picker (S01) or the
- * reconnect screen (S01b, S01c). */
+/** Shows `children` once a project is open; otherwise Welcome (UI-01), with a banner when the
+ * remembered project could not be opened. */
 export default function WorkspaceGate({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
-  // hooks
-  const { t } = useI18n();
-
   // queries
-  const { workspace, isLoading, retry, isRetrying } = useWorkspace();
-  const { createDefault, isLoading: isCreating } = useCreateDefaultWorkspace();
-  const { pick, isLoading: isPicking } = usePickWorkspace();
+  const { workspace, isLoading, retry } = useWorkspace();
 
   if (isLoading || !workspace) {
     return null;
@@ -32,66 +17,10 @@ export default function WorkspaceGate({
     return children;
   }
 
-  const busy = isCreating || isPicking || isRetrying;
-  const w = t.workspace;
-  const pickButton = (label: string) => (
-    <Button icon="folder-open" disabled={busy} onClick={() => pick()}>
-      {label}
-    </Button>
-  );
-
   return (
-    <main className={styles.screen}>
-      <TitleBar />
-      <div className={styles.center}>
-        <div className={styles.column}>
-          {workspace.kind === "none" ? (
-            <>
-              <Icon name="folder-plus" size="xl" />
-              <h1>{w.firstRunTitle}</h1>
-              <p>{w.firstRunBody}</p>
-              <div className={styles.card}>
-                <span className={styles.muted}>{w.location}</span>
-                <div className={styles.pathBox}>{w.defaultLocation}</div>
-              </div>
-              <ErrorAlert />
-              <div className={styles.actions}>
-                {pickButton(w.openExisting)}
-                <Button
-                  variant="primary"
-                  disabled={busy}
-                  onClick={() => createDefault()}
-                >
-                  {w.createHere}
-                </Button>
-              </div>
-            </>
-          ) : (
-            <>
-              <Icon name="folder-x" size="xl" />
-              <h1>{w.unavailableTitle}</h1>
-              <p>
-                {errorMessage({ code: workspace.code, message: "" }, t.errors)}
-              </p>
-              <code className={styles.path} data-selectable>
-                {workspace.path}
-              </code>
-              <ErrorAlert />
-              <div className={styles.actions}>
-                {pickButton(w.pickOther)}
-                <Button
-                  variant="primary"
-                  icon="refresh"
-                  disabled={busy}
-                  onClick={() => void retry()}
-                >
-                  {w.retry}
-                </Button>
-              </div>
-            </>
-          )}
-        </div>
-      </div>
-    </main>
+    <Welcome
+      lost={workspace.kind === "unavailable" ? workspace : undefined}
+      onRetry={() => void retry()}
+    />
   );
 }

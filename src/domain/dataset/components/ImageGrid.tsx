@@ -102,6 +102,8 @@ export default function ImageGrid({
   autolabel,
   busy,
   onImportVideo,
+  firstRun = false,
+  startYolo = false,
   askAutolabel,
   onAsked,
 }: Readonly<{
@@ -114,6 +116,10 @@ export default function ImageGrid({
   /** Starts S04 for this dataset; the flow lives above the grid. */
   onImportVideo: () => void;
   /** An import's end band asked to auto-label this dataset's unlabeled images. */
+  /** A project made a moment ago: the empty screen is the first-data step (UI-03). */
+  firstRun?: boolean;
+  /** Start from YOLO Folder: open the labeled-data import once (ADR-012 decision 5). */
+  startYolo?: boolean;
   askAutolabel: boolean;
   onAsked: () => void;
   /** Drop highlight (H03), laid over the list area below the list tools. */
@@ -168,6 +174,16 @@ export default function ImageGrid({
       onSuccess: (p) =>
         p && setYolo((y) => ({ n: (y?.n ?? 0) + 1, preview: p })),
     });
+
+  const askedYolo = useRef(false);
+  useEffect(() => {
+    if (startYolo && !askedYolo.current) {
+      askedYolo.current = true;
+      pickYolo();
+    }
+    // Once per mount; pickYolo is a new function each render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [startYolo]);
 
   const shown = sortImages(applyFilter(images, filter), sort);
   const order = shown.map((i) => i.id);
@@ -688,22 +704,32 @@ export default function ImageGrid({
           {emptyDataset ? (
             <div className={styles.fill}>
               <EmptyState
-                icon="images"
-                title={t.datasets.noImagesTitle}
-                text={t.datasets.noImages}
+                icon="image"
+                title={firstRun ? t.project.firstTitle : t.project.emptyTitle}
+                text={firstRun ? t.project.firstBody : t.project.emptyBody}
                 actions={
                   <>
                     <Button
                       variant="primary"
-                      disabled={isPicking}
+                      icon="film"
+                      onClick={onImportVideo}
+                    >
+                      {t.project.importVideo}
+                    </Button>
+                    <Button
+                      icon="images"
+                      busy={isPicking}
                       onClick={() => pickAndImport(dataset.id)}
                     >
-                      {t.datasets.importImages}
+                      {t.project.importImages}
                     </Button>
-                    <Button disabled={isReading} onClick={pickYolo}>
-                      {t.datasets.yolo.open}
+                    <Button
+                      icon="database-plus"
+                      busy={isReading}
+                      onClick={pickYolo}
+                    >
+                      {t.project.importLabeled}
                     </Button>
-                    <Button onClick={onImportVideo}>{t.video.open}</Button>
                   </>
                 }
               />

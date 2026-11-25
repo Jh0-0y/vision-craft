@@ -16,13 +16,14 @@ pub const IMPORT_YOLO: &str = "menu://import-yolo";
 pub const IMPORT_VIDEO: &str = "menu://import-video";
 /// Payload `"in"`, `"out"` or `"fit"`.
 pub const ZOOM: &str = "menu://zoom";
-/// Other commands; payload is the menu item id (`new_dataset`, `tool_box`, `class_3`, …).
+/// Other commands; payload is the menu item id (`new_project`, `tool_box`, `class_3`, …).
 pub const COMMAND: &str = "menu://command";
 
 /// Items forwarded as `COMMAND` with their id as payload.
 const COMMANDS: &[&str] = &[
-    "new_dataset",
-    "change_workspace",
+    "new_project",
+    "open_project",
+    "start_from_yolo",
     "toggle_inspector",
     "tool_select",
     "tool_box",
@@ -61,8 +62,9 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let zoom_in = item("zoom_in", with_key(l.zoom_in, "⌘+", "Ctrl++"), None)?;
     let zoom_out = item("zoom_out", with_key(l.zoom_out, "⌘−", "Ctrl+−"), None)?;
     let zoom_fit = item("zoom_fit", with_key(l.zoom_fit, "⌘0", "Ctrl+0"), None)?;
-    let new_dataset = item("new_dataset", l.new_dataset.into(), Some("CmdOrCtrl+N"))?;
-    let change_ws = item("change_workspace", l.change_workspace.into(), None)?;
+    let new_project = item("new_project", l.new_project.into(), Some("CmdOrCtrl+N"))?;
+    let open_project = item("open_project", l.open_project.into(), None)?;
+    let from_yolo = item("start_from_yolo", l.start_from_yolo.into(), None)?;
     let inspector = item(
         "toggle_inspector",
         l.toggle_inspector.into(),
@@ -150,13 +152,13 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         }
         if let Some(MenuItemKind::Submenu(file)) = items.get(1) {
             file.prepend_items(&[
-                &new_dataset,
+                &new_project,
+                &open_project,
+                &from_yolo,
                 &sep()?,
                 &import_images,
                 &import_yolo,
                 &import_video,
-                &sep()?,
-                &change_ws,
                 &sep()?,
             ])?;
         }
@@ -180,13 +182,14 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
             l.file_menu,
             true,
             &[
-                &new_dataset,
+                &new_project,
+                &open_project,
+                &from_yolo,
                 &sep()?,
                 &import_images,
                 &import_yolo,
                 &import_video,
                 &sep()?,
-                &change_ws,
                 &settings,
             ],
         )?;

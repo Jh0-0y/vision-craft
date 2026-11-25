@@ -43,6 +43,53 @@ export const ko: Dict = {
     change: "작업 폴더 바꾸기…",
     changing: "바꾸는 중…",
   },
+  project: {
+    welcomeBody: "프로젝트는 이미지·라벨·학습 기록을 담는 폴더 하나입니다.",
+    steps: ["프로젝트", "구성 요소", "데이터 넣기"],
+    stepsLabel: "시작 단계",
+    newProject: "새 프로젝트…",
+    openProject: "프로젝트 열기…",
+    fromYolo: "YOLO 폴더로 시작…",
+    recent: "최근",
+    missing: (path: string) => `폴더를 찾을 수 없음 · ${path}`,
+    remove: "목록에서 빼기",
+    lastMissing: (name: string) =>
+      `${name} 폴더를 찾을 수 없습니다. 옮겼거나 지웠을 수 있습니다.`,
+    locate: "찾기…",
+    retry: "다시 찾기",
+    menu: "프로젝트 메뉴",
+    reveal: "Finder에서 보기",
+    revealWin: "탐색기에서 보기",
+    sheetTitle: "새 프로젝트",
+    name: "이름",
+    defaultName: "새 프로젝트",
+    location: "위치",
+    choose: "고르기…",
+    willMake: "이 폴더를 만듭니다:",
+    syncNote:
+      "iCloud Drive·Dropbox 같은 동기화 폴더나 네트워크 드라이브는 피하세요. 프로젝트 DB가 깨질 수 있습니다.",
+    startWith: "시작",
+    startEmpty: "빈 프로젝트",
+    startYolo: "YOLO 폴더",
+    yoloHelp: "YOLO 폴더를 고르면 만든 뒤 라벨링된 데이터 넣기가 열립니다.",
+    cancel: "취소",
+    create: "프로젝트 만들기",
+    pickTitle: (n: number) => `이 폴더에는 데이터가 ${n}개 있습니다`,
+    pickBody:
+      "이제 프로젝트 하나에 데이터 하나를 씁니다. 쓸 것을 고르세요. 나머지는 지우지 않고 숨깁니다.",
+    pickRow: (date: string, images: number) =>
+      `${date} · ${images.toLocaleString()}장`,
+    use: "이것 쓰기",
+    firstTitle: "첫 데이터를 넣으세요",
+    firstBody:
+      "동영상에서 프레임을 뽑거나, 사진이나 이미 라벨링한 YOLO 데이터를 넣을 수 있습니다. 창에 끌어 놓아도 됩니다.",
+    emptyTitle: "이미지가 없습니다",
+    emptyBody:
+      "동영상, 사진, 이미 라벨링한 YOLO 데이터를 넣으세요. 창에 끌어 놓아도 됩니다.",
+    importVideo: "동영상 넣기…",
+    importImages: "이미지 넣기…",
+    importLabeled: "라벨링된 데이터 넣기…",
+  },
   datasets: {
     datasetCount: (n: number) => `데이터셋 ${n}개`,
     workspaceMenu: "작업 폴더 메뉴",
@@ -1094,6 +1141,7 @@ export const ko: Dict = {
     cancel: "계속 학습",
   },
   errors: {
+    FOLDER_EXISTS: "이미 있는 폴더입니다. 다른 이름을 쓰세요.",
     FFMPEG_MISSING:
       "동영상 처리 도구(ffmpeg)가 없습니다. 설치 페이지에서 설치해 주세요.",
     FFMPEG_BROKEN:
@@ -1106,7 +1154,8 @@ export const ko: Dict = {
       "더 새로운 버전의 앱이 만든 데이터입니다. 앱을 업데이트해 주세요.",
     NO_WORKSPACE: "먼저 작업 폴더를 열어 주세요.",
     WORKSPACE_NOT_FOUND: "작업 폴더를 찾을 수 없습니다.",
-    NOT_A_WORKSPACE: "빈 폴더나 VisionCraft 작업 폴더를 골라 주세요.",
+    NOT_A_WORKSPACE:
+      "VisionCraft 프로젝트가 아닙니다. 라벨링한 데이터라면 YOLO 폴더로 시작…으로 시작하세요.",
     STALE_LABELS:
       "다른 곳에서 라벨이 바뀌었습니다. 다시 불러와 최신 라벨을 보세요.",
     JOB_BUSY: "다른 작업이 진행 중입니다. 끝난 뒤 다시 해 주세요.",

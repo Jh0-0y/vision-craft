@@ -42,6 +42,55 @@ export const en = {
     change: "Change Workspace Folder…",
     changing: "Changing…",
   },
+  project: {
+    welcomeBody:
+      "A project is one folder that holds images, labels and training records.",
+    steps: ["Project", "Components", "Add Data"],
+    stepsLabel: "Setup steps",
+    newProject: "New Project…",
+    openProject: "Open Project…",
+    fromYolo: "Start from YOLO Folder…",
+    recent: "Recent",
+    missing: (path: string) => `Folder not found · ${path}`,
+    remove: "Remove",
+    lastMissing: (name: string) =>
+      `The ${name} folder can't be found. It may have been moved or deleted.`,
+    locate: "Locate…",
+    retry: "Look Again",
+    menu: "Project menu",
+    reveal: "Show in Finder",
+    revealWin: "Show in Explorer",
+    sheetTitle: "New Project",
+    name: "Name",
+    defaultName: "New Project",
+    location: "Location",
+    choose: "Choose…",
+    willMake: "Makes this folder:",
+    syncNote:
+      "Avoid sync folders like iCloud Drive or Dropbox and network drives. The project database can break there.",
+    startWith: "Start With",
+    startEmpty: "Empty",
+    startYolo: "YOLO Folder",
+    yoloHelp:
+      "With YOLO Folder, Import Labeled Data opens after the project is made.",
+    cancel: "Cancel",
+    create: "Create Project",
+    pickTitle: (n: number) => `This folder has ${n} sets of data`,
+    pickBody:
+      "A project now uses one set of data. Choose the one to use. The others are hidden, not deleted.",
+    pickRow: (date: string, images: number) =>
+      `${date} · ${images.toLocaleString()} images`,
+    use: "Use This",
+    firstTitle: "Add your first data",
+    firstBody:
+      "Pull frames from a video, or add photos or YOLO data you already labeled. You can also drop files on the window.",
+    emptyTitle: "No images",
+    emptyBody:
+      "Add videos, photos or YOLO data you already labeled. You can also drop files on the window.",
+    importVideo: "Import Video…",
+    importImages: "Import Images…",
+    importLabeled: "Import Labeled Data…",
+  },
   datasets: {
     datasetCount: (n: number) => (n === 1 ? "1 dataset" : `${n} datasets`),
     workspaceMenu: "Workspace menu",
@@ -1133,6 +1182,7 @@ export const en = {
     cancel: "Keep Training",
   },
   errors: {
+    FOLDER_EXISTS: "A folder with this name already exists. Use another name.",
     FFMPEG_MISSING:
       "The video tool (ffmpeg) is not installed. Install it on the Install page.",
     FFMPEG_BROKEN:
@@ -1146,7 +1196,7 @@ export const en = {
     NO_WORKSPACE: "Open a workspace folder first.",
     WORKSPACE_NOT_FOUND: "The workspace folder can't be found.",
     NOT_A_WORKSPACE:
-      "Choose an empty folder or an existing VisionCraft workspace.",
+      "This is not a VisionCraft project. For labeled data, use Start from YOLO Folder….",
     STALE_LABELS: "These labels changed elsewhere. Reload to see the latest.",
     JOB_BUSY: "Another task is running. Try again when it finishes.",
     NETWORK:

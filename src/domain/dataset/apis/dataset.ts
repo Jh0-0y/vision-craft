@@ -2,10 +2,20 @@ import type {
   ClassTarget,
   Dataset,
   ImageItem,
+  Project,
   YoloPreview,
 } from "@/domain/dataset/apis/dataset.dto";
 import call from "@/shared/api";
 
+export async function getProject() {
+  return call<Project>("get_project");
+}
+
+export async function chooseDataset(id: string) {
+  return call<Dataset>("choose_dataset", { id });
+}
+
+/** The project's one dataset (empty while `getProject` asks to choose). */
 export async function listDatasets() {
   return call<Dataset[]>("list_datasets");
 }

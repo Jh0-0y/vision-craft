@@ -825,3 +825,8 @@ button.item:active {
   font-size: var(--type-heading-size);
   font-variant-numeric: tabular-nums;
 }
+
+/* Room the dataset list used to take, until the P5 sidebar fills it. */
+.sideFill {
+  flex: 1;
+}

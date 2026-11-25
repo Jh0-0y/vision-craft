@@ -1,5 +1,6 @@
 //! Thin Tauri adapters over the dataset domain API.
 
+use super::active::{self, Active};
 use super::import::{self, Applied, Progress, Rejected};
 use super::yolo::{self, Against, Problem, Summary, YoloClass};
 use super::{Dataset, ImageItem};
@@ -17,14 +18,37 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, DragDropEvent, Emitter, Manager, State, Window, WindowEvent};
 use tauri_plugin_dialog::DialogExt;
 
+/// The dataset the open project uses (ADR-012), or the datasets to pick from.
 #[tauri::command]
-pub fn list_datasets(state: State<AppState>) -> AppResult<Vec<Dataset>> {
-    workspace::with_conn(&state.workspace, |_, c| super::list(c))
+pub fn get_project(state: State<AppState>) -> AppResult<Active> {
+    workspace::with_conn(&state.workspace, resolve)
 }
 
 #[tauri::command]
+pub fn choose_dataset(state: State<AppState>, id: String) -> AppResult<Dataset> {
+    workspace::with_conn(&state.workspace, |_, c| active::choose(c, &id))
+}
+
+/// The project's one dataset; empty while an older workspace waits for `choose_dataset`.
+#[tauri::command]
+pub fn list_datasets(state: State<AppState>) -> AppResult<Vec<Dataset>> {
+    workspace::with_conn(&state.workspace, |ws, c| {
+        Ok(match resolve(ws, c)? {
+            Active::Ready { dataset } => vec![dataset],
+            Active::Choose { .. } => Vec::new(),
+        })
+    })
+}
+
+fn resolve(ws: &workspace::Workspace, c: &Connection) -> AppResult<Active> {
+    let folder = ws.root.file_name().map(|n| n.to_string_lossy());
+    active::resolve(c, folder.as_deref().unwrap_or_default())
+}
+
+/// A project holds one dataset (ADR-012 decision 3): only a workspace with none may make one.
+#[tauri::command]
 pub fn create_dataset(state: State<AppState>, name: String) -> AppResult<Dataset> {
-    workspace::with_conn(&state.workspace, |_, c| super::create(c, &name))
+    workspace::with_conn(&state.workspace, |_, c| active::create_first(c, &name))
 }
 
 #[tauri::command]

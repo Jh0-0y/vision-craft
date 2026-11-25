@@ -20,6 +20,9 @@ pub enum AppError {
     /// Not empty and has no workspace DB: refuse rather than mix with the user's files.
     #[error("folder is neither empty nor a VisionCraft workspace")]
     NotAWorkspace,
+    /// New Project: `<location>/<name>` already exists.
+    #[error("a folder with this name already exists")]
+    FolderExists,
     /// Labels changed since the screen loaded them (another window, or a class delete/merge).
     #[error("labels changed since they were loaded")]
     StaleLabels,
@@ -99,6 +102,7 @@ impl AppError {
             AppError::NoWorkspace => "NO_WORKSPACE",
             AppError::WorkspaceNotFound => "WORKSPACE_NOT_FOUND",
             AppError::NotAWorkspace => "NOT_A_WORKSPACE",
+            AppError::FolderExists => "FOLDER_EXISTS",
             AppError::StaleLabels => "STALE_LABELS",
             AppError::JobBusy => "JOB_BUSY",
             AppError::Network(_) => "NETWORK",

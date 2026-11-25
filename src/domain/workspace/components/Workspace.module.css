@@ -88,3 +88,193 @@
   font-size: var(--type-caption-size);
   overflow-wrap: anywhere;
 }
+
+/* UI-01 Welcome (.wcard). */
+.welcome {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-4);
+  width: 560px;
+  max-width: 100%;
+  text-align: center;
+}
+
+.welcome h1 {
+  margin: 0;
+  font-size: var(--type-display-size);
+  line-height: var(--type-display-line-height);
+  font-weight: var(--fw-bold);
+}
+
+.welcome p {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.appIcon {
+  display: block;
+  width: 96px;
+  height: 96px;
+}
+
+.banner {
+  width: 100%;
+  text-align: start;
+}
+
+/* .steps */
+.steps {
+  display: flex;
+  align-items: center;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--text-muted);
+  font-size: var(--type-caption-size);
+}
+
+.steps li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1h);
+}
+
+.steps li + li::before {
+  content: "";
+  width: 28px;
+  height: 1px;
+  margin: 0 var(--space-2);
+  background: var(--border);
+}
+
+.steps i {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--surface-active);
+  color: var(--text);
+  font-style: normal;
+  font-weight: var(--fw-semibold);
+}
+
+.steps .on {
+  color: var(--accent-text);
+  font-weight: var(--fw-semibold);
+}
+
+.steps .on i {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+/* .recent */
+.recent {
+  display: grid;
+  gap: var(--space-2);
+  width: 100%;
+  margin-top: var(--space-3);
+  text-align: start;
+}
+
+.recent h4 {
+  margin: 0;
+  padding-left: var(--space-1);
+  color: var(--text-muted);
+  font-size: var(--type-caption-size);
+  font-weight: var(--fw-semibold);
+}
+
+/* .lrow */
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: calc(var(--list-row-height) + var(--space-1));
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+
+.row:hover,
+.row:focus-visible {
+  background: var(--surface-hover);
+}
+
+.row > svg {
+  flex: none;
+  color: var(--text-muted);
+}
+
+.grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.grow b,
+.grow small {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.grow b {
+  font-weight: var(--fw-medium);
+}
+
+.grow small {
+  margin-top: var(--space-0h);
+  color: var(--text-muted);
+  font-size: var(--type-caption-size);
+}
+
+.missing > svg,
+.missing small {
+  color: var(--danger);
+}
+
+/* UI-05 path under Location. */
+.pathLine {
+  font-family: var(--font-mono);
+  font-size: var(--type-caption-size);
+  overflow-wrap: anywhere;
+}
+
+.location {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.location > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+/* UI-06 .optrow */
+.options {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.option {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+
+.option:has(input:checked) {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 6%, var(--surface));
+}
