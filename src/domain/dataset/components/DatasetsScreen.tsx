@@ -13,6 +13,8 @@ import styles from "@/domain/dataset/components/Datasets.module.css";
 import { useAutolabel } from "@/domain/autolabel/queries/autolabel";
 import ImageGrid, { type ListAsk } from "@/domain/dataset/components/ImageGrid";
 import ImportImagesSheet from "@/domain/dataset/components/ImportImagesSheet";
+import YoloImport from "@/domain/dataset/components/YoloImport";
+import ClassesPage from "@/domain/labeling/components/ClassesPage";
 import InferencePage from "@/domain/inference/components/InferencePage";
 import TrainingPage from "@/domain/training/components/TrainingPage";
 import TrainingSetsPage from "@/domain/training/components/TrainingSetsPage";
@@ -32,11 +34,13 @@ import { useVideoImport } from "@/domain/video/queries/video";
 import {
   DROPPED_EVENT,
   type ImagesPreview,
+  type YoloPreview,
 } from "@/domain/dataset/apis/dataset.dto";
 import {
   useDatasets,
   useImportDropped,
   usePickImages,
+  usePickYoloFolder,
   useProject,
 } from "@/domain/dataset/queries/dataset";
 import {
@@ -125,6 +129,10 @@ export default function DatasetsScreen({
   /** UI-11 sheet: picked or dropped files, counted. */
   const [imagesSheet, setImagesSheet] = useState<ImagesPreview | null>(null);
   const [listAsk, setListAsk] = useState<ListAsk | null>(null);
+  // `n` remounts the sheet when another folder is picked.
+  const [yolo, setYolo] = useState<{ n: number; preview: YoloPreview } | null>(
+    null,
+  );
   const showList = (state: ListAsk["state"]) => {
     setPage("datasets");
     setTab("images");
@@ -149,6 +157,24 @@ export default function DatasetsScreen({
       { onSuccess: (p) => p && setImagesSheet(p) },
     );
   };
+  const { pickYoloFolder, isReading } = usePickYoloFolder();
+  const pickYolo = () => {
+    if (!selected) return;
+    pickYoloFolder(selected.id, {
+      onSuccess: (p) =>
+        p && setYolo((y) => ({ n: (y?.n ?? 0) + 1, preview: p })),
+    });
+  };
+  // Start from YOLO Folder: open the labeled-data import once (ADR-012 decision 5).
+  const askedYolo = useRef(false);
+  useEffect(() => {
+    if (fresh.yolo && selected && !askedYolo.current) {
+      askedYolo.current = true;
+      pickYolo();
+    }
+    // Once, when the new project's dataset is there; pickYolo is new each render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected?.id]);
   const dropping = useDropImport(() => {
     if (document.querySelector("dialog[open]")) return;
     setPage("datasets");
@@ -157,7 +183,10 @@ export default function DatasetsScreen({
   });
   const { runs } = useRuns(session);
   const models = useModels(session);
-  const { classes } = useClasses(session, selected?.id ?? "");
+  const { classes, isLoading: classesLoading } = useClasses(
+    session,
+    selected?.id ?? "",
+  );
   const { all: allSets } = useTrainingSets(session, "");
   const busy = busyJob({
     runs,
@@ -242,6 +271,10 @@ export default function DatasetsScreen({
 
   useMenuEvent(MENU.importVideo, () => selected && video.pick(selected.id));
   useMenuEvent(MENU.importImages, () => askImages(false));
+  useMenuEvent(MENU.importYolo, () => {
+    if (document.querySelector("dialog[open]")) return;
+    pickYolo();
+  });
   useMenuEvent(MENU.command, (c) => {
     if (c === "new_project") {
       if (document.querySelector("dialog[open]")) return;
@@ -250,6 +283,11 @@ export default function DatasetsScreen({
       setProjectSheet("yolo");
     } else if (c === "open_project") {
       pick();
+    } else if (c === "manage_classes") {
+      // The Classes screen, from the image detail too (native.md Label menu).
+      if (document.querySelector("dialog[open]")) return;
+      setPage("datasets");
+      setTab("classes");
     } else if (c === "auto_label") {
       if (selected) askAutolabel(selected.id);
     } else if (navSection(c)) {
@@ -438,7 +476,11 @@ export default function DatasetsScreen({
         </aside>
         <main className={styles.main}>
           <ImportBar session={session} onShowImages={() => showList("nr")} />
-          {!(page === "datasets" && selected && tab === "images") && (
+          {!(
+            page === "datasets" &&
+            selected &&
+            (tab === "images" || tab === "classes")
+          ) && (
             <header className={styles.toolbar}>
               {page === "install" ? (
                 <div className={styles.title}>
@@ -513,6 +555,17 @@ export default function DatasetsScreen({
               onNeedEngine={() => setMissing("data")}
               onOpenImages={() => setTab("images")}
             />
+          ) : selected && tab === "classes" ? (
+            <ClassesPage
+              session={session}
+              dataset={selected}
+              classes={classes}
+              loading={classesLoading}
+              training={runs.some((r) => r.state === "running")}
+              readingLabeled={isReading}
+              onImportLabeled={pickYolo}
+              onShowTraining={() => setTab("train")}
+            />
           ) : selected && tab !== "images" ? (
             <EmptyState icon="hourglass" title={t.shell.notYet} />
           ) : selected ? (
@@ -525,13 +578,14 @@ export default function DatasetsScreen({
               busy={busy !== null}
               onImportVideo={() => video.pick(selected.id)}
               onImportImages={() => askImages(false)}
+              onImportLabeled={pickYolo}
+              readingLabeled={isReading}
               onNewSet={() => {
                 setTab("sets");
                 setCreatingSet(true);
               }}
               listAsk={listAsk}
               firstRun={fresh.firstRun}
-              startYolo={fresh.yolo}
               askAutolabel={labelAsk === selected.id}
               onAsked={() => setLabelAsk(null)}
             />
@@ -566,6 +620,17 @@ export default function DatasetsScreen({
                 })
               }
               onClose={() => setImagesSheet(null)}
+            />
+          )}
+          {yolo && selected && (
+            <YoloImport
+              key={yolo.n}
+              datasetId={selected.id}
+              session={session}
+              classes={classes}
+              preview={yolo.preview}
+              onPickAnother={pickYolo}
+              onClose={() => setYolo(null)}
             />
           )}
           {missing && (

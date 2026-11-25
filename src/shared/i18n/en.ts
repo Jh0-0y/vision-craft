@@ -508,6 +508,42 @@ export const en = {
     imageCount: (n: number) => `${n}`,
   },
   /** Keyed by `AppError.code` (src-tauri/src/shared/error.rs). */
+  classes: {
+    title: "Classes",
+    table: (n: number) => `${n} classes`,
+    newClass: "New Class",
+    colClass: "Class",
+    colBoxes: "Boxes",
+    colImages: "Images",
+    rename: "Rename",
+    merge: "Merge…",
+    delete: "Delete…",
+    nameLabel: "Class name",
+    nameTaken: "This name is already used.",
+    add: "Add",
+    cancel: "Cancel",
+    hint: "Counts include Reviewed and Not Reviewed images. A new name applies to every label at once. New classes take colors in the order they were made.",
+    emptyTitle: "No classes",
+    emptyText:
+      "Classes appear when you draw boxes in an image or import labeled data.",
+    importLabeled: "Import Labeled Data…",
+    training: "You can change classes after training ends.",
+    showTraining: "Show Training",
+    color: "Color",
+    changeColor: (name: string) => `Change color of ${name}`,
+    colorNote: "Models already trained are not affected.",
+    mergeHead: (name: string) => `Merge ${name} into`,
+    mergeTitle: (from: string, into: string) =>
+      `Merge “${from}” into “${into}”?`,
+    mergeText: (n: number, into: string) =>
+      `${n.toLocaleString("en-US")} boxes become ${into}.`,
+    mergeButton: "Merge Classes",
+    deleteTitle: (name: string) => `Delete “${name}”?`,
+    deleteText: (n: number) =>
+      `${n.toLocaleString("en-US")} boxes will be deleted.`,
+    deleteButton: (n: number) =>
+      n > 0 ? `Delete with ${n.toLocaleString("en-US")} boxes` : "Delete",
+  },
   video: {
     open: "Import Video…",
     sizeLabel: "saved as PNG (lossless)",

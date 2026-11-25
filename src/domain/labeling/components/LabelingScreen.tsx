@@ -408,7 +408,6 @@ export default function LabelingScreen({
       next_image: () => step(1),
       duplicate_box: duplicate,
       delete_box: deleteSelected,
-      manage_classes: () => setManaging(true),
     };
     const n = /^class_(\d)$/.exec(c);
     const cls = n ? classes[Number(n[1]) - 1] : undefined;

@@ -16,18 +16,9 @@ import type { useAutolabel } from "@/domain/autolabel/queries/autolabel";
 import { useComponents } from "@/domain/components/queries/components";
 import { useModels } from "@/domain/training/queries/run";
 import { useTrainingSets } from "@/domain/training/queries/training";
-import type {
-  Dataset,
-  ImageItem,
-  YoloPreview,
-} from "@/domain/dataset/apis/dataset.dto";
+import type { Dataset, ImageItem } from "@/domain/dataset/apis/dataset.dto";
 import styles from "@/domain/dataset/components/Images.module.css";
-import YoloImport from "@/domain/dataset/components/YoloImport";
-import {
-  useHideImages,
-  useImages,
-  usePickYoloFolder,
-} from "@/domain/dataset/queries/dataset";
+import { useHideImages, useImages } from "@/domain/dataset/queries/dataset";
 import LabelingScreen, {
   typingIn,
 } from "@/domain/labeling/components/LabelingScreen";
@@ -40,7 +31,6 @@ import Button, { IconButton } from "@/shared/components/ui/Button";
 import { Badge, Chip } from "@/shared/components/ui/Chip";
 import { EmptyState } from "@/shared/components/ui/Feedback";
 import Icon from "@/shared/components/ui/Icon";
-import useMenuEvent, { MENU } from "@/shared/hooks/useMenuEvent";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 import {
   type ImageFilter,
@@ -103,10 +93,11 @@ export default function ImageGrid({
   busy,
   onImportVideo,
   onImportImages,
+  onImportLabeled,
+  readingLabeled,
   onNewSet,
   listAsk,
   firstRun = false,
-  startYolo = false,
   askAutolabel,
   onAsked,
 }: Readonly<{
@@ -120,13 +111,14 @@ export default function ImageGrid({
   onImportVideo: () => void;
   /** Opens the Import Images sheet (UI-11), which lives above the grid like a drop. */
   onImportImages: () => void;
+  /** Picks a YOLO folder; its sheet lives above the grid so the menu and Classes reach it. */
+  onImportLabeled: () => void;
+  readingLabeled: boolean;
   /** UI-24 New Training Set…. */
   onNewSet: () => void;
   listAsk: ListAsk | null;
   /** A project made a moment ago: the empty screen is the first-data step (UI-03). */
   firstRun?: boolean;
-  /** Start from YOLO Folder: open the labeled-data import once (ADR-012 decision 5). */
-  startYolo?: boolean;
   /** An end band asked to auto-label this dataset's unlabeled images. */
   askAutolabel: boolean;
   onAsked: () => void;
@@ -142,10 +134,6 @@ export default function ImageGrid({
   /** Drag box in grid content coordinates, while dragging. */
   const [box, setBox] = useState<Rect | null>(null);
   const gridRef = useRef<HTMLDivElement>(null);
-  // `n` remounts the sheet when another folder is picked.
-  const [yolo, setYolo] = useState<{ n: number; preview: YoloPreview } | null>(
-    null,
-  );
   const searchRef = useRef<HTMLInputElement>(null);
   /** Open autolabel sheet: its first scope, the images picked for "Selected" and the model
    * it starts with (default `firstModel`; V5's model menu passes one). */
@@ -169,27 +157,10 @@ export default function ImageGrid({
   const { hide, isLoading: isHiding } = useHideImages(session);
   const { setNegative } = useSetNegative(session);
   const { setReviewed, isSettingReviewed } = useSetReviewed(session);
-  const { pickYoloFolder, isReading } = usePickYoloFolder();
   const models = useModels(session);
   const { components } = useComponents();
   const { sets: datasetSets } = useTrainingSets(session, dataset.id);
   const im = t.images;
-
-  const pickYolo = () =>
-    pickYoloFolder(dataset.id, {
-      onSuccess: (p) =>
-        p && setYolo((y) => ({ n: (y?.n ?? 0) + 1, preview: p })),
-    });
-
-  const askedYolo = useRef(false);
-  useEffect(() => {
-    if (startYolo && !askedYolo.current) {
-      askedYolo.current = true;
-      pickYolo();
-    }
-    // Once per mount; pickYolo is a new function each render.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [startYolo]);
 
   const shown = sortImages(applyFilter(images, filter), sort);
   const order = shown.map((i) => i.id);
@@ -441,7 +412,6 @@ export default function ImageGrid({
 
     return () => window.removeEventListener("keydown", onKey);
   });
-  useMenuEvent(MENU.importYolo, () => !opened && pickYolo());
 
   if (opened) {
     const byId = new Map(images.map((i) => [i.id, i]));
@@ -525,8 +495,8 @@ export default function ImageGrid({
         {
           id: "yolo",
           text: items.labeled[0],
-          enabled: !isReading,
-          action: pickYolo,
+          enabled: !readingLabeled,
+          action: onImportLabeled,
         },
       ],
     });
@@ -672,8 +642,8 @@ export default function ImageGrid({
                   </Button>
                   <Button
                     icon="database-plus"
-                    busy={isReading}
-                    onClick={pickYolo}
+                    busy={readingLabeled}
+                    onClick={onImportLabeled}
                   >
                     {t.project.importLabeled}
                   </Button>
@@ -880,17 +850,6 @@ export default function ImageGrid({
             )
           }
           onClose={closeSheet}
-        />
-      )}
-      {yolo && (
-        <YoloImport
-          key={yolo.n}
-          datasetId={dataset.id}
-          session={session}
-          classes={classes}
-          preview={yolo.preview}
-          onPickAnother={pickYolo}
-          onClose={() => setYolo(null)}
         />
       )}
     </>

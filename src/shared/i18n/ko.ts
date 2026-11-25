@@ -488,6 +488,42 @@ export const ko: Dict = {
       `“${from}”을(를) “${into}”에 합칠까요? 이미지 ${n}장이 바뀝니다.`,
     imageCount: (n: number) => `${n}장`,
   },
+  classes: {
+    title: "클래스",
+    table: (n: number) => `클래스 ${n}개`,
+    newClass: "새 클래스",
+    colClass: "클래스",
+    colBoxes: "박스",
+    colImages: "이미지",
+    rename: "이름 바꾸기",
+    merge: "합치기…",
+    delete: "지우기…",
+    nameLabel: "클래스 이름",
+    nameTaken: "이미 있는 이름입니다",
+    add: "더하기",
+    cancel: "취소",
+    hint: "숫자는 검수한 것과 미검수를 모두 셉니다. 이름을 바꾸면 모든 라벨에 바로 적용됩니다. 처음 색은 만든 차례대로 붙습니다.",
+    emptyTitle: "클래스가 없습니다",
+    emptyText:
+      "이미지 상세에서 박스를 그리거나 라벨링된 데이터를 넣으면 생깁니다.",
+    importLabeled: "라벨링된 데이터 넣기…",
+    training: "학습이 끝난 뒤 바꿀 수 있습니다",
+    showTraining: "학습 보기",
+    color: "색",
+    changeColor: (name: string) => `${name} 색 바꾸기`,
+    colorNote: "이미 학습한 모델에는 영향이 없습니다.",
+    mergeHead: (name: string) => `${name}을(를) 합칠 곳`,
+    mergeTitle: (from: string, into: string) =>
+      `“${from}”을(를) “${into}”(으)로 합칠까요?`,
+    mergeText: (n: number, into: string) =>
+      `박스 ${n.toLocaleString("ko-KR")}개가 ${into}(으)로 바뀝니다.`,
+    mergeButton: "클래스 합치기",
+    deleteTitle: (name: string) => `“${name}”을(를) 지울까요?`,
+    deleteText: (n: number) =>
+      `박스 ${n.toLocaleString("ko-KR")}개가 지워집니다.`,
+    deleteButton: (n: number) =>
+      n > 0 ? `박스 ${n.toLocaleString("ko-KR")}개와 함께 지우기` : "지우기",
+  },
   video: {
     open: "동영상 넣기…",
     sizeLabel: "PNG로 저장(무손실)",

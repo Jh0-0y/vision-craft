@@ -38,13 +38,13 @@ export function useLabels(session: string, imageId: string) {
 }
 
 export function useClasses(session: string, datasetId: string) {
-  const { data } = useQuery<LabelClass[]>({
+  const { data, isLoading } = useQuery<LabelClass[]>({
     queryKey: [...classesKey(session), datasetId],
     queryFn: () => listClasses(datasetId),
     enabled: datasetId !== "",
   });
 
-  return { classes: data ?? [] };
+  return { classes: data ?? [], isLoading };
 }
 
 /** Refreshes lists, counts and classes after labels changed. */

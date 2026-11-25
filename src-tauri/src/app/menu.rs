@@ -190,6 +190,7 @@ const NEEDS_PROJECT: &[&str] = &[
     "new_training_set",
     "start_training",
     "auto_label",
+    "manage_classes",
 ];
 
 /// Items for the image detail (UI-72 ①); `class` is the Class submenu.
@@ -206,7 +207,6 @@ const NEEDS_DETAIL: &[&str] = &[
     "next_image",
     "duplicate_box",
     "delete_box",
-    "manage_classes",
 ];
 
 /// What the main window shows, for greying (native.md 1).
@@ -525,6 +525,8 @@ mod tests {
             ("start_training", grid, true),
             ("tool_box", grid, false),
             ("class", grid, false),
+            ("manage_classes", grid, true),
+            ("manage_classes", welcome, false),
             ("tool_box", detail, true),
             ("duplicate_box", detail, true),
             ("import_video", grid, true),
