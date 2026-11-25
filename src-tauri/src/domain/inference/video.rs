@@ -372,10 +372,17 @@ fn prune(conn: &Connection, root: &Path, keep: usize) -> AppResult<()> {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NewPredictVideo {
+    /// A model's ID or `pretrained:<file>` ([`super::weights_of`]).
     pub model_id: String,
     /// An inference video by ID; never a path.
     pub video_id: String,
     pub slice: Option<SliceOpts>,
+    /// UI-59 Full Image Size; `None` = the model's.
+    #[serde(default)]
+    pub imgsz: Option<u32>,
+    /// UI-59 More › Confidence, 0.05–0.95; `None` = 0.25.
+    #[serde(default)]
+    pub conf: Option<f64>,
 }
 
 /// The `predict-video` start message (vc-ai plan, bundle E final shape) and the video's path.
@@ -385,8 +392,9 @@ pub fn start_message(
     job: &str,
     new: &NewPredictVideo,
     device: &str,
+    pretrained: super::Pretrained,
 ) -> AppResult<(Map<String, Value>, PathBuf)> {
-    let (model, weights, cleaned) = validation::model_file(conn, root, &new.model_id)?;
+    let (model, weights, cleaned) = super::weights_of(conn, root, &new.model_id, pretrained)?;
     let unknown = || AppError::InvalidInput("unknown video".into());
     let (file, probe): (String, String) = conn
         .query_row(
@@ -405,12 +413,13 @@ pub fn start_message(
     }
     let probe: Value = serde_json::from_str(&probe).map_err(|_| unknown())?;
     let frames = probe["frames"].as_u64().ok_or_else(unknown)?;
-    let (imgsz, slice) = validation::sizes(&model, None, new.slice.as_ref())?;
+    let (imgsz, slice, conf) =
+        super::predict_args(&model, new.imgsz, new.slice.as_ref(), new.conf)?;
     let s = validation::predict_settings();
     let v = json!({
         "kind": "predict-video", "weights": weights, "cleaned": cleaned, "video": video,
         "out": validation::out_dir(root, job),
-        "imgsz": imgsz, "conf": s["conf"], "iou": s["iou"], "max_det": s["max_det"],
+        "imgsz": imgsz, "conf": conf, "iou": s["iou"], "max_det": s["max_det"],
         "device": device, "slice": slice, "probe": probe,
         "limits": {
             "max_width": probe::MAX_SIDE,

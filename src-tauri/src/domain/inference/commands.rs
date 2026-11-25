@@ -78,8 +78,10 @@ pub async fn pick_probe_image(app: AppHandle) -> AppResult<Option<Picked>> {
 pub async fn predict_image(app: AppHandle, new: NewPredict) -> AppResult<PredictOutcome> {
     let engine = jobs::installed(&app)?;
     let id = crate::domain::dataset::new_id();
+    let pretrained = official(&app)?;
     let (root, start, image) = with_conn(&app.state::<AppState>().workspace, |ws, c| {
-        let (start, image) = super::start_message(c, &ws.root, &id, &new, &engine.device)?;
+        let (start, image) =
+            super::start_message(c, &ws.root, &id, &new, &engine.device, &pretrained)?;
         Ok((ws.root.clone(), start, image))
     })?;
     tauri::async_runtime::spawn_blocking(move || {
@@ -168,10 +170,12 @@ pub async fn predict_video(
 ) -> AppResult<VideoOutcome> {
     let engine = jobs::installed(&app)?;
     let id = crate::domain::dataset::new_id();
+    let pretrained = official(&app)?;
     // Held under the DB lock `record` prunes under: neither a workspace sweep nor a new pick
     // deletes the video while the job reads it.
     let (root, start, video) = with_conn(&app.state::<AppState>().workspace, |ws, c| {
-        let (start, file) = video::start_message(c, &ws.root, &id, &new, &engine.device)?;
+        let (start, file) =
+            video::start_message(c, &ws.root, &id, &new, &engine.device, &pretrained)?;
         Ok((ws.root.clone(), start, Scratch::hold(file)))
     })?;
     tauri::async_runtime::spawn_blocking(move || {
@@ -187,4 +191,17 @@ pub async fn predict_video(
     })
     .await
     .map_err(|e| AppError::InvalidInput(e.to_string()))?
+}
+
+/// An official weight's file by its file name (UI-58 Official Weights), as auto-label finds it.
+fn official(app: &AppHandle) -> AppResult<impl Fn(&str) -> Option<std::path::PathBuf> + use<>> {
+    use crate::domain::components;
+    let paths = crate::domain::engine::commands::paths(app)?;
+    let catalog = components::catalog(&paths.resources)?;
+    Ok(move |file: &str| {
+        catalog
+            .iter()
+            .find(|c| c.kind == components::Kind::Weight && c.filename == file)
+            .map(|c| components::dest(&paths.data, c))
+    })
 }

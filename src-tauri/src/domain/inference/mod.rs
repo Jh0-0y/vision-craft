@@ -128,10 +128,72 @@ pub fn recover(conn: &Connection, root: &Path) -> AppResult<()> {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NewPredict {
+    /// A model's ID, or `pretrained:<file>` for an official weight (UI-58 Official Weights).
     pub model_id: String,
     /// A dataset image or a probe image, by ID; never a path.
     pub image_id: String,
     pub slice: Option<SliceOpts>,
+    /// UI-58 Full Image Size; `None` = the model's. Ignored when sliced (tile = imgsz).
+    #[serde(default)]
+    pub imgsz: Option<u32>,
+    /// UI-58 More › Confidence, 0.05–0.95; `None` = 0.25.
+    #[serde(default)]
+    pub conf: Option<f64>,
+}
+
+/// Finds an official weight's file by its file name (`components.json`).
+pub type Pretrained<'a> = &'a dyn Fn(&str) -> Option<PathBuf>;
+
+/// The weights a predict job opens: a model, or an official weight (80 COCO classes, 640,
+/// never scrubbed: `cleaned` stays null like auto-label's official weights).
+pub fn weights_of(
+    conn: &Connection,
+    root: &Path,
+    id: &str,
+    pretrained: Pretrained,
+) -> AppResult<(crate::domain::run::Model, PathBuf, Option<bool>)> {
+    if let Some(file) = id.strip_prefix("pretrained:") {
+        let p = pretrained(file)
+            .filter(|p| p.is_file())
+            .ok_or(AppError::ModelMissing)?;
+        let model = crate::domain::run::Model {
+            id: id.into(),
+            run_id: None,
+            set_id: None,
+            source: "official".into(),
+            kind: "official".into(),
+            file: file.into(),
+            classes: crate::domain::autolabel::COCO.map(String::from).to_vec(),
+            imgsz: 640,
+            task: "detect".into(),
+            tile_size: None,
+            tile_stride: None,
+            original_name: None,
+            ultralytics: None,
+            created_at: 0,
+            name: None,
+            bytes: None,
+        };
+        return Ok((model, p, None));
+    }
+    let (m, p, cleaned) = validation::model_file(conn, root, id)?;
+    Ok((m, p, Some(cleaned)))
+}
+
+/// `imgsz`, `slice` and `conf` of a predict start message from the screen's choices.
+pub fn predict_args(
+    model: &crate::domain::run::Model,
+    imgsz: Option<u32>,
+    slice: Option<&SliceOpts>,
+    conf: Option<f64>,
+) -> AppResult<(u32, Value, Value)> {
+    let (imgsz, slice) = validation::sizes(model, imgsz, slice)?;
+    let conf = match conf {
+        None => validation::predict_settings()["conf"].clone(),
+        Some(c) if (0.05..=0.95).contains(&c) => json!(c),
+        Some(_) => return Err(AppError::InvalidInput("confidence 0.05-0.95".into())),
+    };
+    Ok((imgsz, slice, conf))
 }
 
 /// One box in original pixels, top-left origin, `[x1, y1, x2, y2]` (EXIF applied).
@@ -188,15 +250,16 @@ pub fn start_message(
     job: &str,
     new: &NewPredict,
     device: &str,
+    pretrained: Pretrained,
 ) -> AppResult<(Map<String, Value>, PathBuf)> {
-    let (model, weights, cleaned) = validation::model_file(conn, root, &new.model_id)?;
+    let (model, weights, cleaned) = weights_of(conn, root, &new.model_id, pretrained)?;
     let image = image_path(conn, root, &new.image_id)?;
-    let (imgsz, slice) = validation::sizes(&model, None, new.slice.as_ref())?;
+    let (imgsz, slice, conf) = predict_args(&model, new.imgsz, new.slice.as_ref(), new.conf)?;
     let s = validation::predict_settings();
     let v = json!({
         "kind": "predict-image", "weights": weights, "cleaned": cleaned, "image": image,
         "out": validation::out_dir(root, job),
-        "imgsz": imgsz, "conf": s["conf"], "iou": s["iou"], "max_det": s["max_det"],
+        "imgsz": imgsz, "conf": conf, "iou": s["iou"], "max_det": s["max_det"],
         "device": device, "slice": slice,
     });
     let Value::Object(m) = v else { unreachable!() };
@@ -399,6 +462,11 @@ mod tests {
             model_id: "m".into(),
             image_id: image.into(),
             slice,
+            imgsz: None,
+            conf: None,
+        };
+        let start_message = |c: &Connection, root: &Path, job: &str, n: &NewPredict, d: &str| {
+            start_message(c, root, job, n, d, &|_: &str| None)
         };
         let (m, img) = start_message(&c, &root, "j", &new("big", None), "mps").unwrap();
         assert_eq!(img, root.join(format!("media/{}/big.png", e.ds)));
@@ -440,6 +508,77 @@ mod tests {
         )
         .unwrap();
         assert!(start_message(&c, &root, "j", &new("big", None), "mps").is_err());
+    }
+
+    #[test]
+    fn image_size_confidence_and_official_weights_reach_the_start_message() {
+        let (e, set) = ft::tiled_env();
+        crate::domain::training::files::build(&e.root(), &e.db, &set, false, &ft::fake_tiler)
+            .unwrap();
+        let root = e.root();
+        let weights = root.join("yolo26n.pt");
+        std::fs::write(&weights, "pt").unwrap();
+        let c = e.db.lock().unwrap();
+        let find = |f: &str| (f == "yolo26n.pt").then(|| weights.clone());
+        let new = |imgsz, conf, slice| NewPredict {
+            model_id: "pretrained:yolo26n.pt".into(),
+            image_id: "big".into(),
+            slice,
+            imgsz,
+            conf,
+        };
+        let (m, _) = start_message(
+            &c,
+            &root,
+            "j",
+            &new(Some(960), Some(0.1), None),
+            "mps",
+            &find,
+        )
+        .unwrap();
+        assert_eq!(m["weights"], json!(weights));
+        assert_eq!(
+            m["cleaned"],
+            Value::Null,
+            "official weights are never scrubbed"
+        );
+        assert_eq!(
+            (m["imgsz"].clone(), m["conf"].clone()),
+            (json!(960), json!(0.1))
+        );
+        // Tiled: the tile is the size, overlap 25% → stride 240.
+        let o = SliceOpts {
+            match_by: validation::Match::Iou,
+            threshold: 0.5,
+            size: Some(320),
+            overlap: Some(0.25),
+        };
+        let (m, _) =
+            start_message(&c, &root, "j", &new(None, None, Some(o)), "mps", &find).unwrap();
+        assert_eq!(
+            (m["imgsz"].clone(), m["conf"].clone()),
+            (json!(320), json!(0.25))
+        );
+        assert_eq!(m["slice"]["stride"], json!(240));
+        for (imgsz, conf) in [
+            (Some(100), None),
+            (Some(650), None),
+            (None, Some(0.0)),
+            (None, Some(0.99)),
+        ] {
+            assert!(
+                start_message(&c, &root, "j", &new(imgsz, conf, None), "mps", &find).is_err(),
+                "{imgsz:?} {conf:?}"
+            );
+        }
+        let gone = NewPredict {
+            model_id: "pretrained:yolo26s.pt".into(),
+            ..new(None, None, None)
+        };
+        assert!(matches!(
+            start_message(&c, &root, "j", &gone, "mps", &find),
+            Err(AppError::ModelMissing)
+        ));
     }
 
     #[test]

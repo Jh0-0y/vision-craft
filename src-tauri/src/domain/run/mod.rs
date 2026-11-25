@@ -2077,10 +2077,18 @@ mod tests {
                 model_id: fresh.id.clone(),
                 image_id: image.id.clone(),
                 slice,
+                imgsz: None,
+                conf: None,
             };
-            let (start, _) =
-                inference::start_message(&t.e.db.lock().unwrap(), &root, "pred", &np, "cpu")
-                    .unwrap();
+            let (start, _) = inference::start_message(
+                &t.e.db.lock().unwrap(),
+                &root,
+                "pred",
+                &np,
+                "cpu",
+                &|_: &str| None,
+            )
+            .unwrap();
             let (status, done) = run("pred", start);
             let r = done.clone().unwrap();
             assert_eq!(r["cleaned"], json!(true));
