@@ -29,7 +29,7 @@ import { useTrainingSets } from "@/domain/training/queries/training";
 import { useValidation } from "@/domain/validation/queries/validation";
 import { busyJob, progressOf } from "@/utils/trainingRun";
 import ImportBar from "@/domain/dataset/components/ImportBar";
-import VideoImport from "@/domain/video/components/VideoImport";
+import VideoImport, { VideoBand } from "@/domain/video/components/VideoImport";
 import { useVideoImport } from "@/domain/video/queries/video";
 import {
   DROPPED_EVENT,
@@ -482,6 +482,11 @@ export default function DatasetsScreen({
         </aside>
         <main className={styles.main}>
           <ImportBar session={session} onShowImages={() => showList("nr")} />
+          <VideoBand
+            video={video}
+            onShowImages={() => showList("nr")}
+            onAutolabel={askAutolabel}
+          />
           {!(
             page === "datasets" &&
             selected &&
@@ -603,9 +608,9 @@ export default function DatasetsScreen({
           {page === "install" && dropOverlay}
           <VideoImport
             video={video}
-            datasets={datasets}
-            onOpenInstall={() => setPage("install")}
-            onAutolabel={askAutolabel}
+            engine={engine}
+            engineInstall={engineInstall}
+            downloads={downloads}
           />
           {projectSheet && (
             <NewProjectSheet

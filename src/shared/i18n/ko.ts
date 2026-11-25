@@ -557,72 +557,66 @@ export const ko: Dict = {
       n > 0 ? `박스 ${n.toLocaleString("ko-KR")}개와 함께 지우기` : "지우기",
   },
   video: {
-    open: "동영상 넣기…",
-    sizeLabel: "PNG로 저장(무손실)",
-    freeLabel: "작업 폴더 남은 공간",
-    noSpace: "작업 폴더 공간이 모자랍니다. 간격을 늘리거나 공간을 비워 주세요.",
-    allWarn:
-      "이웃한 프레임은 거의 같아서, 모두 넣으면 라벨링할 양이 크게 늘어납니다. 간격을 두는 것도 생각해 보세요.",
-    cancel: "취소",
-    start: (n: number) => `${n.toLocaleString()}장 넣기`,
-    rejectedTitle: (name: string) => `${name}를 열 수 없습니다.`,
-    rejectedText:
-      "파일이 손상되었거나 지원하지 않는 형식일 수 있습니다. 다른 프로그램에서 열리는지 확인해 주세요.",
-    importing: (dataset: string) => `${dataset}에 프레임을 넣는 중`,
-    starting: "시작하는 중…",
-    progress: (done: number, total: number, saved: number) =>
-      `${done.toLocaleString()} / ${total.toLocaleString()}프레임 · ${saved.toLocaleString()}장 저장`,
-    stop: "중지",
-    done: (n: number) => `프레임 ${n.toLocaleString()}장을 넣었습니다.`,
-    stopped: "중지했습니다. 넣은 프레임은 없습니다.",
-    failed: "동영상에서 프레임을 뽑지 못했습니다. 넣은 프레임은 없습니다.",
-    missingTitle: (n: number) => `구성 요소 ${n}개가 필요합니다`,
-    missingText:
-      "동영상에서 프레임을 뽑아 넣으려면 아래 구성 요소가 있어야 합니다. 받는 동안 다른 일을 해도 됩니다.",
-    engine: "학습 엔진",
-    sheetTitle: "Add Video",
-    sheetInfo: (
-      name: string,
-      clock: string,
-      fps: number,
-      w: number,
-      h: number,
-      frames: number,
-    ) =>
-      `${name} · ${clock} · ${Math.round(fps * 100) / 100}fps · ${w}×${h} · ${frames.toLocaleString()}프레임`,
-    range: "Range",
-    rangeStart: "Start",
-    rangeEnd: "End",
-    seconds: (clock: string) => `초 (${clock})`,
-    rangeBad: "Start가 End보다 앞서야 합니다.",
-    rate: "Frames per Second",
-    rateOption: (r: number) => (r === 1 ? "1 fps (default)" : `${r} fps`),
-    rateAll: (fps: number) => `All Frames (${Math.round(fps * 100) / 100} fps)`,
-    maxFrames: "Max Frames",
+    title: "동영상 넣기",
+    file: "파일",
+    choose: "고르기…",
+    fileInfo: (clock: string, fps: number, w: number, h: number) =>
+      `${clock} · ${Math.round(fps * 100) / 100} fps · ${w}×${h}`,
+    reading: "동영상을 읽는 중…",
+    rejected:
+      "이 동영상을 열 수 없습니다. 파일이 손상되었거나 지원하지 않는 형식일 수 있습니다.",
+    range: "구간",
+    rangeStart: "시작",
+    rangeEnd: "끝",
+    rangeBad: "끝이 시작보다 뒤여야 하고, 동영상 길이 안이어야 합니다.",
+    rate: "초당 프레임",
+    fps: "fps",
+    allFrames: "모든 프레임",
+    rateHelp: "기본 초당 1장. 모든 프레임도 고를 수 있습니다.",
+    allWarn: "프레임이 아주 많을 수 있습니다.",
+    maxFrames: "최대 장수",
+    noLimit: "제한 없음",
+    maxHelp: "비우면 제한 없음",
     maxBad: "1 이상의 정수를 넣으세요.",
-    similar: "Skip Similar Frames",
-    similarHelp: "멈춰 있는 장면처럼 앞 장과 거의 같은 프레임은 뽑지 않습니다.",
-    similarLevel: "How similar to skip",
-    similarLow: "Near-identical",
-    similarMid: "Normal",
-    similarHigh: "Loose",
-    estimate: (n: number, upTo: boolean) =>
-      upTo ? `최대 ${n.toLocaleString()}장` : `${n.toLocaleString()}장`,
-    estimateLine: (clock: string, every: number) =>
-      `구간 ${clock}에서 ${every.toLocaleString()}프레임마다 1장`,
-    estimateCapped: "Max Frames에 맞춰 간격을 넓혔습니다.",
-    estimateSimilar:
-      "비슷한 프레임은 뽑으면서 건너뛰므로 실제 수는 더 적을 수 있습니다.",
-    sourceNote:
-      "뽑은 이미지마다 동영상 이름·재생 시각·프레임 번호가 출처로 남습니다.",
-    addFrames: (n: number, upTo: boolean) =>
+    similar: "비슷한 프레임 건너뛰기",
+    similarOff: "끔",
+    similarLow: "낮음",
+    similarMid: "보통",
+    similarHigh: "높음",
+    estimate: "뽑힐 이미지:",
+    estimateCount: (n: number, upTo: boolean) =>
       upTo
-        ? `Add Up to ${n.toLocaleString()} Frames`
-        : `Add ${n.toLocaleString()} Frames`,
-    progressSkipped: (n: number) =>
-      ` · 비슷한 프레임 ${n.toLocaleString()}장 건너뜀`,
-    doneSkipped: (n: number) =>
-      `비슷한 프레임 ${n.toLocaleString()}장은 건너뛰었습니다.`,
+        ? `최대 ${n.toLocaleString("ko-KR")}장`
+        : `${n.toLocaleString("ko-KR")}장`,
+    estimateSimilar: "비슷한 프레임을 건너뛰면 더 적음",
+    estimateCapped: "최대 장수에 맞춰 간격을 넓혔습니다.",
+    footer: (n: number, upTo: boolean) =>
+      upTo
+        ? `최대 ${n.toLocaleString("ko-KR")}장`
+        : `${n.toLocaleString("ko-KR")}장`,
+    noSpace: (size: string, free: string) =>
+      `약 ${size}가 필요한데 작업 폴더에 ${free}만 남았습니다.`,
+    cancel: "취소",
+    import: "넣기",
+    importing: "동영상 넣는 중",
+    count: (done: number, total: number) =>
+      `${done.toLocaleString("ko-KR")} / ${total.toLocaleString("ko-KR")}프레임`,
+    starting: "시작하는 중…",
+    stop: "취소",
+    doneTitle: (name: string) => `프레임을 뽑았습니다 · ${name}`,
+    doneText: (n: number, skipped: number) =>
+      skipped > 0
+        ? `${n.toLocaleString("ko-KR")}장 · 비슷한 프레임 ${skipped.toLocaleString("ko-KR")}장 건너뜀`
+        : `${n.toLocaleString("ko-KR")}장`,
+    stopped: "동영상 넣기를 취소했습니다. 넣은 프레임은 없습니다.",
+    failed: "동영상에서 프레임을 뽑지 못했습니다. 넣은 프레임은 없습니다.",
+    needFfmpeg: (size: string) =>
+      `동영상을 넣으려면 FFmpeg(${size})가 필요합니다.`,
+    needBoth: "동영상을 넣으려면 구성 요소 2개가 필요합니다.",
+    getFfmpeg: "FFmpeg 받기",
+    getBoth: "모두 받기",
+    needCaption: "받으면 이 시트에서 바로 추출 옵션으로 넘어갑니다.",
+    getFailed: "받지 못했습니다",
   },
   install: {
     ffmpeg: "동영상 처리 도구 (ffmpeg)",

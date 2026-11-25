@@ -74,10 +74,13 @@ export function TextInput({
   );
 }
 
-/** Number field (`.num2`): value with − and + steppers. The unit goes outside, to the right. */
+/** Number field (`.num2`): value with − and + steppers. The unit goes outside, to the right.
+ * With `onClear`, emptying the field calls it and a `null` value shows `placeholder`. */
 export function NumberInput({
   value,
   onChange,
+  onClear,
+  placeholder,
   min,
   max,
   step = 1,
@@ -85,8 +88,10 @@ export function NumberInput({
   invalid,
   disabled,
 }: Readonly<{
-  value: number;
+  value: number | null;
   onChange: (v: number) => void;
+  onClear?: () => void;
+  placeholder?: string;
   min?: number;
   max?: number;
   step?: number;
@@ -97,6 +102,8 @@ export function NumberInput({
 }>) {
   const clamp = (v: number) =>
     Math.min(max ?? Infinity, Math.max(min ?? -Infinity, v));
+  // Empty: − stays off and + starts from the minimum.
+  const cur = value ?? (min ?? 0) - step;
   return (
     <span
       className={`${styles.num} ${invalid ? styles.invalid : ""} ${disabled ? styles.off : ""}`}
@@ -105,7 +112,8 @@ export function NumberInput({
         type="number"
         aria-label={label}
         aria-invalid={invalid || undefined}
-        value={value}
+        value={value ?? ""}
+        placeholder={placeholder}
         min={min}
         max={max}
         step={step}
@@ -113,6 +121,7 @@ export function NumberInput({
         onChange={(e) => {
           const v = e.target.valueAsNumber;
           if (!Number.isNaN(v)) onChange(v);
+          else if (onClear && e.target.value === "") onClear();
         }}
       />
       {/* Steppers are mouse helpers; the keyboard has ↑ ↓ in the field. */}
@@ -120,8 +129,10 @@ export function NumberInput({
         type="button"
         tabIndex={-1}
         aria-hidden="true"
-        disabled={disabled || (min !== undefined && value <= min)}
-        onClick={() => onChange(clamp(value - step))}
+        disabled={
+          disabled || value === null || (min !== undefined && value <= min)
+        }
+        onClick={() => onChange(clamp(cur - step))}
       >
         −
       </button>
@@ -129,8 +140,8 @@ export function NumberInput({
         type="button"
         tabIndex={-1}
         aria-hidden="true"
-        disabled={disabled || (max !== undefined && value >= max)}
-        onClick={() => onChange(clamp(value + step))}
+        disabled={disabled || (max !== undefined && cur >= max)}
+        onClick={() => onChange(clamp(cur + step))}
       >
         +
       </button>

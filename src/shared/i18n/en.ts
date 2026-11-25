@@ -577,76 +577,65 @@ export const en = {
       n > 0 ? `Delete with ${n.toLocaleString("en-US")} boxes` : "Delete",
   },
   video: {
-    open: "Import Video…",
-    sizeLabel: "saved as PNG (lossless)",
-    freeLabel: "free in the workspace",
-    noSpace:
-      "Not enough space in the workspace. Use a larger interval or free up space.",
-    allWarn:
-      "Neighbouring frames are nearly the same, so adding all of them greatly increases labeling work. Consider an interval.",
-    cancel: "Cancel",
-    start: (n: number) => `Add ${n.toLocaleString()}`,
-    rejectedTitle: (name: string) => `Can't open ${name}.`,
-    rejectedText:
-      "The file may be damaged or in an unsupported format. Check that it opens in another app.",
-    importing: (dataset: string) => `Extracting frames into ${dataset}`,
-    starting: "Starting…",
-    progress: (done: number, total: number, saved: number) =>
-      `${done.toLocaleString()} / ${total.toLocaleString()} frames · ${saved.toLocaleString()} saved`,
-    stop: "Stop",
-    done: (n: number) => `Added ${n.toLocaleString()} frames.`,
-    stopped: "Stopped. No frames were added.",
-    failed: "Couldn't extract frames from the video. No frames were added.",
-    missingTitle: (n: number) =>
-      n === 1 ? "1 component is needed" : `${n} components are needed`,
-    missingText:
-      "To extract frames from a video, these must be installed. You can keep working while they download.",
-    engine: "Training engine",
-    sheetTitle: "Add Video",
-    sheetInfo: (
-      name: string,
-      clock: string,
-      fps: number,
-      w: number,
-      h: number,
-      frames: number,
-    ) =>
-      `${name} · ${clock} · ${Math.round(fps * 100) / 100}fps · ${w}×${h} · ${frames.toLocaleString()} frames`,
+    title: "Import Video",
+    file: "File",
+    choose: "Choose…",
+    fileInfo: (clock: string, fps: number, w: number, h: number) =>
+      `${clock} · ${Math.round(fps * 100) / 100} fps · ${w}×${h}`,
+    reading: "Reading the video…",
+    rejected:
+      "Can't open this video. The file may be damaged or in an unsupported format.",
     range: "Range",
     rangeStart: "Start",
     rangeEnd: "End",
-    seconds: (clock: string) => `s (${clock})`,
-    rangeBad: "Start must come before End.",
+    rangeBad: "End must come after Start, within the video.",
     rate: "Frames per Second",
-    rateOption: (r: number) => (r === 1 ? "1 fps (default)" : `${r} fps`),
-    rateAll: (fps: number) => `All Frames (${Math.round(fps * 100) / 100} fps)`,
+    fps: "fps",
+    allFrames: "All Frames",
+    rateHelp: "1 per second by default. All Frames is also available.",
+    allWarn: "There may be a great many frames.",
     maxFrames: "Max Frames",
+    noLimit: "No limit",
+    maxHelp: "Leave empty for no limit",
     maxBad: "Enter a whole number of 1 or more.",
     similar: "Skip Similar Frames",
-    similarHelp:
-      "Frames almost the same as the last one, like a still scene, are not extracted.",
-    similarLevel: "How similar to skip",
-    similarLow: "Near-identical",
-    similarMid: "Normal",
-    similarHigh: "Loose",
-    estimate: (n: number, upTo: boolean) =>
-      upTo
-        ? `Up to ${n.toLocaleString()} images`
-        : `${n.toLocaleString()} images`,
-    estimateLine: (clock: string, every: number) =>
-      `1 in every ${every.toLocaleString()} frames over ${clock}`,
+    similarOff: "Off",
+    similarLow: "Low",
+    similarMid: "Medium",
+    similarHigh: "High",
+    estimate: "Images to extract:",
+    estimateCount: (n: number, upTo: boolean) =>
+      upTo ? `up to ${n.toLocaleString("en-US")}` : n.toLocaleString("en-US"),
+    estimateSimilar: "Fewer when similar frames are skipped",
     estimateCapped: "The interval was widened to fit Max Frames.",
-    estimateSimilar:
-      "Similar frames are skipped while extracting, so there may be fewer.",
-    sourceNote:
-      "Each extracted image keeps the video name, playback time and frame number as its source.",
-    addFrames: (n: number, upTo: boolean) =>
+    footer: (n: number, upTo: boolean) =>
       upTo
-        ? `Add Up to ${n.toLocaleString()} Frames`
-        : `Add ${n.toLocaleString()} Frames`,
-    progressSkipped: (n: number) => ` · ${n.toLocaleString()} similar skipped`,
-    doneSkipped: (n: number) =>
-      `${n.toLocaleString()} similar frames were skipped.`,
+        ? `Up to ${n.toLocaleString("en-US")} images`
+        : `${n.toLocaleString("en-US")} images`,
+    noSpace: (size: string, free: string) =>
+      `Needs about ${size}, but only ${free} is free in the workspace.`,
+    cancel: "Cancel",
+    import: "Import",
+    importing: "Importing Video",
+    count: (done: number, total: number) =>
+      `${done.toLocaleString("en-US")} / ${total.toLocaleString("en-US")} frames`,
+    starting: "Starting…",
+    stop: "Cancel",
+    doneTitle: (name: string) => `Frames extracted · ${name}`,
+    doneText: (n: number, skipped: number) =>
+      skipped > 0
+        ? `${n.toLocaleString("en-US")} images · ${skipped.toLocaleString("en-US")} similar skipped`
+        : `${n.toLocaleString("en-US")} images`,
+    stopped: "Video import cancelled. No frames were added.",
+    failed: "Couldn't extract frames from the video. No frames were added.",
+    needFfmpeg: (size: string) =>
+      `FFmpeg (${size}) is needed to import videos.`,
+    needBoth: "2 components are needed to import videos.",
+    getFfmpeg: "Get FFmpeg",
+    getBoth: "Get Both",
+    needCaption:
+      "Once downloaded, this sheet moves straight on to the options.",
+    getFailed: "Couldn't download",
   },
   install: {
     ffmpeg: "Video tool (ffmpeg)",

@@ -8,6 +8,8 @@ import {
   RESERVE,
   SIMILAR,
   clock,
+  hhmmss,
+  parseClock,
   defaultForm,
   estimate,
   extractOf,
@@ -85,17 +87,17 @@ test("keepFrames keeps frames up to the box limit and stops at the one that pass
   assert.equal(MAX_BOXES, 2_000_000);
 });
 
-test("S04 defaults are 1 per second over the whole video, max 500, similar skipped", () => {
+test("UI-12 defaults are 1 per second over the whole video, no limit, similar skipped", () => {
   const i = info(1e12);
   const f = defaultForm(i);
   assert.deepEqual(f, {
     start: 0,
     end: 252,
     rate: 1,
-    max: 500,
+    max: null,
     similar: "mid",
   });
-  // 252 s at 1/s = 252 ≤ 500: every 30th frame of all 7560.
+  // 252 s at 1/s: every 30th frame of all 7560.
   assert.deepEqual(extractOf(i, f), {
     extract: { every: 30, range: [0, 7560], diff: SIMILAR.mid },
     count: 252,
@@ -121,7 +123,7 @@ test("seconds become frame numbers and the count matches range(start, end, every
     start: 0,
     end: 300,
     rate: "all",
-    max: 1e6,
+    max: null,
     similar: null,
   });
   assert.deepEqual(all.extract.range, [0, 7560]);
@@ -157,5 +159,17 @@ test("an empty or backwards range or a bad max can't start", () => {
     const x = extractOf(i, { rate: 1, max: 500, similar: null, ...f });
     assert.equal(x.ok, false, JSON.stringify(f));
     assert.equal(x.count, 0);
+  }
+});
+
+test("range fields read and write hh:mm:ss", () => {
+  assert.equal(hhmmss(760), "00:12:40");
+  assert.equal(hhmmss(3725.9), "01:02:05");
+  assert.equal(parseClock("00:12:40"), 760);
+  assert.equal(parseClock("12:40"), 760);
+  assert.equal(parseClock(" 90 "), 90);
+  assert.equal(parseClock("1:02:05"), 3725);
+  for (const bad of ["", "1:60", "a:00", "1::2", "-1", "1.5", "1:2:3:4"]) {
+    assert.ok(Number.isNaN(parseClock(bad)), bad);
   }
 });

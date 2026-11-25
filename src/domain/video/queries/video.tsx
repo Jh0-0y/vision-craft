@@ -22,9 +22,13 @@ import type { ExtractOptions } from "@/utils/video";
 export type VideoStep =
   | { step: "idle" }
   | { step: "picking" }
-  /** S18a-video: the engine or ffmpeg is not installed. */
-  | { step: "missing" }
-  | { step: "rejected"; picked: Extract<Picked, { kind: "rejected" }> }
+  /** UI-13: the engine or FFmpeg is not installed. */
+  | { step: "missing"; datasetId: string }
+  | {
+      step: "rejected";
+      datasetId: string;
+      picked: Extract<Picked, { kind: "rejected" }>;
+    }
   | { step: "picked"; datasetId: string; info: VideoInfo }
   | {
       step: "running";
@@ -35,11 +39,13 @@ export type VideoStep =
   | {
       step: "finished";
       datasetId: string | null;
+      /** The video's file name, for the end toast. */
+      name: string | null;
       outcome: VideoOutcome | null;
       error: AppError | null;
     };
 
-/** One video import at a time: pick → S04 → extract (H04 band) → result. Lives above the grid. */
+/** One video import at a time: pick → UI-12 → extract (band) → toast. Lives above the grid. */
 export function useVideoImport(session: string) {
   const queryClient = useQueryClient();
   const [state, setState] = useState<VideoStep>({ step: "idle" });
@@ -58,11 +64,18 @@ export function useVideoImport(session: string) {
     };
   }, []);
 
-  const fail = (error: AppError) =>
+  const fail = (error: AppError, datasetId: string | null) =>
     setState(
-      error.code === "ENGINE_MISSING" || error.code === "FFMPEG_MISSING"
-        ? { step: "missing" }
-        : { step: "finished", datasetId: null, outcome: null, error },
+      datasetId &&
+        (error.code === "ENGINE_MISSING" || error.code === "FFMPEG_MISSING")
+        ? { step: "missing", datasetId }
+        : {
+            step: "finished",
+            datasetId: null,
+            name: null,
+            outcome: null,
+            error,
+          },
     );
 
   const pick = (datasetId: string) => {
@@ -70,6 +83,21 @@ export function useVideoImport(session: string) {
     if (["picking", "picked", "running"].includes(state.step)) {
       return;
     }
+    open(datasetId);
+  };
+
+  /** UI-12 Choose…: drops the staged copy and picks another file. */
+  const pickAgain = () => {
+    if (state.step !== "picked" && state.step !== "rejected") {
+      return;
+    }
+    if (state.step === "picked") {
+      void discardVideo(state.info.videoId);
+    }
+    open(state.datasetId);
+  };
+
+  const open = (datasetId: string) => {
     setState({ step: "picking" });
     pickVideo(datasetId).then(
       (p) =>
@@ -77,10 +105,10 @@ export function useVideoImport(session: string) {
           !p
             ? { step: "idle" }
             : p.kind === "rejected"
-              ? { step: "rejected", picked: p }
+              ? { step: "rejected", datasetId, picked: p }
               : { step: "picked", datasetId, info: p },
         ),
-      fail,
+      (e: AppError) => fail(e, datasetId),
     );
   };
 
@@ -93,11 +121,17 @@ export function useVideoImport(session: string) {
     importVideo(info.videoId, extract)
       .then(
         (outcome) =>
-          setState({ step: "finished", datasetId, outcome, error: null }),
+          setState({
+            step: "finished",
+            datasetId,
+            name: info.originalName,
+            outcome,
+            error: null,
+          }),
         (error: AppError) => {
           // A call that never reached Rust leaves the copy staged.
           void discardVideo(info.videoId);
-          fail(error);
+          fail(error, null);
         },
       )
       .finally(() =>
@@ -112,7 +146,7 @@ export function useVideoImport(session: string) {
     setState({ step: "idle" });
   };
 
-  return { state, pick, start, stop: () => void stopJob(), close };
+  return { state, pick, pickAgain, start, stop: () => void stopJob(), close };
 }
 
 export type VideoImport = ReturnType<typeof useVideoImport>;

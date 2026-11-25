@@ -17,13 +17,13 @@ export function estimate(info: VideoInfo, every: number, frames = info.frames) {
 export const SIMILAR = { low: 4, mid: 8, high: 16 } as const;
 export type Similar = keyof typeof SIMILAR;
 
-/** S04's form (ADR-011 decision 8): seconds, frames per second (`"all"` = every frame), max
- * frames and the similar level (`null` = keep every candidate). */
+/** UI-12's form (ADR-011 decision 8): seconds, frames per second (`"all"` = every frame), max
+ * frames (`null` = no limit) and the similar level (`null` = keep every candidate). */
 export type ExtractForm = {
   start: number;
   end: number;
   rate: number | "all";
-  max: number;
+  max: number | null;
   similar: Similar | null;
 };
 
@@ -34,13 +34,13 @@ export type ExtractOptions = {
   diff: number | null;
 };
 
-/** S04's defaults: the whole video, 1 per second, up to 500, similar frames skipped. */
+/** UI-12's defaults: the whole video, 1 per second, no limit, similar frames skipped. */
 export function defaultForm(info: VideoInfo): ExtractForm {
   return {
     start: 0,
     end: Math.ceil(info.duration),
     rate: 1,
-    max: 500,
+    max: null,
     similar: "mid",
   };
 }
@@ -57,11 +57,13 @@ export function extractOf(info: VideoInfo, f: ExtractForm) {
     Number.isFinite(f.end) &&
     f.start >= 0 &&
     start < end &&
-    Number.isInteger(f.max) &&
-    f.max >= 1;
+    (f.max === null || (Number.isInteger(f.max) && f.max >= 1));
   const base =
     f.rate === "all" ? 1 : Math.max(1, Math.round(info.fps / f.rate));
-  const every = ok ? Math.max(base, Math.ceil((end - start) / f.max)) : base;
+  const every =
+    ok && f.max !== null
+      ? Math.max(base, Math.ceil((end - start) / f.max))
+      : base;
   const extract: ExtractOptions = {
     every,
     range: [start, end],
@@ -101,6 +103,24 @@ export function clock(seconds: number) {
   const ss = String(s).padStart(2, "0");
 
   return h ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
+}
+
+/** `hh:mm:ss` of a time in seconds, for UI-12's range fields. */
+export function hhmmss(seconds: number) {
+  return hms(Math.floor(seconds))
+    .map((n) => String(n).padStart(2, "0"))
+    .join(":");
+}
+
+/** Seconds of `h:mm:ss`, `m:ss` or `s` (each part a whole number, minutes and seconds under
+ * 60 after the first part); `NaN` for anything else. */
+export function parseClock(text: string) {
+  const parts = text.trim().split(":");
+  if (parts.length > 3 || parts.some((p) => !/^\d+$/.test(p)))
+    return Number.NaN;
+  const n = parts.map(Number);
+  if (n.slice(1).some((x) => x >= 60)) return Number.NaN;
+  return n.reduce((acc, x) => acc * 60 + x, 0);
 }
 
 /** Boxes the screen keeps for one run, about 100 B each in JS (≈ 200 MB). Past it the run is

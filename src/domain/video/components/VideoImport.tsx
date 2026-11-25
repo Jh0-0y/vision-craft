@@ -1,399 +1,529 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
-import { useComponents } from "@/domain/components/queries/components";
-import type { Dataset } from "@/domain/dataset/apis/dataset.dto";
+import {
+  type ComponentRow,
+  type Downloads,
+  type EngineInstall,
+  useComponentRows,
+} from "@/domain/components/queries/componentRows";
 import styles from "@/domain/dataset/components/Datasets.module.css";
-import { useEngineStatus } from "@/domain/engine/queries/engine";
+import type { EngineStatus } from "@/domain/engine/apis/engine.dto";
 import type { VideoInfo } from "@/domain/video/apis/video.dto";
 import type { VideoImport as Video } from "@/domain/video/queries/video";
 import Button from "@/shared/components/ui/Button";
 import Dialog from "@/shared/components/ui/Dialog";
-import { Note, ProgressBar } from "@/shared/components/ui/Feedback";
+import { ProgressBar, Skeleton } from "@/shared/components/ui/Feedback";
 import {
   Checkbox,
   Field,
-  Select,
+  NumberInput,
   TextInput,
 } from "@/shared/components/ui/Field";
 import Icon from "@/shared/components/ui/Icon";
-import useNotifyOnce from "@/shared/hooks/useNotifyOnce";
 import Segmented from "@/shared/components/ui/Segmented";
+import useNotifyOnce from "@/shared/hooks/useNotifyOnce";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 import { formatBytes } from "@/utils/bytes";
 import { errorMessage } from "@/utils/errorMessage";
 import {
-  type ExtractOptions,
   type ExtractForm,
+  type ExtractOptions,
+  type Similar,
   clock,
   defaultForm,
   estimate,
   extractOf,
+  hhmmss,
+  parseClock,
 } from "@/utils/video";
 
-/** S04 / S04b / S18a-video sheets and the H04-style band while frames are extracted. */
+/** Sheet width (UI-12 · 13). */
+const WIDTH = 600;
+
+/** UI-12 · 13 sheets: reading, can't open, options, and components still needed. */
 export default function VideoImport({
   video,
-  datasets,
-  onOpenInstall,
-  onAutolabel,
+  engine,
+  engineInstall,
+  downloads,
 }: Readonly<{
   video: Video;
-  datasets: Dataset[];
-  onOpenInstall: () => void;
-  /** "Auto-label Unlabeled" on the end band (prototype toast). */
-  onAutolabel: (datasetId: string) => void;
+  engine: EngineStatus | null | undefined;
+  engineInstall: EngineInstall;
+  downloads: Downloads;
 }>) {
-  const { t } = useI18n();
-  const v = t.video;
   const { state } = video;
-  const name = (id: string) => datasets.find((d) => d.id === id)?.name ?? "";
-  const { engine } = useEngineStatus();
-  const { components } = useComponents();
-  const ffmpeg = components.find((c) => c.kind === "ffmpeg");
-  const need = [
-    (!engine?.installed || engine.updateNeeded) && v.engine,
-    ffmpeg?.installed !== "yes" && t.install.ffmpeg,
-  ].filter((m): m is string => !!m);
-  // Statuses not loaded yet: both, as Rust only says which one it checked first.
-  const missing = need.length ? need : [v.engine, t.install.ffmpeg];
-  useNotifyOnce(
-    state.step === "finished" ? state : null,
-    () => {
-      const o = state.step === "finished" ? state.outcome : null;
-      const error = state.step === "finished" ? state.error : null;
-      return {
-        tone:
-          o?.kind === "done" ? "ok" : o?.kind === "stopped" ? "info" : "err",
-        icon: "film",
-        title: error
-          ? errorMessage(error, t.errors)
-          : o?.kind === "done"
-            ? v.done(o.images)
-            : o?.kind === "stopped"
-              ? v.stopped
-              : v.failed,
-        text:
-          state.step === "finished" && state.datasetId
-            ? name(state.datasetId)
-            : undefined,
-      };
-    },
-    { toast: false },
-  );
 
   switch (state.step) {
-    case "missing":
+    case "picking":
+      return <FileOnly reading onChoose={null} onClose={null} />;
+    case "rejected":
       return (
-        <Dialog
-          kind="alert"
-          title={v.missingTitle(missing.length)}
-          description={v.missingText}
+        <FileOnly
+          name={state.picked.originalName}
+          onChoose={video.pickAgain}
           onClose={video.close}
-          footer={
-            <>
-              <Button onClick={video.close}>{t.install.close}</Button>
-              <Button
-                variant="primary"
-                icon="package"
-                onClick={() => {
-                  video.close();
-                  onOpenInstall();
-                }}
-              >
-                {t.install.toInstall}
-              </Button>
-            </>
-          }
-        >
-          <ul className={styles.summary}>
-            {missing.map((m) => (
-              <li key={m}>{m}</li>
-            ))}
-          </ul>
-        </Dialog>
+        />
       );
-    case "rejected": {
-      const p = state.picked;
-      return (
-        <Dialog
-          kind="alert"
-          title={v.rejectedTitle(p.originalName)}
-          description={v.rejectedText}
-          onClose={video.close}
-          footer={<Button onClick={video.close}>{t.install.close}</Button>}
-        >
-          <p className={styles.muted}>
-            {p.path} · {formatBytes(p.bytes)}
-          </p>
-        </Dialog>
-      );
-    }
     case "picked":
       return (
         <Options
           info={state.info}
+          onChoose={video.pickAgain}
           onStart={video.start}
           onClose={video.close}
         />
       );
-    case "running": {
-      const p = state.progress;
-      return (
-        <div className={`${styles.progress} ${styles.running}`} role="status">
-          <Icon name="film" size="lg" />
-          <div className={styles.progressText}>
-            <b>{v.importing(name(state.datasetId))}</b>
-            <span>
-              {p
-                ? v.progress(p.done, p.total, p.saved) +
-                  (p.skipped ? v.progressSkipped(p.skipped) : "")
-                : v.starting}
-            </span>
-          </div>
-          <ProgressBar
-            value={p?.done ?? 0}
-            max={p?.total ?? state.info.frames}
-            label={v.importing(name(state.datasetId))}
-          />
-          <Button onClick={video.stop}>{v.stop}</Button>
-        </div>
-      );
-    }
-    case "finished": {
-      const o = state.outcome;
-      const ok = o?.kind === "done";
-      return (
-        <div className={styles.progress} role="status">
-          <Icon name={ok ? "check-circle" : "alert-circle"} size="md" />
-          <div className={styles.progressText}>
-            <b>
-              {state.error
-                ? errorMessage(state.error, t.errors)
-                : o?.kind === "done"
-                  ? v.done(o.images)
-                  : o?.kind === "stopped"
-                    ? v.stopped
-                    : v.failed}
-            </b>
-            {o?.kind === "done" && o.skipped > 0 && (
-              <span>{v.doneSkipped(o.skipped)}</span>
-            )}
-          </div>
-          {o?.kind === "done" && o.images > 0 && state.datasetId && (
-            <Button
-              icon="sparkles"
-              onClick={() => {
-                onAutolabel(state.datasetId!);
-                video.close();
-              }}
-            >
-              {t.autolabel.openUnlabeled}
-            </Button>
-          )}
-          <Button onClick={video.close}>{t.errors.dismiss}</Button>
-        </div>
-      );
-    }
+    case "missing":
+      return engine ? (
+        <Need
+          engine={engine}
+          engineInstall={engineInstall}
+          downloads={downloads}
+          onReady={() => video.pick(state.datasetId)}
+          onClose={video.close}
+        />
+      ) : null;
     default:
       return null;
   }
 }
 
-/** S04 (prototype `importVideo`): range, frames per second, max frames and similar-frame
- * skipping (ADR-011 decision 8), with the count, size and free space. */
+/** Extraction band across the top of the main area; its end goes to a toast and the inbox with
+ * Show Images (UI-12 end). */
+export function VideoBand({
+  video,
+  onShowImages,
+  onAutolabel,
+}: Readonly<{
+  video: Video;
+  onShowImages: () => void;
+  onAutolabel: (datasetId: string) => void;
+}>) {
+  const { t } = useI18n();
+  const v = t.video;
+  const { state } = video;
+  useNotifyOnce(state.step === "finished" ? state : null, () => {
+    const s = state as Extract<typeof state, { step: "finished" }>;
+    const o = s.outcome;
+    if (s.error || !o || o.kind === "failed") {
+      return {
+        tone: "err",
+        icon: "film",
+        title: s.error ? errorMessage(s.error, t.errors) : v.failed,
+      };
+    }
+    if (o.kind === "stopped") {
+      return { tone: "info", icon: "film", title: v.stopped };
+    }
+    const datasetId = s.datasetId;
+    return {
+      tone: "ok",
+      icon: "film",
+      title: v.doneTitle(s.name ?? ""),
+      text: v.doneText(o.images, o.skipped),
+      actions:
+        o.images > 0 && datasetId
+          ? [
+              { label: t.images.showImages, primary: true, run: onShowImages },
+              {
+                label: t.autolabel.openUnlabeled,
+                run: () => onAutolabel(datasetId),
+              },
+            ]
+          : undefined,
+    };
+  });
+
+  if (state.step !== "running") {
+    return null;
+  }
+  const p = state.progress;
+  return (
+    <div className={styles.importBand} role="status">
+      <b>{v.importing}</b>
+      <span className={styles.num}>
+        {p ? v.count(p.done, p.total) : v.starting}
+      </span>
+      <span className={styles.bar}>
+        <ProgressBar
+          value={p?.done ?? 0}
+          max={p?.total ?? state.info.frames}
+          label={v.importing}
+        />
+      </span>
+      <span className={styles.grow} />
+      <Button onClick={video.stop}>{v.stop}</Button>
+    </div>
+  );
+}
+
+/** The File row: name and Choose…, or a spinner while the video is read. */
+function FileRow({
+  name,
+  reading,
+  error,
+  help,
+  onChoose,
+}: Readonly<{
+  name?: string;
+  reading?: boolean;
+  error?: string;
+  help?: string;
+  onChoose: (() => void) | null;
+}>) {
+  const { t } = useI18n();
+  const v = t.video;
+  return (
+    <Field label={v.file} group help={help} error={error}>
+      <span className={styles.pickRow}>
+        <TextInput
+          className={styles.pickName}
+          readOnly
+          busy={reading}
+          aria-label={v.file}
+          aria-invalid={!!error || undefined}
+          value={reading ? v.reading : (name ?? "")}
+        />
+        <Button disabled={!onChoose} onClick={() => onChoose?.()}>
+          {v.choose}
+        </Button>
+      </span>
+    </Field>
+  );
+}
+
+/** UI-12 ① reading, ② can't open: only the File row works. */
+function FileOnly({
+  name,
+  reading,
+  onChoose,
+  onClose,
+}: Readonly<{
+  name?: string;
+  reading?: boolean;
+  onChoose: (() => void) | null;
+  /** null while reading: the copy can't be stopped and would reopen the sheet. */
+  onClose: (() => void) | null;
+}>) {
+  const { t } = useI18n();
+  const v = t.video;
+  return (
+    <Dialog
+      title={v.title}
+      width={WIDTH}
+      onClose={() => onClose?.()}
+      footer={
+        <>
+          <span className={styles.grow}>
+            {reading && <Skeleton width={80} />}
+          </span>
+          <Button disabled={!onClose} onClick={() => onClose?.()}>
+            {v.cancel}
+          </Button>
+          <Button variant="primary" disabled>
+            {v.import}
+          </Button>
+        </>
+      }
+    >
+      <FileRow
+        name={name}
+        reading={reading}
+        error={reading ? undefined : v.rejected}
+        onChoose={onChoose}
+      />
+    </Dialog>
+  );
+}
+
+/** UI-12: range, frames per second, max frames and similar-frame skipping (ADR-011 decision 8),
+ * with how many images there will be. */
 function Options({
   info,
+  onChoose,
   onStart,
   onClose,
 }: Readonly<{
   info: VideoInfo;
+  onChoose: () => void;
   onStart: (extract: ExtractOptions) => void;
   onClose: () => void;
 }>) {
   const { t } = useI18n();
   const v = t.video;
   const [form, setForm] = useState<ExtractForm>(() => defaultForm(info));
+  const [range, setRange] = useState(() => [
+    hhmmss(form.start),
+    hhmmss(form.end),
+  ]);
   const set = (p: Partial<ExtractForm>) => setForm((f) => ({ ...f, ...p }));
-  const { extract, count, ok, capped } = extractOf(info, form);
-  const [start, end] = extract.range;
-  const e = estimate(info, extract.every, Math.max(0, end - start));
+  const all = form.rate === "all";
+  const rateOk = all || (form.rate as number) > 0;
+  const x = extractOf(info, form);
+  const ok = x.ok && rateOk;
+  const [start, end] = x.extract.range;
+  const e = estimate(info, x.extract.every, Math.max(0, end - start));
   const upTo = form.similar !== null;
-  const maxOk = Number.isInteger(form.max) && form.max >= 1;
-  // `ok` fails only on the range or the max.
-  const rangeOk = ok || !maxOk;
-  const length = Math.max(0, Math.ceil(info.duration));
-  const pct = (frame: number) => `${(frame / info.frames) * 100}%`;
-  // Up to 60 ticks where frames are taken (prototype `.pick`).
-  const ticks = ok
-    ? Array.from(
-        { length: Math.min(60, count) },
-        (_, k) =>
-          start + Math.floor((k * count) / Math.min(60, count)) * extract.every,
-      )
-    : [];
+  const maxOk =
+    form.max === null || (Number.isInteger(form.max) && form.max >= 1);
+  // `x.ok` fails only on the range or the max.
+  const rangeOk = x.ok || !maxOk;
+  const count = ok ? x.count : 0;
+  const setTime = (i: 0 | 1, text: string) => {
+    const next = i === 0 ? [text, range[1]] : [range[0], text];
+    setRange(next);
+    set(i === 0 ? { start: parseClock(text) } : { end: parseClock(text) });
+  };
 
   return (
     <Dialog
-      title={v.sheetTitle}
-      description={v.sheetInfo(
-        info.originalName,
-        clock(info.duration),
-        info.fps,
-        info.width,
-        info.height,
-        info.frames,
-      )}
+      title={v.title}
+      width={WIDTH}
       onClose={onClose}
       footer={
         <>
-          <span className={styles.grow}>{formatBytes(e.bytes)}</span>
+          {ok && !e.fits ? (
+            <span className={`${styles.grow} ${styles.exportErr}`} role="alert">
+              <Icon name="alert-circle" size="sm" />
+              {v.noSpace(formatBytes(e.bytes), formatBytes(info.free))}
+            </span>
+          ) : (
+            <span className={`${styles.grow} ${styles.muted}`}>
+              {ok && v.footer(count, upTo)}
+            </span>
+          )}
           <Button onClick={onClose}>{v.cancel}</Button>
           <Button
             variant="primary"
-            disabled={!e.fits || !ok}
-            onClick={() => onStart(extract)}
+            disabled={!ok || !e.fits}
+            onClick={() => onStart(x.extract)}
           >
-            {v.addFrames(count, upTo)}
+            {v.import}
           </Button>
         </>
       }
     >
-      <Field label={v.range} group>
-        <div className={styles.timeline} aria-hidden>
-          {ok && (
-            <span
-              className={styles.timelineRange}
-              style={{ left: pct(start), width: pct(end - start) }}
-            />
-          )}
-          {ticks.map((f) => (
-            <span
-              key={f}
-              className={styles.timelinePick}
-              style={{ left: pct(f) }}
+      <FileRow
+        name={info.originalName}
+        help={v.fileInfo(
+          clock(info.duration),
+          info.fps,
+          info.width,
+          info.height,
+        )}
+        onChoose={onChoose}
+      />
+      <Field label={v.range} group error={rangeOk ? undefined : v.rangeBad}>
+        <span className={styles.rangeRow}>
+          {([0, 1] as const).map((i) => (
+            <TextInput
+              key={i}
+              className={styles.rangeTime}
+              aria-label={i === 0 ? v.rangeStart : v.rangeEnd}
+              aria-invalid={(i === 1 && !rangeOk) || undefined}
+              value={range[i]}
+              onChange={(ev) => setTime(i, ev.target.value)}
             />
           ))}
-        </div>
-        <div className={styles.rangeRow}>
-          <label className={styles.rangeField}>
-            <span className={styles.muted}>{v.rangeStart}</span>
-            <TextInput
-              type="number"
-              min={0}
-              max={length}
-              value={form.start}
-              aria-invalid={!rangeOk}
-              onChange={(ev) => set({ start: ev.target.valueAsNumber })}
-            />
-            <span className={styles.muted}>
-              {v.seconds(clock(form.start || 0))}
-            </span>
-          </label>
-          <label className={styles.rangeField}>
-            <span className={styles.muted}>{v.rangeEnd}</span>
-            <TextInput
-              type="number"
-              min={0}
-              max={length}
-              value={form.end}
-              aria-invalid={!rangeOk}
-              onChange={(ev) => set({ end: ev.target.valueAsNumber })}
-            />
-            <span className={styles.muted}>
-              {v.seconds(clock(form.end || 0))}
-            </span>
-          </label>
-        </div>
-        {!rangeOk && (
-          <span className={styles.problem} role="alert">
-            {v.rangeBad}
-          </span>
-        )}
+        </span>
       </Field>
-      <div className={styles.grid2}>
-        <Field label={v.rate}>
-          <Select
-            value={String(form.rate)}
-            onChange={(ev) =>
-              set({
-                rate:
-                  ev.target.value === "all" ? "all" : Number(ev.target.value),
-              })
-            }
-          >
-            {RATES.map((r) => (
-              <option key={r} value={r}>
-                {v.rateOption(r)}
-              </option>
-            ))}
-            <option value="all">{v.rateAll(info.fps)}</option>
-          </Select>
-        </Field>
-        <Field label={v.maxFrames}>
-          <TextInput
-            type="number"
-            min={1}
-            step={1}
-            value={form.max}
-            aria-invalid={!maxOk}
-            onChange={(ev) => set({ max: ev.target.valueAsNumber })}
+      <Field
+        label={v.rate}
+        group
+        help={all ? undefined : v.rateHelp}
+        warning={all ? v.allWarn : undefined}
+      >
+        <span className={styles.rangeRow}>
+          <span className={styles.rateRow}>
+            <NumberInput
+              label={v.rate}
+              value={
+                form.rate === "all"
+                  ? Math.round(info.fps * 100) / 100
+                  : form.rate
+              }
+              min={1}
+              max={Math.max(1, Math.floor(info.fps))}
+              invalid={!rateOk}
+              disabled={all}
+              onChange={(rate) => set({ rate })}
+            />
+            <span className={styles.muted}>{v.fps}</span>
+          </span>
+          <Checkbox
+            label={v.allFrames}
+            checked={all}
+            onChange={(ev) => set({ rate: ev.target.checked ? "all" : 1 })}
           />
-          {!maxOk && (
-            <span className={styles.problem} role="alert">
-              {v.maxBad}
-            </span>
-          )}
-        </Field>
-      </div>
-      <div className={styles.similar}>
-        <Checkbox
-          label={v.similar}
-          checked={form.similar !== null}
-          onChange={(ev) => set({ similar: ev.target.checked ? "mid" : null })}
+        </span>
+      </Field>
+      <Field
+        label={v.maxFrames}
+        group
+        help={maxOk ? v.maxHelp : undefined}
+        error={maxOk ? undefined : v.maxBad}
+      >
+        <NumberInput
+          label={v.maxFrames}
+          value={form.max}
+          placeholder={v.noLimit}
+          min={1}
+          invalid={!maxOk}
+          onChange={(max) => set({ max })}
+          onClear={() => set({ max: null })}
         />
-        <span className={styles.muted}>{v.similarHelp}</span>
-        {form.similar && (
-          <Segmented
-            label={v.similarLevel}
-            value={form.similar}
-            onChange={(similar) => set({ similar })}
-            options={[
-              { value: "low", label: v.similarLow },
-              { value: "mid", label: v.similarMid },
-              { value: "high", label: v.similarHigh },
-            ]}
-          />
-        )}
-      </div>
+      </Field>
+      <Field label={v.similar} group>
+        <Segmented<Similar | "off">
+          label={v.similar}
+          value={form.similar ?? "off"}
+          onChange={(s) => set({ similar: s === "off" ? null : s })}
+          options={[
+            { value: "off", label: v.similarOff },
+            { value: "low", label: v.similarLow },
+            { value: "mid", label: v.similarMid },
+            { value: "high", label: v.similarHigh },
+          ]}
+        />
+      </Field>
       <div className={styles.estimate}>
         <Icon name="images" />
         <div className={styles.grow}>
-          <b>{v.estimate(count, upTo)}</b>
-          {ok && (
+          <div>
+            {v.estimate} <b>{ok ? v.estimateCount(count, upTo) : "—"}</b>
+          </div>
+          {ok && (upTo || x.capped) && (
             <div className={styles.muted}>
-              {v.estimateLine(clock((end - start) / info.fps), extract.every)}
-              {capped && ` ${v.estimateCapped}`}
-              {upTo && ` ${v.estimateSimilar}`}
+              {[upTo && v.estimateSimilar, x.capped && v.estimateCapped]
+                .filter(Boolean)
+                .join(" · ")}
             </div>
           )}
         </div>
       </div>
-      <ul className={styles.summary}>
-        <li>
-          <b>{formatBytes(e.bytes)}</b> {v.sizeLabel}
-        </li>
-        <li>
-          <b>{formatBytes(info.free)}</b> {v.freeLabel}
-        </li>
-      </ul>
-      {!e.fits && <Note tone="warning">{v.noSpace}</Note>}
-      {e.fits && form.rate === "all" && !upTo && (
-        <Note tone="warning">{v.allWarn}</Note>
-      )}
-      <p className={styles.muted}>{v.sourceNote}</p>
     </Dialog>
   );
 }
 
-/** Frames per second S04 offers besides every frame (prototype `#v-fps`). */
-const RATES = [0.5, 1, 2, 5];
+/** UI-13: FFmpeg (and the engine, W4) got in the sheet itself; once nothing is missing the
+ * file picker opens again and the sheet becomes UI-12. */
+function Need({
+  engine,
+  engineInstall,
+  downloads,
+  onReady,
+  onClose,
+}: Readonly<{
+  engine: EngineStatus;
+  engineInstall: EngineInstall;
+  downloads: Downloads;
+  onReady: () => void;
+  onClose: () => void;
+}>) {
+  const { t } = useI18n();
+  const v = t.video;
+  const { rows, components, loaded } = useComponentRows(
+    engine,
+    engineInstall,
+    downloads,
+  );
+  const ffmpeg = components.find((c) => c.kind === "ffmpeg");
+  const need = rows.filter(
+    (r) => (r.key === "engine" || r.key === ffmpeg?.name) && r.state !== "ok",
+  );
+  const ready = loaded && need.length === 0;
+  const toGet = need.filter((r) => r.state === "get" || r.state === "err");
+
+  useEffect(() => {
+    if (ready) onReady();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready]);
+
+  if (!loaded || ready) return null;
+  const both = need.length > 1;
+
+  return (
+    <Dialog
+      title={v.title}
+      width={WIDTH}
+      onClose={onClose}
+      footer={<Button onClick={onClose}>{v.cancel}</Button>}
+    >
+      <div className={styles.needBanner}>
+        <Icon name="info" size="sm" />
+        <span className={styles.grow}>
+          {both
+            ? v.needBoth
+            : v.needFfmpeg(ffmpeg ? formatBytes(ffmpeg.bytes) : "")}
+        </span>
+      </div>
+      {need.map((r) => (
+        <NeedRow key={r.key} row={r} named={both} />
+      ))}
+      <div className={styles.needAction}>
+        <Button
+          variant="primary"
+          icon="download"
+          disabled={toGet.length === 0}
+          onClick={() => toGet.forEach((r) => r.get())}
+        >
+          {need.some((r) => r.state === "err")
+            ? t.install.retry
+            : both
+              ? v.getBoth
+              : v.getFfmpeg}
+        </Button>
+        {!both && ffmpeg && (
+          <span className={styles.muted}>{formatBytes(ffmpeg.bytes)}</span>
+        )}
+      </div>
+      <p className={styles.muted}>{v.needCaption}</p>
+    </Dialog>
+  );
+}
+
+/** One component in UI-13: its name (when two), and progress or the failure with Retry. */
+function NeedRow({
+  row: r,
+  named,
+}: Readonly<{ row: ComponentRow; named: boolean }>) {
+  const { t } = useI18n();
+  const v = t.video;
+  if (!named && r.state !== "run" && r.state !== "err") return null;
+  return (
+    <div className={styles.needRow}>
+      {named && (
+        <span className={styles.needName}>
+          <Icon name={r.icon} size="sm" />
+          <b>{r.name}</b>
+          <span className={styles.muted}>{r.meta}</span>
+        </span>
+      )}
+      {r.state === "run" && (
+        <span className={styles.needProg}>
+          <Button icon="close" onClick={r.cancel}>
+            {v.cancel}
+          </Button>
+          <span className={styles.bar}>
+            {r.share === null ? (
+              <Skeleton width="100%" />
+            ) : (
+              <ProgressBar value={r.share} max={1} label={r.name} />
+            )}
+          </span>
+          <span className={styles.muted}>{r.line}</span>
+        </span>
+      )}
+      {r.state === "err" && (
+        <span className={styles.exportErr} role="alert">
+          <Icon name="alert-circle" size="sm" />
+          {v.getFailed} · {r.error}
+        </span>
+      )}
+      {r.state === "off" && (
+        <span className={styles.muted}>{t.install.comingSoon}</span>
+      )}
+    </div>
+  );
+}
