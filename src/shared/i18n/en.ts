@@ -173,6 +173,27 @@ export const en = {
     },
     done: "Import finished",
     stopped: "Import cancelled",
+    partialTitle: "Import partly finished",
+    notImported: (n: number) =>
+      `${n.toLocaleString("en-US")} couldn't be imported`,
+    labeledText: (
+      imported: number,
+      replaced: number,
+      attached: number,
+      differ: number,
+      same: number,
+    ) =>
+      [
+        `${imported.toLocaleString("en-US")} new images`,
+        replaced > 0 &&
+          `${replaced.toLocaleString("en-US")} with changed labels got a new revision`,
+        attached > 0 && `labels added to ${attached.toLocaleString("en-US")}`,
+        differ > 0 &&
+          `${differ.toLocaleString("en-US")} with different labels left as they were`,
+        same > 0 && `${same.toLocaleString("en-US")} the same, skipped`,
+      ]
+        .filter(Boolean)
+        .join(" · "),
     partial: (n: number) =>
       n === 1 ? "1 file couldn't be read" : `${n} files couldn't be read`,
     doneText: (imported: number, skipped: number) =>
@@ -261,6 +282,24 @@ export const en = {
     /** Keyed by `Reject` (src-tauri/src/domain/dataset/inspect.rs). */
     yolo: {
       open: "Import YOLO Dataset…",
+      sheetTitle: "Import Labeled Data",
+      folder: "Folder",
+      folderInfo: (images: number, files: number, classes: number) =>
+        `${images.toLocaleString("en-US")} images · ${files.toLocaleString("en-US")} label files · ${classes.toLocaleString("en-US")} classes`,
+      colId: "ID",
+      colName: "Name",
+      colTarget: "→ This project",
+      newBadge: "New",
+      review: "Review",
+      reviewedSwitch: "Import as reviewed",
+      colFile: "Label file",
+      colTo: "Goes to",
+      colCount: "Images",
+      rowBoxes: ".txt with boxes",
+      rowEmpty: "Empty .txt",
+      rowMissing: "No label file",
+      footer: (n: number) => `${n.toLocaleString("en-US")} images`,
+      importButton: "Import",
       reading: "Reading the folder…",
       title: (folder: string) => `Import YOLO dataset “${folder}”`,
       problems: {
@@ -287,7 +326,7 @@ export const en = {
       countsMayChange: "You changed the connections, so the counts may differ.",
       pickAnother: "Choose Another Folder…",
       splitNote:
-        "The folder's train/val split isn't kept: everything goes into this dataset. You choose the split when you make training data.",
+        "The folder's train/val split isn't used. Images from both train and val come into this project as one set of data.",
       classesHeading: "Connect classes",
       boxes: (n: number) => (n === 1 ? "1 box" : `${n} boxes`),
       choose: "Choose…",

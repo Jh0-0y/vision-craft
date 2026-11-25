@@ -66,10 +66,17 @@ function endNote(e: ImportEvent, t: Dict, onShowImages: () => void) {
     };
   }
   const skipped = e.existing + e.hidden + e.duplicates;
-  const labels = t.datasets.importLabels(e.attached, e.replaced, e.differ);
-  const text = [im.doneText(e.imported, skipped), labels]
-    .filter(Boolean)
-    .join(" · ");
+  // UI-15: a labeled-data import says what happened to images already there.
+  const text =
+    e.kind === "yolo"
+      ? im.labeledText(
+          e.imported,
+          e.replaced,
+          e.attached,
+          e.differ,
+          e.unchanged + e.hidden + e.duplicates,
+        )
+      : im.doneText(e.imported, skipped);
   if (e.rejectedCount > 0) {
     const why = countRejects(e.rejected ?? [])
       .map(([code, n]) => `${t.datasets.rejects[code]} (${n})`)
@@ -77,8 +84,8 @@ function endNote(e: ImportEvent, t: Dict, onShowImages: () => void) {
     return {
       tone: "err" as const,
       icon: "images" as const,
-      title: im.partial(e.rejectedCount),
-      text: `${text}. ${why}`,
+      title: im.partialTitle,
+      text: `${im.notImported(e.rejectedCount)} · ${text}. ${why}`,
       actions,
     };
   }

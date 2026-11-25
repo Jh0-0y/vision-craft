@@ -172,6 +172,27 @@ export const ko: Dict = {
     },
     done: "가져오기를 마쳤습니다",
     stopped: "가져오기를 취소했습니다",
+    partialTitle: "가져오기를 일부 마쳤습니다",
+    notImported: (n: number) =>
+      `${n.toLocaleString("ko-KR")}장을 넣지 못했습니다`,
+    labeledText: (
+      imported: number,
+      replaced: number,
+      attached: number,
+      differ: number,
+      same: number,
+    ) =>
+      [
+        `새 이미지 ${imported.toLocaleString("ko-KR")}장`,
+        replaced > 0 &&
+          `라벨이 바뀐 ${replaced.toLocaleString("ko-KR")}장은 새 리비전`,
+        attached > 0 && `라벨 붙임 ${attached.toLocaleString("ko-KR")}장`,
+        differ > 0 &&
+          `라벨이 달라 그대로 둔 ${differ.toLocaleString("ko-KR")}장`,
+        same > 0 && `같은 ${same.toLocaleString("ko-KR")}장은 건너뜀`,
+      ]
+        .filter(Boolean)
+        .join(" · "),
     partial: (n: number) => `${n}개 파일을 읽지 못했습니다`,
     doneText: (imported: number, skipped: number) =>
       `${imported.toLocaleString("ko-KR")}장을 넣었습니다` +
@@ -256,6 +277,24 @@ export const ko: Dict = {
         .join(", "),
     yolo: {
       open: "YOLO 데이터셋 넣기…",
+      sheetTitle: "라벨링된 데이터 넣기",
+      folder: "폴더",
+      folderInfo: (images: number, files: number, classes: number) =>
+        `이미지 ${images.toLocaleString("ko-KR")}장 · 라벨 파일 ${files.toLocaleString("ko-KR")}개 · 클래스 ${classes.toLocaleString("ko-KR")}개`,
+      colId: "ID",
+      colName: "이름",
+      colTarget: "→ 이 프로젝트",
+      newBadge: "새로",
+      review: "검수",
+      reviewedSwitch: "검수한 것으로 가져오기",
+      colFile: "라벨 파일",
+      colTo: "들어가는 곳",
+      colCount: "장",
+      rowBoxes: "박스가 든 .txt",
+      rowEmpty: "빈 .txt",
+      rowMissing: "라벨 파일 없음",
+      footer: (n: number) => `${n.toLocaleString("ko-KR")}장`,
+      importButton: "넣기",
       reading: "폴더를 읽는 중…",
       title: (folder: string) => `YOLO 데이터셋 “${folder}” 넣기`,
       problems: {
@@ -280,7 +319,7 @@ export const ko: Dict = {
       countsMayChange: "연결을 바꿔 수가 달라질 수 있습니다.",
       pickAnother: "다른 폴더 고르기…",
       splitNote:
-        "폴더의 train/val 나눔은 가져오지 않고 모두 이 데이터셋에 넣습니다. 나눔은 학습 데이터를 만들 때 정합니다.",
+        "폴더의 train/val 나눔은 쓰지 않습니다. train·val 폴더의 이미지는 모두 이 프로젝트의 한 데이터로 들어옵니다.",
       classesHeading: "클래스 연결",
       boxes: (n: number) => `박스 ${n}개`,
       choose: "고르세요",
