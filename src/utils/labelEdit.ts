@@ -128,3 +128,15 @@ export function duplicateShape(
 
   return { ...doc, shapes: [...doc.shapes, copy] };
 }
+
+/** Same place and class (F14: a box moved back is not "edited"). */
+export function sameBox(a: Shape, b: Shape | undefined) {
+  return (
+    !!b &&
+    a.classId === b.classId &&
+    a.x === b.x &&
+    a.y === b.y &&
+    a.w === b.w &&
+    a.h === b.h
+  );
+}

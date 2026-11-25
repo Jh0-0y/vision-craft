@@ -2,11 +2,18 @@ import type {
   LabelEditor,
   LabelEditorState,
 } from "@/domain/labeling/store/editor.state";
+import type { Shape } from "@/domain/labeling/apis/labeling.dto";
 import type { BoundState } from "@/shared/store/rootStore";
 
 import type { SlicePattern } from "zustand";
 
 const HISTORY_LIMIT = 200;
+
+/** Boxes have no ID; this follows each box back to its place in `base` (F14). An edit that keeps
+ * the count changes boxes in place, so a new object at the same index is the same box. A drawn
+ * or duplicated box has no entry. Shapes are frozen objects, so the keys never change. */
+const origins = new WeakMap<Shape, number>();
+export const originOf = (s: Shape) => origins.get(s);
 
 const closed: LabelEditor = {
   imageId: null,
@@ -22,11 +29,13 @@ const closed: LabelEditor = {
 
 const createLabelEditorSlice: SlicePattern<LabelEditorState, BoundState> = (
   set,
+  get,
 ) => ({
   editor: closed,
   openLabels: (imageId, labels) =>
     set(
       (state) => {
+        labels.shapes.forEach((s, i) => origins.set(s, i));
         state.editor = {
           ...closed,
           imageId,
@@ -46,7 +55,15 @@ const createLabelEditorSlice: SlicePattern<LabelEditorState, BoundState> = (
       false,
       "labeling/close",
     ),
-  editLabels: (doc, selected) =>
+  editLabels: (doc, selected) => {
+    // The shapes themselves, not immer drafts of them.
+    const before = get().editor.doc.shapes;
+    if (doc.shapes.length === before.length) {
+      doc.shapes.forEach((s, i) => {
+        const o = origins.get(before[i]);
+        if (!origins.has(s) && o !== undefined) origins.set(s, o);
+      });
+    }
     set(
       (state) => {
         const e = state.editor;
@@ -63,7 +80,8 @@ const createLabelEditorSlice: SlicePattern<LabelEditorState, BoundState> = (
       },
       false,
       "labeling/edit",
-    ),
+    );
+  },
   undoLabels: () =>
     set(
       (state) => {

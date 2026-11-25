@@ -21,12 +21,14 @@ import { EmptyState } from "@/shared/components/ui/Feedback";
 import Icon from "@/shared/components/ui/Icon";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 import useMenuEvent, { MENU } from "@/shared/hooks/useMenuEvent";
+import { originOf } from "@/domain/labeling/store/slice";
 import { useStore } from "@/shared/store/rootStore";
 import {
   type Rect,
   addShape,
   duplicateShape,
   moveRect,
+  sameBox,
   zoomStep,
 } from "@/utils/labelEdit";
 import { mediaUrl } from "@/utils/media";
@@ -112,11 +114,14 @@ export default function LabelingScreen({
   const sel =
     editor.selected === null ? undefined : doc.shapes[editor.selected];
   const nr = image ? !image.reviewed : false;
-  // On a Not Reviewed image, a box still as opened is "not checked" (dashed); a changed one is
-  // "edited". Boxes have no ID, so "as opened" is the same object (immer keeps untouched ones).
+  // On a Not Reviewed image, a box as opened (followed by `originOf`, F14) is "not checked"
+  // (dashed); one moved or given another class is "edited"; a drawn one has no mark.
   const untouched = new Set(
     nr
-      ? doc.shapes.flatMap((s, i) => (editor.base.includes(s) ? [i] : []))
+      ? doc.shapes.flatMap((s, i) => {
+          const o = originOf(s);
+          return o !== undefined && sameBox(s, editor.base[o]) ? [i] : [];
+        })
       : [],
   );
 
@@ -643,9 +648,10 @@ export default function LabelingScreen({
             ) : (
               <div className={styles.rows} role="listbox" aria-label={d.labels}>
                 {doc.shapes.map((s, i) => {
+                  const o = originOf(s);
                   const state = untouched.has(i)
                     ? d.notChecked
-                    : nr && !editor.base.includes(s) && i < editor.base.length
+                    : nr && o !== undefined && !sameBox(s, editor.base[o])
                       ? d.edited
                       : "";
                   return (

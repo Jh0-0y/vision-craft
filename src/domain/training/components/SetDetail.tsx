@@ -488,9 +488,10 @@ export default function SetDetail({
               aria-label={current.tile ? dt.tile : dt.image}
             >
               <Pic
-                // shortcut: the 320 px thumbnail, also for tiles (soft when a tile is a small part of a big original); the full image if people ask.
+                // A tile is cut from the original, sharp at this size (F22). shortcut: grid cells
+                // still crop the 320 px thumbnail (one original decoded per cell is too heavy).
                 src={mediaUrl(session, current.item.imageId, {
-                  thumb: true,
+                  thumb: !current.tile,
                   windows,
                 })}
                 width={current.item.width}
