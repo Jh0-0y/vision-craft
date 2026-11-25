@@ -14,6 +14,7 @@ import Button from "@/shared/components/ui/Button";
 import { Note } from "@/shared/components/ui/Feedback";
 import Icon from "@/shared/components/ui/Icon";
 import TitleBar from "@/shared/components/ui/TitleBar";
+import useMenuEvent, { MENU } from "@/shared/hooks/useMenuEvent";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 import { errorMessage } from "@/utils/errorMessage";
 
@@ -32,6 +33,14 @@ export default function Welcome({
   const { pick } = usePickWorkspace();
   const { open } = useOpenProject();
   const forget = useForgetRecent();
+
+  // File › New Project…, Open Project…, Start from YOLO Folder… before any project is open.
+  useMenuEvent(MENU.command, (c) => {
+    if (document.querySelector("dialog[open]")) return;
+    if (c === "new_project") setSheet("empty");
+    else if (c === "start_from_yolo") setSheet("yolo");
+    else if (c === "open_project") pick();
+  });
 
   return (
     <main className={styles.screen}>
