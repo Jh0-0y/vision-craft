@@ -742,3 +742,12 @@ fn free_name(dir: &Path, base: &str) -> PathBuf {
         n += 1;
     }
 }
+
+/// Puts the unread files list (file · reason per line, made by the screen) on the clipboard (F9).
+#[tauri::command]
+pub fn copy_rejects(app: AppHandle, text: String) -> AppResult<()> {
+    use tauri_plugin_clipboard_manager::ClipboardExt;
+    app.clipboard()
+        .write_text(text)
+        .map_err(|e| AppError::Io(std::io::Error::other(e.to_string())))
+}

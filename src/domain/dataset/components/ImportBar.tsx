@@ -1,14 +1,19 @@
-import type { ImportEvent } from "@/domain/dataset/apis/dataset.dto";
+import { useState } from "react";
+
+import { copyRejects } from "@/domain/dataset/apis/dataset";
+import type { ImportEvent, Rejected } from "@/domain/dataset/apis/dataset.dto";
 import styles from "@/domain/dataset/components/Datasets.module.css";
 import {
   useCancelImport,
   useImportProgress,
 } from "@/domain/dataset/queries/dataset";
 import Button from "@/shared/components/ui/Button";
+import Dialog from "@/shared/components/ui/Dialog";
 import { ProgressBar } from "@/shared/components/ui/Feedback";
 import useNotifyOnce from "@/shared/hooks/useNotifyOnce";
 import type { Dict } from "@/shared/i18n";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
+import { useStore } from "@/shared/store/rootStore";
 import { errorMessage } from "@/utils/errorMessage";
 import { countRejects } from "@/utils/media";
 
@@ -27,14 +32,56 @@ export default function ImportBar({
 }>) {
   // hooks
   const { t } = useI18n();
+  /** Files Not Imported list, opened from the end note's Show List (F9). */
+  const [rejects, setRejects] = useState<Rejected[] | null>(null);
+  const toast = useStore((s) => s.toast);
 
   // queries
   const { event } = useImportProgress(session);
   const { cancelImport } = useCancelImport();
   useNotifyOnce(event?.finished ? event : null, () =>
-    endNote(event!, t, onShowImages, onShowChanged),
+    endNote(event!, t, onShowImages, onShowChanged, setRejects),
   );
 
+  if (rejects) {
+    const im = t.images;
+    const text = rejects
+      .map((r) => `${r.name} · ${t.datasets.rejects[r.code]}`)
+      .join("\n");
+    return (
+      <Dialog
+        title={im.rejectsTitle(rejects.length)}
+        onClose={() => setRejects(null)}
+        footer={
+          <>
+            <Button
+              icon="copy"
+              onClick={() =>
+                void copyRejects(text).then(() =>
+                  toast({ tone: "ok", title: im.rejectsCopied }),
+                )
+              }
+            >
+              {im.copyList}
+            </Button>
+            <Button variant="primary" onClick={() => setRejects(null)}>
+              {im.closeList}
+            </Button>
+          </>
+        }
+      >
+        <ul className={styles.rejects}>
+          {rejects.map((r, i) => (
+            // Names can repeat (two folders); the order is the key.
+            <li key={i}>
+              <b>{r.name}</b>
+              <span>{t.datasets.rejects[r.code]}</span>
+            </li>
+          ))}
+        </ul>
+      </Dialog>
+    );
+  }
   if (!event || event.finished) {
     return null;
   }
@@ -63,6 +110,7 @@ function endNote(
   t: Dict,
   onShowImages: () => void,
   onShowChanged: (ids: string[]) => void,
+  onShowRejects: (r: Rejected[]) => void,
 ) {
   const im = t.images;
   const changed = e.changed ?? [];
@@ -104,7 +152,16 @@ function endNote(
       icon: "images" as const,
       title: im.partialTitle,
       text: `${im.notImported(e.rejectedCount)} · ${text}. ${why}`,
-      actions,
+      // Two buttons at most: Show List next to the first.
+      actions: e.rejected?.length
+        ? [
+            actions[0],
+            {
+              label: im.showList,
+              run: () => onShowRejects(e.rejected ?? []),
+            },
+          ]
+        : actions,
     };
   }
 

@@ -249,6 +249,13 @@ export const en = {
     done: "Import finished",
     stopped: "Import cancelled",
     partialTitle: "Import partly finished",
+    showList: "Show List",
+    rejectsTitle: (n: number) =>
+      `${n.toLocaleString("en-US")} ${n === 1 ? "File" : "Files"} Not Imported`,
+    copyList: "Copy List",
+    closeList: "Close",
+    rejectsCopied: "List copied",
+    noOriginal: "Original missing",
     notImported: (n: number) =>
       `${n.toLocaleString("en-US")} couldn't be imported`,
     labeledText: (

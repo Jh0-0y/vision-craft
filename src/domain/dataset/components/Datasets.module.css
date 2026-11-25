@@ -1009,3 +1009,45 @@ button.item:active {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
+
+/* Files Not Imported (F9): one file per line, its reason muted. */
+.rejects {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  max-height: 320px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  user-select: text;
+}
+
+.rejects li {
+  display: flex;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.rejects b {
+  overflow: hidden;
+  font-weight: var(--type-body-strong-weight);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rejects span {
+  flex: none;
+  color: var(--text-muted);
+}
+
+/* F9: the original is gone; image-off and a muted caption where the thumbnail was. */
+.noOriginal {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  font-size: var(--type-caption-size);
+}

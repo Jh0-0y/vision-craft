@@ -247,6 +247,13 @@ export const ko: Dict = {
     done: "가져오기를 마쳤습니다",
     stopped: "가져오기를 취소했습니다",
     partialTitle: "가져오기를 일부 마쳤습니다",
+    showList: "목록 보기",
+    rejectsTitle: (n: number) =>
+      `넣지 못한 파일 ${n.toLocaleString("ko-KR")}개`,
+    copyList: "목록 복사",
+    closeList: "닫기",
+    rejectsCopied: "목록을 복사했습니다",
+    noOriginal: "원본 없음",
     notImported: (n: number) =>
       `${n.toLocaleString("ko-KR")}장을 넣지 못했습니다`,
     labeledText: (

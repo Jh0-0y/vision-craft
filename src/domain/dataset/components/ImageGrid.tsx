@@ -157,6 +157,11 @@ export default function ImageGrid({
   const [filter, setFilter] = useState<ImageFilter>(NO_FILTER);
   const [sort, setSort] = useState<SortKey>("imported");
   const [sel, setSel] = useState<Selection>(NO_SELECTION);
+  /** Images whose thumbnail didn't load: the original is gone (F9). shortcut: a thumbnail made
+   * before the original went missing still shows; ask Rust for the file if people need it. */
+  const [missing, setMissing] = useState<ReadonlySet<string>>(new Set());
+  const markMissing = (id: string) =>
+    setMissing((m) => (m.has(id) ? m : new Set(m).add(id)));
   /** Drag box in grid content coordinates, while dragging. */
   const [box, setBox] = useState<Rect | null>(null);
   const gridRef = useRef<HTMLDivElement>(null);
@@ -786,14 +791,25 @@ export default function ImageGrid({
                       void showMenu(img);
                     }}
                   >
-                    <img
-                      className={styles.pic}
-                      src={mediaUrl(session, img.id, { thumb: true, windows })}
-                      alt=""
-                      loading="lazy"
-                      width={img.width}
-                      height={img.height}
-                    />
+                    {missing.has(img.id) ? (
+                      <span className={`${styles.pic} ${styles.noOriginal}`}>
+                        <Icon name="image-off" />
+                        {im.noOriginal}
+                      </span>
+                    ) : (
+                      <img
+                        className={styles.pic}
+                        src={mediaUrl(session, img.id, {
+                          thumb: true,
+                          windows,
+                        })}
+                        alt=""
+                        loading="lazy"
+                        width={img.width}
+                        height={img.height}
+                        onError={() => markMissing(img.id)}
+                      />
+                    )}
                     <span className={styles.cap}>
                       <span className={styles.name} title={img.originalName}>
                         {img.originalName}

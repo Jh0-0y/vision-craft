@@ -59,6 +59,11 @@ export async function importDropped(datasetId: string) {
   return call<string | null>("import_dropped", { datasetId });
 }
 
+/** The unread files list onto the clipboard (Rust writes it). */
+export async function copyRejects(text: string) {
+  return call<void>("copy_rejects", { text });
+}
+
 export async function cancelImport() {
   return call<null>("cancel_import");
 }
