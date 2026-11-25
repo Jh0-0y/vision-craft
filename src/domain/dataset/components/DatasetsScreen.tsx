@@ -21,6 +21,7 @@ import ImportImagesSheet from "@/domain/dataset/components/ImportImagesSheet";
 import YoloImport from "@/domain/dataset/components/YoloImport";
 import ClassesPage from "@/domain/labeling/components/ClassesPage";
 import InferencePage from "@/domain/inference/components/InferencePage";
+import type { ModelRef } from "@/domain/autolabel/apis/autolabel.dto";
 import TrainingPage from "@/domain/training/components/TrainingPage";
 import TrainingSetsPage from "@/domain/training/components/TrainingSetsPage";
 import {
@@ -115,6 +116,8 @@ export default function DatasetsScreen({
   const notify = useStore((s) => s.notify);
   /** Dataset whose unlabeled images an end band asked to auto-label; its list opens the sheet. */
   const [labelAsk, setLabelAsk] = useState<string | null>(null);
+  /** Auto-label with This (UI-42): the model the sheet starts with. */
+  const [labelModel, setLabelModel] = useState<ModelRef | undefined>();
   const [tab, setTab] = useState<Section>("images");
   const [startingRun, setStartingRun] = useState(false);
   const runProgress = useRunLive(session);
@@ -355,9 +358,8 @@ export default function DatasetsScreen({
       setTab("sets");
       setCreatingSet(true);
     } else if (c === "start_training") {
-      if (!engineReady) {
-        setMissing("train");
-      } else if (selected) {
+      // The Training tab asks for the engine first (UI-38·38a).
+      if (selected) {
         setPage("datasets");
         setTab("train");
         setStartingRun(true);
@@ -579,24 +581,40 @@ export default function DatasetsScreen({
               />
             </>
           ) : (
-            <UpdateBanner engine={engine} onOpen={() => setPage("install")} />
+            // The Training tab has its own (UI-38a, Update… right there).
+            tab !== "train" && (
+              <UpdateBanner engine={engine} onOpen={() => setPage("install")} />
+            )
           )}
           {page === "install" ? null : selected && tab === "train" ? (
             <TrainingPage
               key={selected.id}
               session={session}
               dataset={selected}
+              classes={classes}
               progress={runProgress}
-              validation={validation}
               busy={busy}
-              device={engine?.installed?.device ?? ""}
-              engineReady={engineReady}
+              engine={engine}
+              engineLine={engineInstall.line}
+              engineError={engineInstall.error}
               starting={startingRun}
               onStarting={setStartingRun}
-              onNeedEngine={() => setMissing("train")}
+              autolabel={autolabel}
+              gettingWeights={Object.keys(downloads.progress)}
+              onGetWeights={downloads.download}
+              onGetEngine={(then) => {
+                afterEngineSet.current = then;
+                engineInstall.install(engine?.installed?.variant);
+                toast({ tone: "info", title: t.autolabel.engineGetting });
+              }}
+              onViewComponents={() => setPage("install")}
               onOpenSets={() => setTab("sets")}
-              onOpenInference={(id) => {
-                inference.set({ modelId: id, shown: null });
+              onAutolabel={(m) => {
+                setLabelModel({ kind: "model", id: m.id });
+                askAutolabel(selected.id);
+              }}
+              onOpenModel={(m) => {
+                inference.set({ modelId: m.id, shown: null });
                 setTab("infer");
               }}
             />
@@ -685,7 +703,11 @@ export default function DatasetsScreen({
               onExportAsked={() => setExportAsk(false)}
               firstRun={fresh.firstRun}
               askAutolabel={labelAsk === selected.id}
-              onAsked={() => setLabelAsk(null)}
+              askModel={labelModel}
+              onAsked={() => {
+                setLabelAsk(null);
+                setLabelModel(undefined);
+              }}
             />
           ) : project?.kind === "choose" ? (
             <PickDataset session={session} candidates={project.candidates} />

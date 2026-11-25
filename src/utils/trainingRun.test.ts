@@ -3,6 +3,18 @@ import { test } from "node:test";
 
 import type { Epoch, Run } from "../domain/training/apis/run.dto.ts";
 import {
+  advancedDefaults,
+  advancedProblems,
+  advancedToSend,
+  againChoices,
+  axisOf,
+  hms,
+  niceMax,
+  runChip,
+  runNumbers,
+  seriesOf,
+  smallerBatch,
+  ticksOf,
   bestEpoch,
   busyJob,
   failKey,
@@ -37,6 +49,8 @@ const run = (over: Partial<Run> = {}): Run => ({
   failReason: null,
   createdAt: 0,
   endedAt: 1,
+  advanced: {},
+  bestMap: null,
   ...over,
 });
 
@@ -77,6 +91,7 @@ test("unknown failure codes read as internal", () => {
 const ep = (epoch: number, metrics: Record<string, number>): Epoch => ({
   epoch,
   metrics,
+  perClass: null,
 });
 
 test("best epoch follows Ultralytics fitness", () => {
@@ -172,4 +187,96 @@ void test("busyJob names the one job holding the worker", () => {
   assert.equal(busyJob({ ...idle, validating: true }), "validation");
   assert.equal(busyJob({ ...idle, predicting: true }), "inference");
   assert.equal(busyJob({ ...idle, importing: true }), "import");
+});
+
+test("series by epoch and axes that don't move while a run trains", () => {
+  const es = [ep(1, { mAP50: 0.1 }), ep(3, { mAP50: 0.3 })];
+  assert.deepEqual(seriesOf(es, "mAP50"), [0.1, undefined, 0.3]);
+  assert.deepEqual(seriesOf([], "mAP50"), []);
+  assert.deepEqual(
+    [0.0031, 0.01, 1.316, 2.2, 3, 7, 0].map(niceMax),
+    [0.005, 0.01, 2, 2.5, 5, 10, 1],
+  );
+  assert.deepEqual(axisOf("score", [0.2]), [0, 1]);
+  assert.deepEqual(axisOf("loss", [2.9, 1.2, undefined]), [0, 5]);
+  assert.deepEqual(axisOf("lr", []), [0, 1]);
+  assert.deepEqual(ticksOf([0, 1]), [0, 0.25, 0.5, 0.75, 1]);
+});
+
+test("run numbers, chips and times", () => {
+  const n = runNumbers([
+    run({ id: "b", createdAt: 5 }),
+    run({ id: "a", createdAt: 1 }),
+  ]);
+  assert.deepEqual([n.get("a"), n.get("b")], [1, 2]);
+  assert.equal(runChip(run({ state: "cut" })), "interrupted");
+  assert.equal(
+    runChip(run({ state: "cut", checkpointEpoch: null })),
+    "noModel",
+  );
+  assert.equal(runChip(run({ state: "cannot_resume" })), "cantResume");
+  assert.equal(runChip(run({ state: "no_model" })), "noModel");
+  assert.equal(hms(6130), "1:42:10");
+  assert.equal(smallerBatch(-1), 8);
+  assert.equal(smallerBatch(16), 8);
+  assert.equal(smallerBatch(1), 1);
+});
+
+test("train again: resume when it can, else these weights, else the same way", () => {
+  assert.deepEqual(againChoices(run(), false), {
+    resume: 38,
+    newFrom: null,
+    pick: "resume",
+  });
+  assert.deepEqual(againChoices(run({ state: "done" }), true), {
+    resume: null,
+    newFrom: "best",
+    pick: "new",
+  });
+  assert.deepEqual(againChoices(run({ state: "failed" }), false), {
+    resume: null,
+    newFrom: "last",
+    pick: "new",
+  });
+  const cr = run({
+    state: "cannot_resume",
+    failCode: "cannot_resume",
+    failReason: "version_mismatch",
+  });
+  assert.equal(againChoices(cr, false).newFrom, "last");
+  assert.deepEqual(
+    againChoices(run({ state: "failed", checkpointEpoch: null }), false),
+    { resume: null, newFrom: null, pick: "same" },
+  );
+  assert.equal(
+    againChoices(
+      run({ state: "cannot_resume", failCode: "checkpoint_rejected" }),
+      false,
+    ).newFrom,
+    null,
+  );
+});
+
+test("advanced: only what Ultralytics wouldn't do on its own is sent", () => {
+  const v = advancedDefaults();
+  assert.deepEqual(advancedToSend(v), { patience: 50 });
+  assert.deepEqual(advancedProblems(v), []);
+  const w = {
+    ...v,
+    mosaic: 0.1 + 0.2,
+    patience: 100,
+    optimizer: "AdamW" as const,
+  };
+  assert.deepEqual(advancedToSend(w), { mosaic: 0.3, optimizer: "AdamW" });
+  assert.deepEqual(advancedDefaults({ patience: 7 }).patience, 7);
+  assert.deepEqual(
+    advancedProblems({
+      ...v,
+      workers: 17,
+      lr0: 0,
+      patience: 1.5,
+      degrees: NaN,
+    }),
+    ["patience", "workers", "lr0", "degrees"],
+  );
 });

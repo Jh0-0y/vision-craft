@@ -111,6 +111,7 @@ export default function ImageGrid({
   onExportAsked,
   firstRun = false,
   askAutolabel,
+  askModel,
   onAsked,
 }: Readonly<{
   session: string;
@@ -144,6 +145,8 @@ export default function ImageGrid({
   firstRun?: boolean;
   /** An end band asked to auto-label this dataset's unlabeled images. */
   askAutolabel: boolean;
+  /** The model Auto-label with This picked (UI-42). */
+  askModel?: ModelRef;
   onAsked: () => void;
   /** Drop highlight (H03), laid over the list area below the list tools. */
   overlay?: ReactNode;
@@ -251,7 +254,7 @@ export default function ImageGrid({
   const sheet =
     labelSheet ??
     (askAutolabel
-      ? { scope: "notReviewed" as const, ids: [], model: undefined }
+      ? { scope: "notReviewed" as const, ids: [], model: askModel }
       : null);
   const closeSheet = () => {
     setLabelSheet(null);

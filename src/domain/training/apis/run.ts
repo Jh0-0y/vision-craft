@@ -1,5 +1,6 @@
 import type {
   Epoch,
+  RunWarning,
   Model,
   NewRun,
   Run,
@@ -19,3 +20,24 @@ export const startTraining = (newRun: NewRun) =>
 
 export const resumeTraining = (id: string) =>
   call<Run>("resume_training", { id });
+
+export const checkTrainingStart = (newRun: NewRun) =>
+  call<RunWarning[]>("check_training_start", { new: newRun });
+
+export const getRunLog = (id: string) =>
+  call<string | null>("get_run_log", { id });
+
+export const copyRunLog = (id: string) => call<void>("copy_run_log", { id });
+
+export const revealRunLog = (id: string) =>
+  call<void>("reveal_run_log", { id });
+
+export const copyRunCommand = (id: string) =>
+  call<void>("copy_run_command", { id });
+
+export const listRunPlots = (id: string) =>
+  call<string[]>("list_run_plots", { id });
+
+/** The picture's bytes (a raw IPC response). */
+export const readRunPlot = (id: string, name: string) =>
+  call<ArrayBuffer>("read_run_plot", { id, name });

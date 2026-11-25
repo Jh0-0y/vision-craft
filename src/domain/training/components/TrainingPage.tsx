@@ -1,22 +1,22 @@
 import { useState } from "react";
 
-import RunCharts from "@/domain/training/components/RunCharts";
+import AgainSheet, {
+  type Again,
+} from "@/domain/training/components/AgainSheet";
+import RunView from "@/domain/training/components/RunView";
 import StartSheet from "@/domain/training/components/StartSheet";
-import styles from "@/domain/training/components/Training.module.css";
+import styles from "@/domain/training/components/Runs.module.css";
 import sets from "@/domain/training/components/TrainingSets.module.css";
+import type { AutolabelLive } from "@/domain/autolabel/queries/autolabel";
 import { useComponents } from "@/domain/components/queries/components";
 import type { Dataset } from "@/domain/dataset/apis/dataset.dto";
-import ImportModel, {
-  classLine,
-} from "@/domain/model_import/components/ImportModel";
-import ScoresPanel from "@/domain/validation/components/ScoresPanel";
-import type { useValidation } from "@/domain/validation/queries/validation";
+import type { EngineStatus } from "@/domain/engine/apis/engine.dto";
+import type { LabelClass } from "@/domain/labeling/apis/labeling.dto";
 import type {
   Model,
   NewRun,
   Run,
   RunProgress,
-  RunWarning,
 } from "@/domain/training/apis/run.dto";
 import {
   stopTraining,
@@ -32,659 +32,591 @@ import {
 } from "@/domain/training/queries/training";
 import type { AppError } from "@/shared/api/common.dto";
 import Button from "@/shared/components/ui/Button";
+import { Badge } from "@/shared/components/ui/Chip";
 import Dialog from "@/shared/components/ui/Dialog";
+import {
+  EmptyState,
+  ProgressBar,
+  Skeleton,
+} from "@/shared/components/ui/Feedback";
 import Icon from "@/shared/components/ui/Icon";
-import { EmptyState, Note } from "@/shared/components/ui/Feedback";
-import Segmented from "@/shared/components/ui/Segmented";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 import { useStore } from "@/shared/store/rootStore";
+import { formatBytes } from "@/utils/bytes";
 import { errorMessage } from "@/utils/errorMessage";
 import {
-  RUN_CHIP,
   type BusyJob,
-  bestEpoch,
-  failKey,
-  lendsWeights,
-  minutes,
+  type RunChip,
   progressOf,
-  resumeFrom,
-  runBanner,
+  runChip,
+  runNumbers,
+  smallerBatch,
   weightsOf,
 } from "@/utils/trainingRun";
 
-const CHIP_CLASS = {
-  info: sets.info,
-  neutral: "",
-  warn: sets.warn,
-  danger: sets.danger,
-};
+const CHIP_TONE: Record<RunChip, "accent" | "ok" | "err" | "warn" | "neutral"> =
+  {
+    running: "accent",
+    done: "ok",
+    failed: "err",
+    interrupted: "warn",
+    cantResume: "warn",
+    stopped: "neutral",
+    noModel: "neutral",
+  };
+/** How long Stop … and Start waits for the worker to let go. */
+const FREE_TRIES = 60;
 
-/** F5 training of one dataset: history (S13), start (S11), progress (S12), failure (S12b). */
+/** What waits for the engine or for another job: a new run or a resume. */
+type Pending = { kind: "new"; n: NewRun } | { kind: "resume"; run: Run };
+
+/** UI-36~47 Training of one dataset: the runs, Start Training, one run. */
 export default function TrainingPage({
   session,
   dataset,
+  classes,
   progress,
-  device,
-  engineReady,
+  busy,
+  engine,
+  engineLine,
+  engineError,
   starting,
   onStarting,
-  onNeedEngine,
+  autolabel,
+  gettingWeights,
+  onGetWeights,
+  onGetEngine,
+  onViewComponents,
   onOpenSets,
-  onOpenInference,
-  validation,
-  busy,
+  onAutolabel,
+  onOpenModel,
 }: Readonly<{
   session: string;
   dataset: Dataset;
+  classes: LabelClass[];
   progress: RunProgress | null;
-  device: string;
-  engineReady: boolean;
+  busy: BusyJob | null;
+  engine: EngineStatus | undefined;
+  /** The engine install's latest line, null when none runs. */
+  engineLine: string | null;
+  engineError: AppError | null;
   starting: boolean;
   onStarting: (v: boolean) => void;
-  onNeedEngine: () => void;
+  autolabel: {
+    live: AutolabelLive | null;
+    running: boolean;
+    stop: () => Promise<unknown>;
+  };
+  gettingWeights: string[];
+  onGetWeights: (name: string) => void;
+  /** Get Now / Update Now: install the engine, then `then`. */
+  onGetEngine: (then: () => void) => void;
+  onViewComponents: () => void;
   onOpenSets: () => void;
-  onOpenInference: (modelId: string) => void;
-  validation: ReturnType<typeof useValidation>;
-  busy: BusyJob | null;
+  onAutolabel: (m: Model) => void;
+  onOpenModel: (m: Model) => void;
 }>) {
   const { t, locale } = useI18n();
-  const tr = t.training;
+  const r = t.runs;
+  const toast = useStore((s) => s.toast);
   const { sets: mine, all } = useTrainingSets(session, dataset.id);
-  const { runs: allRuns } = useRuns(session);
+  const { runs: allRuns, isLoading } = useRuns(session);
   const models = useModels(session);
   const { components } = useComponents();
   const defaults = useTrainingDefaults();
   const start = useStartTraining(session);
   const resume = useResumeTraining(session);
-  const imported = models.filter((m) => m.source === "imported");
-  const runs = allRuns.filter((r) => mine.some((s) => s.set.id === r.setId));
+  const runs = allRuns.filter((x) => mine.some((s) => s.set.id === x.setId));
+  const numbers = runNumbers(allRuns);
+  const nameOf = (id: string) => r.runName(numbers.get(id) ?? 0);
   const [selected, setSelected] = useState<string | null>(null);
-  const [tab, setTab] = useState<"overview" | "scores" | "graphs">("overview");
   const [from, setFrom] = useState<Partial<NewRun>>({});
-  const [watched, setWatched] = useState<string | null>(null);
-  const [warnings, setWarnings] = useState<RunWarning[]>([]);
+  const [again, setAgain] = useState<Run | null>(null);
+  const [askEngine, setAskEngine] = useState<(() => void) | null>(null);
+  const [askUpdate, setAskUpdate] = useState<(() => void) | null>(null);
+  const [askBusy, setAskBusy] = useState<Pending | null>(null);
   const [askStop, setAskStop] = useState(false);
-  const toast = useStore((s) => s.toast);
+  const [freeing, setFreeing] = useState(false);
 
-  const running = runs.find((r) => r.state === "running");
-  // Any job (another dataset's training, tiles, a validation, an inference) holds the one worker.
-  const jobBusy = busy !== null;
-  const failed = !running
-    ? runs.find((r) => r.id === watched && r.state === "failed")
-    : undefined;
-  // Imported models sit in the history list among the runs, newest first (S13-imp).
-  const entries = [
-    ...runs.map((x) => ({ id: x.id, at: x.createdAt, run: x, model: null })),
-    ...imported.map((m) => ({
-      id: m.id,
-      at: m.createdAt,
-      run: null,
-      model: m,
-    })),
-  ].sort((a, b) => b.at - a.at);
-  const pickedImport = !running
-    ? imported.find((m) => m.id === selected)
-    : undefined;
-  const current =
-    running ??
-    runs.find((r) => r.id === selected) ??
-    (pickedImport ? undefined : (entries[0]?.run ?? undefined));
-  const shownImport =
-    pickedImport ?? (!current && !running ? entries[0]?.model : undefined);
+  const running = allRuns.find((x) => x.state === "running");
+  const current = runs.find((x) => x.id === selected);
   const epochs = useRunEpochs(session, current?.id);
-  const setOf = (r: Run) => all.find((s) => s.set.id === r.setId)?.set;
-  const when = (ms: number) =>
-    new Date(ms).toLocaleString(locale, {
-      month: "numeric",
-      day: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-  const checkpointLabel = (runId: string) => {
-    const src = allRuns.find((x) => x.id === runId);
-    return tr.fromCheckpoint(
-      when(src?.createdAt ?? 0),
-      (src && setOf(src)?.name) ?? "",
-      src?.checkpointEpoch ?? 0,
-    );
+  const setOf = (x: Run) => all.find((s) => s.set.id === x.setId);
+  const ready = mine.some((s) => s.set.files === "ready");
+  const engineSize = engine?.downloadBytes
+    ? formatBytes(engine.downloadBytes)
+    : "";
+  const updating = engineLine !== null;
+
+  /** The engine first: missing (UI-38) or out of date (UI-38a). */
+  const withEngine = (then: () => void) => {
+    if (!engine?.installed) setAskEngine(() => then);
+    else if (engine.updateNeeded) setAskUpdate(() => then);
+    else then();
   };
-  const weightsLabel = (r: Run) => {
-    const w = weightsOf(r.startWeights);
-    return w.kind === "pretrained"
-      ? w.name
-      : w.kind === "checkpoint"
-        ? checkpointLabel(w.name)
-        : tr.myModel(
-            when(models.find((m) => m.id === w.name)?.createdAt ?? 0),
-            models.find((m) => m.id === w.name)?.kind ?? "",
-          );
+  const openSheet = (f: Partial<NewRun>) =>
+    withEngine(() => {
+      setFrom(f);
+      start.reset();
+      onStarting(true);
+    });
+
+  const launch = async (p: Pending): Promise<void> => {
+    if (p.kind === "resume") {
+      await resume.resume(p.run.id);
+      setSelected(p.run.id);
+    } else {
+      const s = await start.start(p.n);
+      onStarting(false);
+      setSelected(s.run.id);
+    }
+  };
+  const fail = (e: AppError) =>
+    toast({ tone: "err", title: errorMessage(e, t.errors) });
+  /** UI-39 first when another job holds the GPU. */
+  const begin = (p: Pending) =>
+    withEngine(() => {
+      if (busy !== null || autolabel.running) setAskBusy(p);
+      else
+        launch(p).catch((e: AppError) => {
+          // The sheet shows its own error; a resume or Train Again the Same Way has none.
+          if (p.kind === "resume" || !starting) fail(e);
+        });
+    });
+  const stopAndStart = async (p: Pending) => {
+    setFreeing(true);
+    try {
+      await (autolabel.running ? autolabel.stop() : stopTraining());
+      // shortcut: retries every second until the stopped job lets the worker go (no "freed"
+      // event yet); add one to the job module if this ever waits visibly long.
+      for (let i = 0; ; i++) {
+        try {
+          await launch(p);
+          return;
+        } catch (e) {
+          if ((e as AppError).code !== "JOB_BUSY" || i >= FREE_TRIES) throw e;
+          await new Promise((ok) => setTimeout(ok, 1000));
+        }
+      }
+    } catch (e) {
+      fail(e as AppError);
+    } finally {
+      setFreeing(false);
+      setAskBusy(null);
+    }
   };
 
-  const openSheet = (f: Partial<NewRun>) => {
-    if (!engineReady) {
-      onNeedEngine();
-      return;
-    }
-    setFrom(f);
-    start.reset();
-    onStarting(true);
-  };
-  const again = (r: Run): Partial<NewRun> => {
-    const w = weightsOf(r.startWeights);
+  const sameAs = (x: Run): Partial<NewRun> => {
+    const w = weightsOf(x.startWeights);
     return {
-      setId: r.setId,
+      setId: x.setId,
       weights:
         w.kind === "pretrained"
           ? { kind: "pretrained", file: `${w.name}.pt` }
           : w.kind === "model"
             ? { kind: "model", id: w.name }
             : { kind: "checkpoint", runId: w.name },
-      epochs: r.epochs,
-      imgsz: r.imgsz,
-      batch: r.batch,
-      seed: r.seed,
+      epochs: x.epochs,
+      imgsz: x.imgsz,
+      batch: x.batch,
+      seed: x.seed,
+      device: x.device,
+      advanced: x.advanced,
     };
   };
-  const onStart = (n: NewRun) => {
-    start.start(n).then(
-      (s) => {
-        onStarting(false);
-        setWarnings(s.warnings);
-        setWatched(s.run.id);
-        setSelected(s.run.id);
-      },
-      () => {},
-    );
-  };
-  const onResume = (r: Run) => {
-    resume.resume(r.id).then(
-      () => {
-        setWarnings([]);
-        setWatched(r.id);
-      },
-      (e: AppError) => toast({ tone: "err", title: errorMessage(e, t.errors) }),
-    );
+  const onAgain = (x: Run, a: Again) => {
+    setAgain(null);
+    if (a === "resume") begin({ kind: "resume", run: x });
+    else if (a === "same") {
+      const n = sameAs(x) as NewRun;
+      begin({ kind: "new", n });
+    } else {
+      const best = models.find((m) => m.runId === x.id && m.kind === "best");
+      openSheet({
+        ...sameAs(x),
+        weights:
+          x.state === "done" && best
+            ? { kind: "model", id: best.id }
+            : { kind: "checkpoint", runId: x.id },
+      });
+    }
   };
 
-  const sheet = starting && defaults && (
-    <StartSheet
-      readySets={mine.filter((s) => s.set.files === "ready")}
-      allSets={all}
-      runs={allRuns}
-      models={models}
-      weights={components.filter((c) => c.kind === "weight")}
-      defaults={defaults}
-      device={device}
-      from={from}
-      pending={start.isPending}
-      error={start.error}
-      onStart={onStart}
-      onClose={() => onStarting(false)}
-    />
+  const baseOf = (x: Run) => {
+    const w = weightsOf(x.startWeights);
+    if (w.kind === "pretrained") return w.name;
+    if (w.kind === "checkpoint") return nameOf(w.name);
+    const m = models.find((y) => y.id === w.name);
+    return m?.runId ? nameOf(m.runId) : (m?.originalName ?? "—");
+  };
+  const when = (ms: number) => {
+    const d = new Date(ms);
+    return d.toDateString() === new Date().toDateString()
+      ? d.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" })
+      : d.toLocaleDateString(locale, { month: "short", day: "numeric" });
+  };
+
+  const updateBar = engine?.updateNeeded && (
+    <div className={`${styles.alertBar} ${styles.warnBar}`} role="status">
+      <Icon name="alert-triangle" size="sm" />
+      <div>
+        {updating ? (
+          <b>{r.updating(engineLine || "…", engineSize)}</b>
+        ) : engineError ? (
+          <b>
+            {r.updateFailed} {errorMessage(engineError, t.errors)}
+          </b>
+        ) : (
+          <span>{r.updateBanner}</span>
+        )}
+      </div>
+      {!updating && (
+        <Button
+          icon="download"
+          onClick={() => setAskUpdate(() => () => undefined)}
+        >
+          {engineError ? r.retry : r.update}
+        </Button>
+      )}
+    </div>
   );
+  const startOff = !ready || !!engine?.updateNeeded;
+  // ⌘R and Training Sets' Start Training open the sheet from outside: the engine comes first.
+  const needEngine = starting && !engine?.installed;
+  const needUpdate = starting && !!engine?.installed && engine.updateNeeded;
+  const engineAsk = askEngine ?? (needEngine ? () => onStarting(true) : null);
+  const updateAsk = askUpdate ?? (needUpdate ? () => onStarting(true) : null);
+  const closeEngine = () => {
+    setAskEngine(null);
+    setAskUpdate(null);
+    if (needEngine || needUpdate) onStarting(false);
+  };
 
   let body;
-  if (running) {
-    const { share, left } = progressOf(progress, running.epochs);
-    const epoch = progress?.epoch ?? (running.checkpointEpoch ?? 0) + 1;
-    const last = epochs.at(-1);
+  if (current) {
+    body = (
+      <RunView
+        key={current.id}
+        session={session}
+        run={current}
+        name={nameOf(current.id)}
+        set={setOf(current)}
+        classes={classes}
+        models={models}
+        epochs={epochs}
+        progress={progress?.runId === current.id ? progress : null}
+        onBack={() => setSelected(null)}
+        onStop={() => setAskStop(true)}
+        onAgain={() => setAgain(current)}
+        onSmallerBatch={() =>
+          openSheet({ ...sameAs(current), batch: smallerBatch(current.batch) })
+        }
+        onBuildAgain={onOpenSets}
+        onAutolabel={onAutolabel}
+        onOpenModel={onOpenModel}
+      />
+    );
+  } else if (!isLoading && runs.length === 0) {
     body = (
       <>
-        <div className={sets.phead}>
-          <h2>{tr.running}</h2>
-          <span className={sets.sub}>
-            {setOf(running)?.name} · {weightsLabel(running)} · {running.device}
-          </span>
-          <span className={sets.sp} />
-          <Button variant="danger" icon="stop" onClick={() => setAskStop(true)}>
-            {tr.stop}
-          </Button>
-        </div>
-        <div className={styles.body}>
-          <div
-            className={styles.prog}
-            role="progressbar"
-            aria-label={tr.running}
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={Math.round(share * 100)}
-          >
-            <b>{progress ? tr.epochOf(epoch, running.epochs) : tr.starting}</b>
-            <div className={styles.track}>
-              <i style={{ width: `${share * 100}%` }} />
-            </div>
-            {left !== null && <span>{tr.left(minutes(left))}</span>}
-          </div>
-          {warnings.map((w) => (
-            <Note key={w.kind} tone="warning">
-              {w.kind === "valMixed"
-                ? tr.warnValMixed(w.images)
-                : tr.warnImgsz(w.imgsz, w.tile)}
-            </Note>
-          ))}
-          <RunCharts epochs={epochs} total={running.epochs} />
-          <div className={styles.lastv}>
-            {last && (
-              <>
-                <span>{tr.lastEpoch(last.epoch)}</span>
-                {["mAP50", "mAP50-95"].map(
-                  (k) =>
-                    last.metrics[k] !== undefined && (
-                      <span key={k}>
-                        {k} <b>{last.metrics[k].toFixed(3)}</b>
-                      </span>
-                    ),
-                )}
-              </>
-            )}
-            <span>{tr.keepsRunning}</span>
-          </div>
-        </div>
-        {askStop && (
-          <Dialog
-            kind="alert"
-            title={tr.stopTitle}
-            description={
-              running.checkpointEpoch !== null
-                ? tr.stopWithCheckpoint(epoch, running.checkpointEpoch + 1)
-                : tr.stopNoCheckpoint
+        {updateBar}
+        {ready ? (
+          <EmptyState
+            icon="chart-line"
+            title={r.emptyTitle}
+            text={r.emptyText}
+            actions={
+              <Button
+                variant="primary"
+                icon="play"
+                disabled={startOff}
+                onClick={() => openSheet({})}
+              >
+                {r.start}
+              </Button>
             }
-            onClose={() => setAskStop(false)}
-            footer={
-              <>
-                <Button onClick={() => setAskStop(false)}>
-                  {tr.keepTraining}
-                </Button>
-                <Button
-                  variant="destructive"
-                  onClick={() => {
-                    setAskStop(false);
-                    void stopTraining();
-                  }}
-                >
-                  {tr.stopConfirm}
-                </Button>
-              </>
+          />
+        ) : (
+          <EmptyState
+            icon="chart-line"
+            title={r.noSetTitle}
+            text={r.noSetText}
+            actions={
+              <Button variant="primary" onClick={onOpenSets}>
+                {r.toSets}
+              </Button>
             }
           />
         )}
       </>
     );
-  } else if (failed) {
-    const kept = failed.checkpointEpoch;
-    body = (
-      <div className={sets.making}>
-        <div className={sets.makingCol}>
-          <h3>
-            {failed.epochsDone > 0 || kept
-              ? tr.failedAt((kept ?? failed.epochsDone) + 1)
-              : tr.failedBefore}
-          </h3>
-          <div className={styles.errbox} role="alert">
-            {tr.fail[failKey(failed.failCode)]}
-          </div>
-          {kept && <span className={styles.foot}>{tr.failKept(kept)}</span>}
-          <div className={styles.acts}>
-            <Button
-              onClick={() => {
-                setSelected(failed.id);
-                setWatched(null);
-              }}
-            >
-              {tr.viewRecord}
-            </Button>
-            <Button variant="primary" onClick={() => openSheet(again(failed))}>
-              {tr.restartWith}
-            </Button>
-          </div>
-        </div>
-      </div>
-    );
-  } else if (!current && !shownImport) {
-    const none = !mine.some((s) => s.set.files === "ready");
-    body = (
-      <EmptyState
-        icon="chart-line"
-        title={tr.emptyTitle}
-        text={none ? tr.noSets : tr.emptyText}
-        actions={
-          <>
-            {/* The first import needs no history (the header is not shown yet). */}
-            <ImportModel
-              session={session}
-              disabled={jobBusy}
-              onImported={(m) => setSelected(m.id)}
-            />
-            {none ? (
-              <Button variant="primary" onClick={onOpenSets}>
-                {t.trainingSets.tabs.sets}
-              </Button>
-            ) : (
-              <Button
-                variant="primary"
-                icon="play"
-                onClick={() => openSheet({})}
-              >
-                {tr.start}
-              </Button>
-            )}
-          </>
-        }
-      />
-    );
   } else {
-    const runDetail = (r: Run) => {
-      const best = bestEpoch(epochs);
-      const from = resumeFrom(r);
-      const banner = runBanner(r);
-      const set = setOf(r);
-      const took =
-        r.endedAt !== null ? minutes((r.endedAt - r.createdAt) / 1000) : null;
-      const bestModel = models.find(
-        (m) => m.runId === r.id && m.kind === "best",
-      );
-      return (
-        <div className={styles.det}>
-          <Segmented
-            label={tr.title}
-            value={tab}
-            options={[
-              { value: "overview", label: tr.tabs.overview },
-              { value: "scores", label: tr.tabs.scores },
-              { value: "graphs", label: tr.tabs.graphs },
-            ]}
-            onChange={setTab}
-          />
-          {banner && (
-            <div className={`${sets.banner} ${styles.banner2}`} role="status">
-              <Icon name="alert-triangle" size="sm" />
-              <div>
-                <b>{banner === "cut" ? tr.banner.cut : tr.banner.cannot}</b>
-                <span>
-                  {banner === "cut"
-                    ? tr.banner.cutText(from ?? 0)
-                    : tr.banner[banner]}
-                </span>
-              </div>
-            </div>
-          )}
-          {r.state === "no_model" && (
-            <span className={styles.noModel}>
-              <Icon name="info" size="sm" />
-              {tr.noModel}
-            </span>
-          )}
-          {tab === "overview" && (
-            <>
-              {best && (
-                <div className={styles.stats}>
-                  <div className={styles.stat}>
-                    <span>{tr.mapVal}</span>
-                    <b>{best.metrics["mAP50"]?.toFixed(3)}</b>
-                  </div>
-                  <div className={styles.stat}>
-                    <span>{tr.map95Val}</span>
-                    <b>{best.metrics["mAP50-95"]?.toFixed(3) ?? "–"}</b>
-                  </div>
-                  {took !== null && (
-                    <div className={styles.stat}>
-                      <span>{tr.took}</span>
-                      <b>{tr.tookValue(took)}</b>
-                    </div>
-                  )}
-                </div>
-              )}
-              <div className={sets.card}>
-                <h3>{tr.record}</h3>
-                <dl>
-                  <dt>{tr.recSet}</dt>
-                  <dd className={sets.num}>
-                    {set
-                      ? `${set.name}${set.tile ? ` · ${t.trainingSets.tileValue(set.tile.size, set.tile.stride)}` : ""}`
-                      : tr.deletedSet}
-                  </dd>
-                  <dt>{tr.recModel}</dt>
-                  <dd className={sets.num}>
-                    {tr.recModelValue(
-                      r.epochs,
-                      r.imgsz,
-                      r.batch === -1 ? tr.batchAuto : String(r.batch),
-                    )}
-                  </dd>
-                  <dt>{tr.recWeights}</dt>
-                  <dd className={sets.num}>{weightsLabel(r)}</dd>
-                  <dt>{tr.recSeed}</dt>
-                  <dd className={sets.num}>{r.seed}</dd>
-                  <dt>{tr.recDevice}</dt>
-                  <dd className={sets.num}>{r.device}</dd>
-                  <dt>{tr.recEngine}</dt>
-                  <dd className={sets.num}>
-                    ultralytics {r.ultralytics ?? "–"}
-                  </dd>
-                  <dt>{tr.recFiles}</dt>
-                  <dd className={sets.num}>
-                    {r.state === "done"
-                      ? "best.pt · last.pt"
-                      : r.checkpointEpoch !== null
-                        ? `checkpoint.pt (${tr.lastEpoch(r.checkpointEpoch)})`
-                        : tr.recFilesNone}
-                  </dd>
-                </dl>
-              </div>
-            </>
-          )}
-          {tab === "scores" && (
-            <>
-              {bestModel ? (
-                <ScoresPanel
-                  key={bestModel.id}
-                  session={session}
-                  model={bestModel}
-                  sets={all.filter((x) => x.set.id === r.setId)}
-                  fixedSetId={r.setId}
-                  validation={validation}
-                  jobBusy={jobBusy}
-                />
-              ) : (
-                <span className={styles.foot}>{t.scores.noModel}</span>
-              )}
-
-              {best ? (
-                <table className={sets.tbl}>
-                  <caption className={styles.foot}>
-                    {tr.scoresAt(best.epoch)}
-                  </caption>
-                  <thead>
-                    <tr>
-                      <th>{tr.metric}</th>
-                      <th className={sets.r}>{tr.value}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {Object.entries(best.metrics).map(([k, v]) => (
-                      <tr key={k}>
-                        <td>{k}</td>
-                        <td className={`${sets.r} ${sets.num}`}>
-                          {v.toFixed(4)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              ) : (
-                <span className={styles.foot}>{tr.scoresNone}</span>
-              )}
-            </>
-          )}
-          {tab === "graphs" && <RunCharts epochs={epochs} total={r.epochs} />}
-          <div className={styles.acts}>
-            {from !== null && (
-              <Button
-                icon="play"
-                disabled={resume.isPending || jobBusy}
-                onClick={() => onResume(r)}
-              >
-                {tr.resume(from)}
-              </Button>
-            )}
-            {lendsWeights(r) && (
-              <Button
-                icon="weight"
-                onClick={() =>
-                  openSheet({
-                    ...again(r),
-                    weights: { kind: "checkpoint", runId: r.id },
-                  })
-                }
-              >
-                {tr.newFromWeights}
-              </Button>
-            )}
-            <Button onClick={() => openSheet(again(r))}>{tr.again}</Button>
-            {bestModel && r.state === "done" && (
-              <Button
-                icon="scan-eye"
-                onClick={() => onOpenInference(bestModel.id)}
-              >
-                {t.models.toInference}
-              </Button>
-            )}
-          </div>
-        </div>
-      );
-    };
-    const importDetail = (m: Model) => (
-      <div className={styles.det}>
-        <div className={styles.stats}>
-          <div className={styles.stat}>
-            <span>{t.models.importedDetail}</span>
-            <b className={styles.name} title={m.originalName ?? ""}>
-              {m.originalName}
-            </b>
-          </div>
-          <div className={styles.stat}>
-            <span>{t.models.classes}</span>
-            <b>{m.classes.length}</b>
-          </div>
-          <div className={styles.stat}>
-            <span>{t.models.inputSize}</span>
-            <b>{m.imgsz}</b>
-          </div>
-        </div>
-        <div className={sets.card}>
-          <h3>{t.models.record}</h3>
-          <dl>
-            <dt>{t.models.original}</dt>
-            <dd className={sets.num}>{m.originalName}</dd>
-            <dt>{t.models.classes}</dt>
-            <dd>{classLine(m.classes)}</dd>
-            <dt>{t.models.check}</dt>
-            <dd>{t.models.checkValue(when(m.createdAt))}</dd>
-            {m.ultralytics && (
-              <>
-                <dt>{t.models.madeWith}</dt>
-                <dd className={sets.num}>ultralytics {m.ultralytics}</dd>
-              </>
-            )}
-          </dl>
-        </div>
-        <ScoresPanel
-          key={m.id}
-          session={session}
-          model={m}
-          sets={mine.filter(
-            (x) =>
-              x.set.files === "ready" &&
-              x.set.classes.length === m.classes.length,
-          )}
-          validation={validation}
-          jobBusy={jobBusy}
-        />
-        <div className={styles.acts}>
-          <Button icon="scan-eye" onClick={() => onOpenInference(m.id)}>
-            {t.models.toInference}
-          </Button>
-          <Button
-            icon="play"
-            onClick={() => openSheet({ weights: { kind: "model", id: m.id } })}
-          >
-            {t.models.trainFrom}
-          </Button>
-        </div>
-      </div>
-    );
-    const selectedId = current?.id ?? shownImport?.id;
     body = (
       <>
         <div className={sets.phead}>
-          <h2>{tr.title}</h2>
-          <span className={`${sets.sub} ${sets.num}`}>
-            {tr.count(entries.length)}
-          </span>
+          <h2>{r.title}</h2>
+          <span className={`${sets.sub} ${sets.num}`}>{runs.length}</span>
           <span className={sets.sp} />
-          <ImportModel
-            session={session}
-            disabled={jobBusy}
-            onImported={(m) => setSelected(m.id)}
-          />
-          <Button variant="primary" icon="play" onClick={() => openSheet({})}>
-            {tr.start}
+          <Button
+            variant="primary"
+            icon="play"
+            disabled={startOff}
+            title="⌘R"
+            onClick={() => openSheet({})}
+          >
+            {r.start}
           </Button>
         </div>
-        <div className={styles.hist}>
-          <div className={styles.lst} role="listbox" aria-label={tr.title}>
-            {entries.map(({ id, at, run: x, model: m }) => (
-              <button
-                key={id}
-                type="button"
-                role="option"
-                aria-selected={id === selectedId}
-                className={styles.row}
-                onClick={() => {
-                  setSelected(id);
-                  setTab("overview");
-                }}
-              >
-                <span className={styles.l1}>
-                  <b className={sets.num}>{when(at)}</b>
-                  <span className={styles.v}>
-                    {m ? (
-                      <span className={`${sets.chip} ${sets.info}`}>
-                        <Icon name="download" size="sm" />
-                        {t.models.imported}
-                      </span>
-                    ) : x.state === "done" ? null : (
-                      <span
-                        className={`${sets.chip} ${CHIP_CLASS[RUN_CHIP[x.state]]}`}
+        {updateBar}
+        <div className={sets.pbody}>
+          <table className={sets.tbl} aria-label={r.title}>
+            <thead>
+              <tr>
+                <th>{r.cols.run}</th>
+                <th>{r.cols.set}</th>
+                <th>{r.cols.base}</th>
+                <th className={sets.r}>Epochs</th>
+                <th className={sets.r}>mAP50-95</th>
+                <th>{r.cols.status}</th>
+                <th>{r.cols.start}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {isLoading &&
+                [0, 1, 2].map((i) => (
+                  <tr key={i}>
+                    {[80, 140, 70, 50, 50, 70, 50].map((w, k) => (
+                      <td key={k}>
+                        <Skeleton width={w} />
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              {runs.map((x) => {
+                const chip = runChip(x);
+                const live =
+                  x.state === "running" && progress?.runId === x.id
+                    ? progressOf(progress, x.epochs).share
+                    : null;
+                return (
+                  <tr key={x.id}>
+                    <td>
+                      <button
+                        type="button"
+                        className={`${sets.rowName} ${styles.runName}`}
+                        onClick={() => setSelected(x.id)}
                       >
-                        {tr.chip[x.state]}
-                      </span>
-                    )}
-                  </span>
-                </span>
-                <span
-                  className={styles.l2}
-                  title={m?.originalName ?? undefined}
-                >
-                  {m
-                    ? t.models.rowLine(m.originalName ?? "", m.classes.length)
-                    : `${weightsLabel(x)} · ${setOf(x)?.name ?? tr.deletedSet}`}
-                </span>
-              </button>
-            ))}
-          </div>
-          {current
-            ? runDetail(current)
-            : shownImport && importDetail(shownImport)}
+                        {nameOf(x.id)}
+                      </button>
+                    </td>
+                    <td>{setOf(x)?.set.name ?? r.deletedSet}</td>
+                    <td className={styles.mono}>{baseOf(x)}</td>
+                    <td className={`${sets.r} ${styles.num}`}>
+                      {x.state === "done"
+                        ? x.epochs
+                        : `${x.epochsDone} / ${x.epochs}`}
+                    </td>
+                    <td className={`${sets.r} ${styles.num}`}>
+                      {x.bestMap?.toFixed(3) ?? "—"}
+                    </td>
+                    <td>
+                      {chip === "running" ? (
+                        <span className={styles.runBar}>
+                          <Badge tone="accent">{r.chip.running}</Badge>
+                          <div>
+                            <ProgressBar
+                              value={Math.round((live ?? 0) * 100)}
+                              max={100}
+                              label={nameOf(x.id)}
+                            />
+                          </div>
+                          <span className={styles.num}>
+                            {Math.round((live ?? 0) * 100)}%
+                          </span>
+                        </span>
+                      ) : (
+                        <Badge tone={CHIP_TONE[chip]}>{r.chip[chip]}</Badge>
+                      )}
+                    </td>
+                    <td className={styles.num}>{when(x.createdAt)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          <p className={styles.under}>{r.importedHere}</p>
         </div>
       </>
     );
   }
 
+  const busyText = autolabel.running
+    ? r.busyAutolabel(
+        autolabel.live?.tally.done ?? 0,
+        autolabel.live?.total ?? 0,
+      )
+    : running
+      ? r.busyRun(
+          nameOf(running.id),
+          progress?.runId === running.id && progress.epoch
+            ? progress.epoch
+            : (running.checkpointEpoch ?? 0) + 1,
+          running.epochs,
+          // Same as the stop confirm: what a stop keeps is the checkpoint.
+          running.checkpointEpoch,
+        )
+      : r.busyOther;
+  const canStopOther = autolabel.running || !!running;
+
   return (
     <div className={sets.page}>
       {body}
-      {sheet}
+      {starting && defaults && !needEngine && !needUpdate && (
+        <StartSheet
+          session={session}
+          sets={mine}
+          runs={allRuns}
+          runName={nameOf}
+          models={models}
+          weights={components.filter((c) => c.kind === "weight")}
+          getting={gettingWeights}
+          defaults={defaults}
+          device={engine?.installed?.device ?? "cpu"}
+          from={from}
+          pending={start.isPending}
+          error={start.error}
+          onStart={(n) => begin({ kind: "new", n })}
+          onGetWeights={onGetWeights}
+          onOpenSets={() => {
+            onStarting(false);
+            onOpenSets();
+          }}
+          onClose={() => onStarting(false)}
+        />
+      )}
+      {again && (
+        <AgainSheet
+          run={again}
+          name={nameOf(again.id)}
+          hasBest={models.some(
+            (m) => m.runId === again.id && m.kind === "best",
+          )}
+          pending={resume.isPending || start.isPending}
+          onPick={(a) => onAgain(again, a)}
+          onClose={() => setAgain(null)}
+        />
+      )}
+      {engineAsk && (
+        <Dialog
+          kind="alert"
+          title={r.engineTitle}
+          description={r.engineText(engineSize)}
+          onClose={closeEngine}
+          footer={
+            <>
+              <Button onClick={closeEngine}>{r.cancel}</Button>
+              <Button onClick={onViewComponents}>
+                {t.trainingSets.sheet.viewComponents}
+              </Button>
+              <Button
+                variant="primary"
+                icon="cpu"
+                autoFocus
+                onClick={() => {
+                  const then = engineAsk;
+                  closeEngine();
+                  onGetEngine(then);
+                }}
+              >
+                {t.trainingSets.sheet.getNow(engineSize)}
+              </Button>
+            </>
+          }
+        />
+      )}
+      {updateAsk && !engineAsk && (
+        <Dialog
+          kind="alert"
+          title={r.updateTitle}
+          description={`${t.install.updateNote} ${t.install.updateCancelNote}`}
+          onClose={closeEngine}
+          footer={
+            <>
+              <Button onClick={closeEngine}>{r.later}</Button>
+              <Button
+                variant="primary"
+                icon="download"
+                autoFocus
+                onClick={() => {
+                  const then = updateAsk;
+                  closeEngine();
+                  onGetEngine(then);
+                }}
+              >
+                {r.updateNow(engineSize)}
+              </Button>
+            </>
+          }
+        />
+      )}
+      {askBusy && (
+        <Dialog
+          kind="alert"
+          title={r.busyTitle}
+          description={busyText}
+          onClose={() => !freeing && setAskBusy(null)}
+          footer={
+            <>
+              <Button
+                autoFocus
+                disabled={freeing}
+                onClick={() => setAskBusy(null)}
+              >
+                {r.cancel}
+              </Button>
+              {canStopOther && (
+                <Button
+                  variant="primary"
+                  disabled={freeing}
+                  onClick={() => void stopAndStart(askBusy)}
+                >
+                  {autolabel.running
+                    ? r.stopAutolabelStart
+                    : r.stopRunStart(nameOf(running!.id))}
+                </Button>
+              )}
+            </>
+          }
+        />
+      )}
+      {askStop && current && (
+        <Dialog
+          kind="alert"
+          title={r.stopTitle}
+          description={
+            current.checkpointEpoch !== null
+              ? r.stopKept(current.checkpointEpoch)
+              : r.stopNone
+          }
+          onClose={() => setAskStop(false)}
+          footer={
+            <>
+              <Button autoFocus onClick={() => setAskStop(false)}>
+                {r.keepGoing}
+              </Button>
+              <Button
+                variant="destructive"
+                onClick={() => {
+                  setAskStop(false);
+                  void stopTraining();
+                }}
+              >
+                {r.stopConfirm}
+              </Button>
+            </>
+          }
+        />
+      )}
     </div>
   );
 }

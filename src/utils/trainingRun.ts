@@ -1,4 +1,5 @@
 import type {
+  Advanced,
   Epoch,
   Metrics,
   Run,
@@ -197,4 +198,154 @@ export function busyJob(s: {
   if (s.importing) return "import";
   if (s.autolabeling) return "autolabel";
   return null;
+}
+
+/** A value per epoch 1..n of `key` (undefined where the epoch didn't send it). */
+export function seriesOf(epochs: Epoch[], key: string): (number | undefined)[] {
+  const last = epochs.at(-1)?.epoch ?? 0;
+  const out: (number | undefined)[] = Array.from({ length: last });
+  for (const e of epochs) {
+    const v = e.metrics[key];
+    if (typeof v === "number") out[e.epoch - 1] = v;
+  }
+  return out;
+}
+
+/** The smallest 1, 2, 2.5 or 5 × 10^k at or above `v` (an axis top). */
+export function niceMax(v: number): number {
+  if (!(v > 0)) return 1;
+  const k = 10 ** Math.floor(Math.log10(v));
+  return ([1, 2, 2.5, 5, 10].find((m) => m * k >= v * (1 - 1e-9)) ?? 10) * k;
+}
+
+/**
+ * The y axis of one chart (UI-41·42): scores 0..1, losses and LR from 0 to a round top. The same
+ * function draws the run while it trains and after, so the axis is the same on both (vc-pm).
+ */
+export function axisOf(
+  kind: "score" | "loss" | "lr",
+  values: (number | undefined)[],
+): [number, number] {
+  if (kind === "score") return [0, 1];
+  const max = Math.max(0, ...values.filter((v) => v !== undefined));
+  return [0, niceMax(max)];
+}
+
+/** Ticks of an axis: lo, hi and three between. */
+export const ticksOf = ([lo, hi]: [number, number]) =>
+  [0, 0.25, 0.5, 0.75, 1].map((f) => lo + (hi - lo) * f);
+
+/** The run's number in the project, oldest first (no names until Models has them, P13). */
+export function runNumbers(runs: readonly Run[]): Map<string, number> {
+  const old = [...runs].sort(
+    (a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id),
+  );
+  return new Map(old.map((r, i) => [r.id, i + 1]));
+}
+
+/** UI-40 Status chip, by the design's seven names. */
+export type RunChip =
+  | "running"
+  | "done"
+  | "failed"
+  | "stopped"
+  | "interrupted"
+  | "cantResume"
+  | "noModel";
+
+export function runChip(r: Run): RunChip {
+  switch (r.state) {
+    case "running":
+      return "running";
+    case "done":
+      return "done";
+    case "failed":
+      return "failed";
+    case "stopped":
+      return "stopped";
+    case "cut":
+      return r.checkpointEpoch === null ? "noModel" : "interrupted";
+    case "cannot_resume":
+      return "cantResume";
+    case "no_model":
+      return "noModel";
+  }
+}
+
+/** UI-42a: the ways to train again, first one picked. `hasBest`: the run made a best.pt model. */
+export function againChoices(r: Run, hasBest: boolean) {
+  const resume = resumeFrom(r);
+  // Done: its best.pt. A run that can't resume (or failed, which never does) lends its
+  // checkpoint; a stopped one keeps it for Resume (Rust refuses to lend it).
+  const newFrom: "best" | "last" | null =
+    r.state === "done" && hasBest
+      ? "best"
+      : lendsWeights(r) || (r.state === "failed" && r.checkpointEpoch !== null)
+        ? "last"
+        : null;
+  const pick: "resume" | "new" | "same" =
+    resume !== null ? "resume" : newFrom ? "new" : "same";
+  return { resume, newFrom, pick };
+}
+
+/** Retry with Smaller Batch (UI-47): half the batch; Auto ran out too, so start at 8. */
+export const smallerBatch = (batch: number) =>
+  batch === -1 ? 8 : Math.max(1, Math.floor(batch / 2));
+
+/** "1:42:10" from seconds. */
+export function hms(secs: number): string {
+  const s = Math.max(0, Math.round(secs));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${h}:${pad(m)}:${pad(s % 60)}`;
+}
+
+/** UI-37 Advanced fields: shown value, step, range. Shown defaults are the design's (Patience 50);
+ * only values Ultralytics wouldn't use on its own are sent. */
+export const ADVANCED_FIELDS = [
+  { key: "patience", def: 50, ultra: 100, step: 10, min: 0, max: 300 },
+  { key: "workers", def: 8, ultra: 8, step: 1, min: 0, max: 16 },
+  { key: "lr0", def: 0.01, ultra: 0.01, step: 0.001, min: 0.001, max: 0.1 },
+  { key: "fliplr", def: 0.5, ultra: 0.5, step: 0.1, min: 0, max: 1 },
+  { key: "flipud", def: 0, ultra: 0, step: 0.1, min: 0, max: 1 },
+  { key: "degrees", def: 0, ultra: 0, step: 5, min: 0, max: 180 },
+  { key: "scale", def: 0.5, ultra: 0.5, step: 0.1, min: 0, max: 1 },
+  { key: "mosaic", def: 1, ultra: 1, step: 0.1, min: 0, max: 1 },
+  { key: "mixup", def: 0, ultra: 0, step: 0.1, min: 0, max: 1 },
+] as const;
+export type AdvancedKey = (typeof ADVANCED_FIELDS)[number]["key"];
+
+export type AdvancedValues = Record<AdvancedKey, number> & {
+  optimizer: "auto" | "SGD" | "AdamW";
+};
+
+export const advancedDefaults = (from: Advanced = {}): AdvancedValues => ({
+  ...(Object.fromEntries(
+    ADVANCED_FIELDS.map((f) => [f.key, from[f.key] ?? f.def]),
+  ) as Record<AdvancedKey, number>),
+  optimizer: from.optimizer ?? "auto",
+});
+
+/** Fields out of range (the sheet blocks Start on them; Rust checks again). */
+export const advancedProblems = (v: AdvancedValues): AdvancedKey[] =>
+  ADVANCED_FIELDS.filter(
+    (f) =>
+      !Number.isFinite(v[f.key]) ||
+      v[f.key] < f.min ||
+      v[f.key] > f.max ||
+      ((f.key === "patience" || f.key === "workers") &&
+        !Number.isInteger(v[f.key])),
+  ).map((f) => f.key);
+
+/** What goes to `NewRun.advanced`: the values Ultralytics' own defaults don't already give. */
+export function advancedToSend(v: AdvancedValues): Advanced {
+  const out: Advanced = {};
+  for (const f of ADVANCED_FIELDS) {
+    // Steps of 0.1 leave 0.30000000000000004; three places is all the fields show.
+    const x = Math.round(v[f.key] * 1000) / 1000;
+    if (x !== f.ultra) out[f.key] = x;
+  }
+  if (v.optimizer !== "auto") out.optimizer = v.optimizer;
+  return out;
 }

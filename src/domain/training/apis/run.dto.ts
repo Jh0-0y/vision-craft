@@ -14,6 +14,24 @@ export interface NewRun {
   /** A size, or -1 for Ultralytics' automatic batch. */
   batch: number;
   seed: number;
+  /** UI-37 Advanced, only the settings that differ from Ultralytics' defaults. */
+  advanced?: Advanced;
+  /** `cpu`, or left out for the engine's own device. */
+  device?: string;
+}
+
+/** Ultralytics train args the Advanced group sets (Rust `run::ADVANCED`). */
+export interface Advanced {
+  patience?: number;
+  workers?: number;
+  optimizer?: "auto" | "SGD" | "AdamW";
+  lr0?: number;
+  fliplr?: number;
+  flipud?: number;
+  degrees?: number;
+  scale?: number;
+  mosaic?: number;
+  mixup?: number;
 }
 
 export type RunState =
@@ -48,6 +66,9 @@ export interface Run {
   failReason: string | null;
   createdAt: number;
   endedAt: number | null;
+  advanced: Advanced;
+  /** mAP50-95 of the epoch best.pt comes from, once a val ran. */
+  bestMap: number | null;
 }
 
 export interface Model {
@@ -85,9 +106,23 @@ export interface Started {
 /** Keys the worker sends: losses, precision, recall, mAP50, mAP50-95. */
 export type Metrics = Record<string, number>;
 
+/** One class of an epoch's val (worker `per_class`). */
+export interface ClassScore {
+  cls: number;
+  name: string;
+  p: number;
+  r: number;
+  ap50: number;
+  ap: number;
+  /** Boxes of this class in val. */
+  instances: number | null;
+}
+
 export interface Epoch {
   epoch: number;
+  /** Also `lr` (param group 0). */
   metrics: Metrics;
+  perClass: ClassScore[] | null;
 }
 
 /** `job://progress` while training: batch progress, or an `epochEnd` with metrics. */

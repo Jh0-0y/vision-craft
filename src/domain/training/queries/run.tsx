@@ -3,7 +3,10 @@ import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
+  checkTrainingStart,
+  getRunLog,
   getRunEpochs,
+  listRunPlots,
   listModels,
   listTrainingRuns,
   resumeTraining,
@@ -18,6 +21,7 @@ import {
   type Run,
   type RunProgress,
   type RunStatus,
+  type RunWarning,
   type Started,
 } from "@/domain/training/apis/run.dto";
 import { stopJob } from "@/domain/training/apis/training";
@@ -126,3 +130,34 @@ export function useResumeTraining(session: string) {
 }
 
 export const stopTraining = () => stopJob();
+
+/** UI-37: what Start would say about these settings, before pressing it (errors as `error`). */
+export function useStartCheck(session: string, n: NewRun | null) {
+  const { data, error, isFetching } = useQuery<RunWarning[], AppError>({
+    queryKey: ["run", session, "check", n],
+    queryFn: () => checkTrainingStart(n!),
+    enabled: n !== null,
+    retry: false,
+    staleTime: 2000,
+  });
+  return { warnings: data ?? [], error: error ?? null, checking: isFetching };
+}
+
+/** UI-45: the log, read again every 2 s while the run trains. */
+export function useRunLog(session: string, id: string, live: boolean) {
+  const { data, isLoading } = useQuery<string | null>({
+    queryKey: ["run", session, "log", id],
+    queryFn: () => getRunLog(id),
+    refetchInterval: live ? 2000 : false,
+  });
+  return { log: data ?? null, isLoading };
+}
+
+export function useRunPlots(session: string, id: string, live: boolean) {
+  const { data, isLoading } = useQuery<string[]>({
+    queryKey: ["run", session, "plots", id],
+    queryFn: () => listRunPlots(id),
+    refetchInterval: live ? 10000 : false,
+  });
+  return { plots: data ?? [], isLoading };
+}
