@@ -1,6 +1,10 @@
 import type {
   ClassTarget,
   Dataset,
+  ExportFormat,
+  ExportSpec,
+  ExportSummary,
+  Exported,
   ImageItem,
   ImagesPreview,
   Project,
@@ -89,4 +93,25 @@ export async function importYolo(args: {
   newDataset: boolean;
 }) {
   return call<string>("import_yolo", args);
+}
+
+export async function exportSummary(spec: ExportSpec) {
+  return call<ExportSummary>("export_summary", { spec });
+}
+
+/** Opens the save panel, then writes. `null` when the panel was cancelled. */
+export async function exportDataset(args: {
+  spec: ExportSpec;
+  format: ExportFormat;
+}) {
+  return call<Exported | null>("export_dataset", args);
+}
+
+export async function cancelExport() {
+  return call<null>("cancel_export");
+}
+
+/** Show in Finder / Explorer for the last export. */
+export async function revealExport() {
+  return call<null>("reveal_export");
 }

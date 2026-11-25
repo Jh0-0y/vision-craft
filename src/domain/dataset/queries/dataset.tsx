@@ -3,7 +3,10 @@ import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
+  cancelExport,
   cancelImport,
+  exportDataset,
+  exportSummary,
   chooseDataset,
   createDataset,
   getProject,
@@ -20,13 +23,18 @@ import {
 import type {
   ClassTarget,
   Dataset,
+  ExportFormat,
+  ExportProgress,
+  ExportSpec,
+  ExportSummary,
+  Exported,
   ImageItem,
   ImagesPreview,
   ImportEvent,
   Project,
   YoloPreview,
 } from "@/domain/dataset/apis/dataset.dto";
-import { IMPORT_EVENT } from "@/domain/dataset/apis/dataset.dto";
+import { EXPORT_EVENT, IMPORT_EVENT } from "@/domain/dataset/apis/dataset.dto";
 import type { AppError } from "@/shared/api/common.dto";
 
 import { listen } from "@tauri-apps/api/event";
@@ -215,4 +223,48 @@ export function useImportProgress(session: string) {
   }, [queryClient, session]);
 
   return { event, dismiss: () => setEvent(null) };
+}
+
+/** UI-19 footer counts for the sheet as it is; off while no class is chosen. */
+export function useExportSummary(session: string, spec: ExportSpec | null) {
+  const { data, isFetching } = useQuery<ExportSummary, AppError>({
+    queryKey: [...datasetKey(session), "export", spec],
+    queryFn: () => exportSummary(spec!),
+    enabled: spec !== null,
+    placeholderData: (prev) => prev,
+  });
+
+  return { summary: spec ? data : undefined, isFetching };
+}
+
+/** Writes an export; `progress` while it runs (null before the first event). */
+export function useExport() {
+  const [progress, setProgress] = useState<ExportProgress | null>(null);
+  const { mutate, isPending, error, reset } = useMutation<
+    Exported | null,
+    AppError,
+    { spec: ExportSpec; format: ExportFormat }
+  >({
+    mutationKey: ["dataset", "export"],
+    mutationFn: exportDataset,
+    onSettled: () => setProgress(null),
+  });
+
+  useEffect(() => {
+    const unlisten = listen<ExportProgress>(EXPORT_EVENT, (e) =>
+      setProgress(e.payload),
+    );
+    return () => {
+      void unlisten.then((fn) => fn());
+    };
+  }, []);
+
+  return {
+    start: mutate,
+    isExporting: isPending,
+    progress: isPending ? progress : null,
+    error,
+    reset,
+    cancel: () => void cancelExport(),
+  };
 }

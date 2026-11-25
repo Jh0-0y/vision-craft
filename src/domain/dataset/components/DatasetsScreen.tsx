@@ -129,6 +129,7 @@ export default function DatasetsScreen({
   /** UI-11 sheet: picked or dropped files, counted. */
   const [imagesSheet, setImagesSheet] = useState<ImagesPreview | null>(null);
   const [listAsk, setListAsk] = useState<ListAsk | null>(null);
+  const [exportAsk, setExportAsk] = useState(false);
   // `n` remounts the sheet when another folder is picked.
   const [yolo, setYolo] = useState<{ n: number; preview: YoloPreview } | null>(
     null,
@@ -283,6 +284,11 @@ export default function DatasetsScreen({
       setProjectSheet("yolo");
     } else if (c === "open_project") {
       pick();
+    } else if (c === "export") {
+      if (!selected || document.querySelector("dialog[open]")) return;
+      setPage("datasets");
+      setTab("images");
+      setExportAsk(true);
     } else if (c === "manage_classes") {
       // The Classes screen, from the image detail too (native.md Label menu).
       if (document.querySelector("dialog[open]")) return;
@@ -585,6 +591,8 @@ export default function DatasetsScreen({
                 setCreatingSet(true);
               }}
               listAsk={listAsk}
+              exportAsk={exportAsk}
+              onExportAsked={() => setExportAsk(false)}
               firstRun={fresh.firstRun}
               askAutolabel={labelAsk === selected.id}
               onAsked={() => setLabelAsk(null)}

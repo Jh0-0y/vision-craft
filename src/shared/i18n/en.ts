@@ -508,6 +508,38 @@ export const en = {
     imageCount: (n: number) => `${n}`,
   },
   /** Keyed by `AppError.code` (src-tauri/src/shared/error.rs). */
+  exporting: {
+    open: "Export…",
+    openSelected: "Export Selected…",
+    title: "Export",
+    images: "Images",
+    reviewed: (n: number) => `Reviewed (${n.toLocaleString("en-US")})`,
+    selected: (n: number) => `Selected (${n.toLocaleString("en-US")})`,
+    set: "Training Set",
+    noSets: "No training sets yet",
+    classes: "Classes",
+    classesHelp: "Boxes of classes you don't pick are left out.",
+    noClass: "Pick at least one class.",
+    format: "Format",
+    zip: "YOLO Zip",
+    folder: "YOLO Folder",
+    split: "Keep the train/val split",
+    splitHelp: "You can turn this on when you pick a training set.",
+    count: (n: number, size: string) =>
+      `${n.toLocaleString("en-US")} images · about ${size}`,
+    countSplit: (train: number, val: number, size: string) =>
+      `train ${train.toLocaleString("en-US")} · val ${val.toLocaleString("en-US")} images · about ${size}`,
+    writing: (done: number, total: number) =>
+      `Writing · ${done.toLocaleString("en-US")} / ${total.toLocaleString("en-US")} images`,
+    noSpace: (size: string) => `Not enough disk space (${size} needed)`,
+    cancel: "Cancel",
+    export: "Export…",
+    doneTitle: "Export finished",
+    doneText: (n: number, name: string, size: string) =>
+      `${n.toLocaleString("en-US")} images · ${name} (${size})`,
+    revealMac: "Show in Finder",
+    revealWin: "Show in Explorer",
+  },
   classes: {
     title: "Classes",
     table: (n: number) => `${n} classes`,

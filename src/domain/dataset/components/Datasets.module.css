@@ -887,3 +887,40 @@ button.item:active {
   flex: 0 1 280px;
   min-width: 80px;
 }
+
+/* UI-19 Export sheet. */
+.exportScope {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.exportChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1h);
+}
+.exportDot {
+  width: 10px;
+  height: 10px;
+  border-radius: var(--radius-full);
+  background: var(--c);
+}
+.exportProgress {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--type-caption-size);
+}
+.exportProgress > [role="progressbar"] {
+  /* 140px bar (UI-19 ②). */
+  flex: none;
+  width: 140px;
+}
+.exportErr {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1h);
+  color: var(--danger);
+  font-size: var(--type-caption-size);
+}

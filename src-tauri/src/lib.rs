@@ -42,6 +42,7 @@ pub fn run() {
         .register_asynchronous_uri_scheme_protocol(media::SCHEME, media::protocol)
         .manage(app::updater::UpdateState::default())
         .manage(dataset::commands::Imports::default())
+        .manage(dataset::commands::Exports::default())
         .manage(job::Runner::default())
         .manage(video::commands::StagedVideos::default())
         .manage(inference::commands::PreparingVideo::default())
@@ -105,6 +106,10 @@ pub fn run() {
             dataset::commands::pick_images,
             dataset::commands::preview_dropped,
             dataset::commands::import_dropped,
+            dataset::commands::export_summary,
+            dataset::commands::export_dataset,
+            dataset::commands::cancel_export,
+            dataset::commands::reveal_export,
             dataset::commands::cancel_import,
             dataset::commands::hide_images,
             dataset::commands::list_images,

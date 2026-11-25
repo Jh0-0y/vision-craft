@@ -17,6 +17,7 @@ import { useComponents } from "@/domain/components/queries/components";
 import { useModels } from "@/domain/training/queries/run";
 import { useTrainingSets } from "@/domain/training/queries/training";
 import type { Dataset, ImageItem } from "@/domain/dataset/apis/dataset.dto";
+import ExportSheet from "@/domain/dataset/components/ExportSheet";
 import styles from "@/domain/dataset/components/Images.module.css";
 import { useHideImages, useImages } from "@/domain/dataset/queries/dataset";
 import LabelingScreen, {
@@ -97,6 +98,8 @@ export default function ImageGrid({
   readingLabeled,
   onNewSet,
   listAsk,
+  exportAsk,
+  onExportAsked,
   firstRun = false,
   askAutolabel,
   onAsked,
@@ -117,6 +120,9 @@ export default function ImageGrid({
   /** UI-24 New Training Set…. */
   onNewSet: () => void;
   listAsk: ListAsk | null;
+  /** File › Export… was chosen: the sheet is open until `onExportAsked` clears it. */
+  exportAsk: boolean;
+  onExportAsked: () => void;
   /** A project made a moment ago: the empty screen is the first-data step (UI-03). */
   firstRun?: boolean;
   /** An end band asked to auto-label this dataset's unlabeled images. */
@@ -135,6 +141,8 @@ export default function ImageGrid({
   const [box, setBox] = useState<Rect | null>(null);
   const gridRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  /** Open Export sheet, with the images picked when it opened. */
+  const [exporting, setExporting] = useState<string[] | null>(null);
   /** Open autolabel sheet: its first scope, the images picked for "Selected" and the model
    * it starts with (default `firstModel`; V5's model menu passes one). */
   const [labelSheet, setLabelSheet] = useState<{
@@ -166,6 +174,7 @@ export default function ImageGrid({
   const order = shown.map((i) => i.id);
   const selectedIds = new Set(within(sel, order));
   const visibleSelected = shown.filter((i) => selectedIds.has(i.id));
+
   const counts = chipCounts(images, filter);
   const nrOnly = filter.state === "nr";
 
@@ -363,6 +372,11 @@ export default function ImageGrid({
               targets.map((i) => i.id),
             ),
         },
+        {
+          id: "export",
+          text: t.exporting.openSelected,
+          action: () => setExporting(targets.map((i) => i.id)),
+        },
         { item: "Separator" as const },
         { id: "hide", text: im.hide, action: () => hideImages(targets) },
       ],
@@ -539,6 +553,13 @@ export default function ImageGrid({
           }
         >
           {t.autolabel.open}
+        </Button>
+        <Button
+          icon="download"
+          disabled={images.length === 0}
+          onClick={() => setExporting(visibleSelected.map((i) => i.id))}
+        >
+          {t.exporting.open}
         </Button>
         <Button
           variant="primary"
@@ -805,6 +826,12 @@ export default function ImageGrid({
                 {im.autolabel}
               </Button>
               <Button
+                icon="download"
+                onClick={() => setExporting(visibleSelected.map((i) => i.id))}
+              >
+                {t.exporting.open}
+              </Button>
+              <Button
                 icon="eye-off"
                 disabled={isHiding}
                 onClick={() => hideImages(visibleSelected)}
@@ -827,6 +854,20 @@ export default function ImageGrid({
           </aside>
         )}
       </div>
+      {(exporting ?? exportAsk) && (
+        <ExportSheet
+          session={session}
+          datasetId={dataset.id}
+          classes={classes}
+          reviewed={images.filter((i) => i.reviewed).length}
+          selectedIds={exporting ?? visibleSelected.map((i) => i.id)}
+          sets={datasetSets}
+          onClose={() => {
+            setExporting(null);
+            onExportAsked();
+          }}
+        />
+      )}
       {sheet && (
         <AutolabelSheet
           session={session}

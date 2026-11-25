@@ -76,7 +76,7 @@ fn link(src: &Path, dst: &Path, mode: LinkMode) -> io::Result<()> {
 }
 
 #[cfg(unix)]
-fn free_bytes(dir: &Path) -> io::Result<u64> {
+pub(crate) fn free_bytes(dir: &Path) -> io::Result<u64> {
     use std::ffi::CString;
     use std::os::unix::ffi::OsStrExt;
     let p = CString::new(dir.as_os_str().as_bytes())?;
@@ -90,7 +90,7 @@ fn free_bytes(dir: &Path) -> io::Result<u64> {
 }
 
 #[cfg(windows)]
-fn free_bytes(dir: &Path) -> io::Result<u64> {
+pub(crate) fn free_bytes(dir: &Path) -> io::Result<u64> {
     use std::os::windows::ffi::OsStrExt;
     let w: Vec<u16> = dir.as_os_str().encode_wide().chain(Some(0)).collect();
     let mut free = 0u64;
@@ -149,7 +149,7 @@ pub struct Prepared {
 
 /// One YOLO line per box of the set's classes: class number and center/size normalized to the
 /// upright image.
-pub(super) fn label_text(
+pub(crate) fn label_text(
     shapes: &[labeling::Shape],
     numbers: &HashMap<&str, u32>,
     w: u32,

@@ -2,6 +2,7 @@
 
 pub mod active;
 pub mod commands;
+pub mod export;
 pub mod import;
 pub mod inspect;
 mod model;

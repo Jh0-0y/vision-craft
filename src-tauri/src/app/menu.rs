@@ -164,13 +164,8 @@ pub fn spec(mac: bool) -> Vec<(&'static str, Vec<E>)> {
 }
 
 /// Items with nothing behind them yet: greyed until their screen part ships
-/// (Export P8, review P9, help pages none yet).
-const NOT_YET: &[&str] = &[
-    "export",
-    "mark_reviewed_next",
-    "mark_not_reviewed",
-    "help_app",
-];
+/// (review P9, help pages none yet).
+const NOT_YET: &[&str] = &["mark_reviewed_next", "mark_not_reviewed", "help_app"];
 
 /// Items that act on the open project; greyed on Welcome.
 const NEEDS_PROJECT: &[&str] = &[
@@ -191,6 +186,7 @@ const NEEDS_PROJECT: &[&str] = &[
     "start_training",
     "auto_label",
     "manage_classes",
+    "export",
 ];
 
 /// Items for the image detail (UI-72 ①); `class` is the Class submenu.
@@ -531,7 +527,8 @@ mod tests {
             ("duplicate_box", detail, true),
             ("import_video", grid, true),
             ("import_video", extracting, false),
-            ("export", detail, false),
+            ("export", detail, true),
+            ("export", welcome, false),
             ("mark_reviewed_next", detail, false),
             ("help_app", detail, false),
             ("open_log_folder", welcome, true),

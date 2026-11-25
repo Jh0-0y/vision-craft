@@ -488,6 +488,38 @@ export const ko: Dict = {
       `“${from}”을(를) “${into}”에 합칠까요? 이미지 ${n}장이 바뀝니다.`,
     imageCount: (n: number) => `${n}장`,
   },
+  exporting: {
+    open: "내보내기…",
+    openSelected: "고른 것 내보내기…",
+    title: "내보내기",
+    images: "이미지",
+    reviewed: (n: number) => `검수한 것 (${n.toLocaleString("ko-KR")})`,
+    selected: (n: number) => `고른 것 (${n.toLocaleString("ko-KR")})`,
+    set: "학습 데이터",
+    noSets: "학습 데이터가 없습니다",
+    classes: "클래스",
+    classesHelp: "고르지 않은 클래스의 박스는 빼고 씁니다.",
+    noClass: "클래스를 하나 이상 고르세요.",
+    format: "형식",
+    zip: "YOLO Zip",
+    folder: "YOLO 폴더",
+    split: "train/val 나눔 함께",
+    splitHelp: "학습 데이터를 고르면 켤 수 있습니다.",
+    count: (n: number, size: string) =>
+      `${n.toLocaleString("ko-KR")}장 · 약 ${size}`,
+    countSplit: (train: number, val: number, size: string) =>
+      `train ${train.toLocaleString("ko-KR")}장 · val ${val.toLocaleString("ko-KR")}장 · 약 ${size}`,
+    writing: (done: number, total: number) =>
+      `쓰는 중 · ${done.toLocaleString("ko-KR")} / ${total.toLocaleString("ko-KR")}장`,
+    noSpace: (size: string) => `디스크 공간이 모자랍니다(필요 ${size})`,
+    cancel: "취소",
+    export: "내보내기…",
+    doneTitle: "내보내기를 마쳤습니다",
+    doneText: (n: number, name: string, size: string) =>
+      `${n.toLocaleString("ko-KR")}장 · ${name}(${size})`,
+    revealMac: "Finder에서 보기",
+    revealWin: "탐색기에서 보기",
+  },
   classes: {
     title: "클래스",
     table: (n: number) => `클래스 ${n}개`,

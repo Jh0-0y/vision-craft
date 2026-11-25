@@ -1,6 +1,7 @@
 //! Thin Tauri adapters over the dataset domain API.
 
 use super::active::{self, Active};
+use super::export;
 use super::import::{self, Applied, Progress, Rejected};
 use super::yolo::{self, Against, Problem, Summary, YoloClass};
 use super::{Dataset, ImageItem};
@@ -540,4 +541,172 @@ fn start_yolo(
             result
         },
     )
+}
+
+/// Progress of the running export (UI-19), sent to every window.
+pub const EXPORT: &str = "dataset://export";
+
+#[derive(Default)]
+pub struct Exports {
+    running: Mutex<Option<Arc<AtomicBool>>>,
+    /// Last written zip or folder, for Show in Finder. The page never sees the path.
+    last: Mutex<Option<PathBuf>>,
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct ExportEvent {
+    done: usize,
+    total: usize,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Exported {
+    images: usize,
+    /// File or folder name, for the end toast.
+    name: String,
+    bytes: u64,
+}
+
+/// Footer counts of the Export sheet.
+#[tauri::command]
+pub fn export_summary(state: State<AppState>, spec: export::Spec) -> AppResult<export::Summary> {
+    workspace::with_conn(&state.workspace, |ws, c| {
+        Ok(export::plan(c, &ws.root, &spec)?.summary())
+    })
+}
+
+/// Asks where to save, then writes the export. `None` when the user cancels the save panel or
+/// stops the writing.
+#[tauri::command]
+pub async fn export_dataset(
+    app: AppHandle,
+    spec: export::Spec,
+    format: export::Format,
+) -> AppResult<Option<Exported>> {
+    let state = app.state::<AppState>();
+    let (root, plan) = workspace::with_conn(&state.workspace, |ws, c| {
+        Ok((ws.root.clone(), export::plan(c, &ws.root, &spec)?))
+    })?;
+    let base = format!(
+        "{}_export",
+        root.file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "visioncraft".into())
+    );
+    let dest = match format {
+        export::Format::Zip => app
+            .dialog()
+            .file()
+            .set_file_name(format!("{base}.zip"))
+            .add_filter("Zip", &["zip"])
+            .blocking_save_file()
+            .and_then(|p| p.into_path().ok()),
+        export::Format::Folder => app
+            .dialog()
+            .file()
+            .blocking_pick_folder()
+            .and_then(|p| p.into_path().ok())
+            .map(|dir| free_name(&dir, &base)),
+    };
+    let Some(dest) = dest else {
+        return Ok(None);
+    };
+    let summary = plan.summary();
+    let free = crate::domain::training::files::free_bytes(dest.parent().unwrap_or(&dest))?;
+    // Labels and data.yaml are small; a 1% margin covers them and the zip headers.
+    let need = summary.bytes + summary.bytes / 100 + 1024 * 1024;
+    if free < need {
+        return Err(AppError::NoSpace { need, free });
+    }
+    let exports = app.state::<Exports>();
+    let cancel = Arc::new(AtomicBool::new(false));
+    {
+        let mut running = exports.running.lock().unwrap();
+        if running.is_some() {
+            return Err(AppError::InvalidInput("an export is running".into()));
+        }
+        *running = Some(cancel.clone());
+    }
+    let total = summary.images;
+    let emitter = app.clone();
+    let to = dest.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let mut last = Instant::now();
+        let _ = emitter.emit(EXPORT, ExportEvent { done: 0, total });
+        export::write(&plan, &to, format, &cancel, |done| {
+            if done == total || last.elapsed() >= EMIT_EVERY {
+                last = Instant::now();
+                let _ = emitter.emit(EXPORT, ExportEvent { done, total });
+            }
+        })
+    })
+    .await
+    .map_err(|e| AppError::Io(std::io::Error::other(e)));
+    *exports.running.lock().unwrap() = None;
+    match result? {
+        // Stopped by the user: nothing was written, like a cancelled save panel.
+        Err(AppError::Cancelled) => return Ok(None),
+        r => r?,
+    }
+    let name = dest
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    *exports.last.lock().unwrap() = Some(dest);
+    Ok(Some(Exported {
+        images: total,
+        name,
+        bytes: summary.bytes,
+    }))
+}
+
+#[tauri::command]
+pub fn cancel_export(exports: State<Exports>) {
+    if let Some(flag) = exports.running.lock().unwrap().as_ref() {
+        flag.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Show in Finder / Explorer for the last export, selecting it.
+#[tauri::command]
+pub fn reveal_export(exports: State<Exports>) -> AppResult<()> {
+    let Some(p) = exports.last.lock().unwrap().clone() else {
+        return Ok(());
+    };
+    let mut cmd = if cfg!(target_os = "macos") {
+        let mut c = std::process::Command::new("open");
+        c.arg("-R").arg(&p);
+        c
+    } else if cfg!(windows) {
+        let mut arg = std::ffi::OsString::from("/select,");
+        arg.push(&p);
+        let mut c = std::process::Command::new("explorer");
+        c.arg(arg);
+        c
+    } else {
+        let mut c = std::process::Command::new("xdg-open");
+        c.arg(p.parent().unwrap_or(&p));
+        c
+    };
+    cmd.spawn()?;
+    Ok(())
+}
+
+/// `<dir>/<base>`, or `<base> 2`, `<base> 3`… when taken.
+fn free_name(dir: &Path, base: &str) -> PathBuf {
+    let mut n = 1;
+    loop {
+        let name = if n == 1 {
+            base.to_owned()
+        } else {
+            format!("{base} {n}")
+        };
+        let p = dir.join(name);
+        if !p.exists() {
+            return p;
+        }
+        n += 1;
+    }
 }

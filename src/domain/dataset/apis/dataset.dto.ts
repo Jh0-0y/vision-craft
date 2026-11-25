@@ -157,3 +157,41 @@ export interface YoloAgainst {
 /** Mirrors `labeling::ClassTarget`. */
 export type ClassTarget =
   { kind: "existing"; classId: string } | { kind: "new"; name: string };
+
+/** Mirrors `export::Scope` (UI-19). */
+export type ExportScope =
+  | { kind: "reviewed" }
+  | { kind: "selected"; imageIds: string[] }
+  | { kind: "set"; setId: string; split: boolean };
+
+export type ExportFormat = "zip" | "folder";
+
+/** Mirrors `export::Spec`: boxes of classes not in `classIds` are left out. */
+export interface ExportSpec {
+  datasetId: string;
+  scope: ExportScope;
+  /** In the order they get YOLO numbers. */
+  classIds: string[];
+}
+
+/** Mirrors `export::Summary`. `train`/`val` only for a training set with its split. */
+export interface ExportSummary {
+  images: number;
+  bytes: number;
+  train: number;
+  val: number;
+}
+
+/** What `export_dataset` wrote; the path stays in Rust (`reveal_export`). */
+export interface Exported {
+  images: number;
+  name: string;
+  bytes: number;
+}
+
+export interface ExportProgress {
+  done: number;
+  total: number;
+}
+
+export const EXPORT_EVENT = "dataset://export";
