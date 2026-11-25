@@ -15,7 +15,7 @@ use crate::domain::workspace::{self, MEDIA_DIR, Slot};
 use crate::shared::error::{AppError, AppResult};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Condvar, Mutex};
 use tauri::http::{Method, Request, Response, StatusCode, header};
 use tauri::{Manager, Runtime, UriSchemeContext, UriSchemeResponder};
 
@@ -27,6 +27,8 @@ const RANGE_CAP: u64 = 8 << 20;
 /// Image imports refuse bigger files so every stored image shows whole.
 pub const FULL_CAP: u64 = 64 << 20;
 const MAX_ACTIVE: usize = 32;
+/// Requests waiting for one of the `MAX_ACTIVE` slots; past this they get 503.
+const MAX_WAITING: usize = 4096;
 
 /// The app's own origin, for canvas pixel reads (`crossOrigin="anonymous"`). Never `*`.
 #[cfg(debug_assertions)]
@@ -36,12 +38,50 @@ const APP_ORIGIN: &str = "http://tauri.localhost";
 #[cfg(all(not(debug_assertions), not(windows)))]
 const APP_ORIGIN: &str = "tauri://localhost";
 
-static ACTIVE: AtomicUsize = AtomicUsize::new(0);
+static SLOTS: Slots = Slots::new(MAX_ACTIVE, MAX_ACTIVE + MAX_WAITING);
 
-struct ActiveGuard;
-impl Drop for ActiveGuard {
+/// At most `active` requests read files at once; the rest wait (up to `total` in all) instead of
+/// failing: a grid asks for hundreds of thumbnails at once, and a refused `<img>` shows as a
+/// missing original (H2).
+struct Slots {
+    /// (active, waiting)
+    state: Mutex<(usize, usize)>,
+    freed: Condvar,
+    active: usize,
+    total: usize,
+}
+
+struct SlotGuard(&'static Slots);
+impl Drop for SlotGuard {
     fn drop(&mut self) {
-        ACTIVE.fetch_sub(1, Ordering::SeqCst);
+        self.0.state.lock().unwrap_or_else(|e| e.into_inner()).0 -= 1;
+        self.0.freed.notify_one();
+    }
+}
+
+impl Slots {
+    const fn new(active: usize, total: usize) -> Self {
+        Self {
+            state: Mutex::new((0, 0)),
+            freed: Condvar::new(),
+            active,
+            total,
+        }
+    }
+
+    /// Blocks until a slot is free; `None` when `total` requests are already in.
+    fn enter(&'static self) -> Option<SlotGuard> {
+        let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if st.0 + st.1 >= self.total {
+            return None;
+        }
+        st.1 += 1;
+        while st.0 >= self.active {
+            st = self.freed.wait(st).unwrap_or_else(|e| e.into_inner());
+        }
+        st.1 -= 1;
+        st.0 += 1;
+        Some(SlotGuard(self))
     }
 }
 
@@ -51,14 +91,12 @@ pub fn protocol<R: Runtime>(
     req: Request<Vec<u8>>,
     responder: UriSchemeResponder,
 ) {
-    let guard = ActiveGuard;
-    if ACTIVE.fetch_add(1, Ordering::SeqCst) >= MAX_ACTIVE {
-        responder.respond(empty(StatusCode::SERVICE_UNAVAILABLE));
-        return;
-    }
     let app = ctx.app_handle().clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let _guard = guard;
+        let Some(_slot) = SLOTS.enter() else {
+            responder.respond(empty(StatusCode::SERVICE_UNAVAILABLE));
+            return;
+        };
         responder.respond(respond(&app.state::<AppState>().workspace, &req));
     });
 }
@@ -554,5 +592,20 @@ mod tests {
             res.headers()[header::CONTENT_RANGE],
             format!("bytes 0-{}/{}", RANGE_CAP - 1, FULL_CAP + 1)
         );
+    }
+
+    /// A grid asks for hundreds of thumbnails at once: past the active cap they wait for a
+    /// slot instead of being refused (a refused `<img>` shows as a missing original, H2).
+    #[test]
+    fn requests_past_the_cap_wait_for_a_slot() {
+        static S: Slots = Slots::new(2, 3);
+        let (a, _b) = (S.enter().unwrap(), S.enter().unwrap());
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || tx.send(S.enter().is_some()).unwrap());
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        assert!(rx.try_recv().is_err(), "third waits while two are active");
+        assert!(S.enter().is_none(), "past active + waiting cap is refused");
+        drop(a);
+        assert!(rx.recv_timeout(std::time::Duration::from_secs(2)).unwrap());
     }
 }
