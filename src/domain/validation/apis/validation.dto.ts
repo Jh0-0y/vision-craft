@@ -6,11 +6,17 @@ export type Match = "iou" | "ios";
 export interface SliceOpts {
   match: Match;
   threshold: number;
+  /** Tile Size 320~1920 in 32s; left out = the model's imgsz. */
+  size?: number;
+  /** Overlap 0~0.5; left out = the recorded or suggested stride. */
+  overlap?: number;
 }
 
 export interface NewVal {
   modelId: string;
   setId: string;
+  /** Full: Image Size 320~1920 in 32s; null = the model's imgsz. */
+  imgsz?: number | null;
   slice: SliceOpts | null;
 }
 

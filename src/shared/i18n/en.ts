@@ -1521,6 +1521,58 @@ export const en = {
     startWarnNames:
       "Class names differ, so each class starts from the earlier class with the same number. If they mean different things, start from pretrained weights.",
   },
+  evaluate: {
+    valEmptyTitle: "No model to validate",
+    valEmptyText:
+      "Finish a training run or import a model to score it on a Training Set's val.",
+    goTraining: "Go to Training",
+    run: "Run Validation",
+    stop: "Stop",
+    model: "Model",
+    data: "Data",
+    mode: "Mode",
+    setLabel: (name: string, n: number, tiled: boolean) =>
+      `${name} · val ${n.toLocaleString()} ${tiled ? "tiles" : "images"}`,
+    noSets: "No Training Set is built yet.",
+    toSets: "Go to Training Sets",
+    classCol: "Class",
+    sameAsYolo:
+      "Same score as yolo val. To see several models side by side, use",
+    toCompare: "Compare Models",
+    classMismatch: "The classes don't match the Training Set.",
+    valDone: (model: string) => `Validation finished · ${model}`,
+    valDoneText: (map: string, set: string) => `mAP50-95 ${map} · ${set}`,
+    engineVal: (size: string) =>
+      `Validation runs on the Training Engine. It starts right after the download${size ? ` (${size})` : ""}.`,
+    engineCompare: (size: string) =>
+      `Compare Models runs on the Training Engine. It starts right after the download${size ? ` (${size})` : ""}.`,
+    compareRun: "Run Compare",
+    history: "History",
+    historyHead: "Past comparisons",
+    historyEmpty: "No past comparisons",
+    historyRow: (set: string, n: number) => `${set} · ${n} rows`,
+    needTwo: "You need two or more models to compare",
+    colFull: "Full · Image Size",
+    colTiled: "Tiled · Tile Size · Overlap",
+    trainedCol: "Trained Size",
+    modeCol: "Mode",
+    pick: (name: string, mode: string) => `${name} ${mode}`,
+    rows: (models: number, rows: number) =>
+      `${models} models × modes = ${rows} rows to measure. Scored the same way as Validation (yolo val).`,
+    modeFull: (size: number) => `Full ${size}px`,
+    modeTiled: (size: number, overlap: number) =>
+      `Tiled ${size}px · Overlap ${overlap}%`,
+    chip: {
+      wait: "Waiting",
+      run: "Running",
+      stop: "Stopped",
+      fail: "Failed",
+    },
+    compareDone: "Model comparison finished",
+    compareDoneText: (n: number, map: string, name: string, mode: string) =>
+      `${n} rows · highest mAP50-95 ${map} (${name} · ${mode})`,
+    sortBy: (col: string) => `Sort by ${col}`,
+  },
   scores: {
     sliceName: "Slice score",
     tileName: "Tile score",

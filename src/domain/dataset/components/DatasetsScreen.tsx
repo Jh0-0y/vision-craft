@@ -33,7 +33,20 @@ import { useModels, useRunLive, useRuns } from "@/domain/training/queries/run";
 import { useClasses } from "@/domain/labeling/queries/labeling";
 import { useTrainingSets } from "@/domain/training/queries/training";
 import { useValidation } from "@/domain/validation/queries/validation";
-import { busyJob, progressOf } from "@/utils/trainingRun";
+import { useCompare } from "@/domain/validation/queries/compare";
+import { listValScores } from "@/domain/validation/apis/validation";
+import ComparePage, {
+  COMPARE_UI,
+  type CompareUi,
+} from "@/domain/validation/components/ComparePage";
+import ValidationPage, {
+  type ValChoice,
+} from "@/domain/validation/components/ValidationPage";
+import type { GateProps } from "@/domain/validation/components/EvalGate";
+import type { SetItem } from "@/domain/training/apis/training.dto";
+import type { Model } from "@/domain/training/apis/run.dto";
+import { bestOf, modelName as nameOfModel, myModels } from "@/utils/evaluate";
+import { busyJob, progressOf, runNumbers } from "@/utils/trainingRun";
 import ImportBar from "@/domain/dataset/components/ImportBar";
 import VideoImport, { VideoBand } from "@/domain/video/components/VideoImport";
 import { useVideoImport } from "@/domain/video/queries/video";
@@ -123,6 +136,9 @@ export default function DatasetsScreen({
   const runProgress = useRunLive(session);
   // Above the tabs like the run: a validation outlives the tab that started it.
   const validation = useValidation(session);
+  const [valChoice, setValChoice] = useState<ValChoice>({});
+  const [compareUi, setCompareUi] = useState<CompareUi>(COMPARE_UI);
+  const compare = useCompare(validation);
   // Same for a prediction: its progress, stop button and result (P5 review).
   const inference = useInference(session);
   const video = useVideoImport(session);
@@ -212,6 +228,10 @@ export default function DatasetsScreen({
     selected?.id ?? "",
   );
   const { all: allSets } = useTrainingSets(session, "");
+  const numbers = runNumbers(runs);
+  const evalName = (m: Model) => nameOfModel(m, numbers, t.runs.runName);
+  const setLabel = (s: SetItem) =>
+    t.evaluate.setLabel(s.set.name, s.valImages, !!s.set.tile);
   const busy = busyJob({
     runs,
     sets: allSets,
@@ -268,6 +288,22 @@ export default function DatasetsScreen({
     ),
   );
   const engineReady = !!engine?.installed && !engine.updateNeeded;
+  /** UI-49·50 Run: the engine first, then another job on the GPU. */
+  const gateProps: GateProps = {
+    busy,
+    engine,
+    engineSize: engine?.downloadBytes ? formatBytes(engine.downloadBytes) : "",
+    autolabel,
+    runs,
+    progress: runProgress,
+    runName: (id) => t.runs.runName(numbers.get(id) ?? 0),
+    onGetEngine: (then) => {
+      afterEngineSet.current = then;
+      engineInstall.install(engine?.installed?.variant);
+      toast({ tone: "info", title: t.autolabel.engineGetting });
+    },
+    onViewComponents: () => setPage("install"),
+  };
   const startAfterEngine = useEffectEvent(() => {
     afterEngineSet.current?.();
     afterEngineSet.current = null;
@@ -300,20 +336,77 @@ export default function DatasetsScreen({
   useRunEndNotes(runs, (r) =>
     openTraining(allSets.find((i) => i.set.id === r.setId)?.set.datasetId),
   );
-  useNotifyOnce(validation.live?.end, () => {
-    const end = validation.live!.end!;
-    const sc = t.scores;
-    return end.state === "done"
-      ? { tone: "ok", icon: "chart-bar", title: t.notify.valDone }
-      : end.state === "killed"
-        ? { tone: "info", icon: "chart-bar", title: sc.stopped }
-        : {
-            tone: "err",
-            icon: "chart-bar",
-            title: t.notify.valFailed,
-            text: sc.failed[jobFailKey(end.code ?? "")],
-          };
+  // UI-49 end: toast and inbox only (no OS notification, UI-67); a Compare row says nothing.
+  const valEnded = useRef<object | null>(null);
+  const onValEnd = useEffectEvent(() => {
+    const live = validation.live;
+    const end = live?.end;
+    if (!live || !end || live.source !== "val" || valEnded.current === end)
+      return;
+    valEnded.current = end;
+    const m = models.find((x) => x.id === live.newVal.modelId);
+    const name = m ? evalName(m) : "";
+    if (end.state === "killed") return;
+    if (end.state !== "done") {
+      notify(
+        {
+          tone: "err",
+          icon: "gauge",
+          title: t.notify.valFailed,
+          text: t.scores.failed[jobFailKey(end.code ?? "")],
+        },
+        { os: false },
+      );
+      return;
+    }
+    void listValScores(live.newVal.modelId).then((scores) => {
+      const sc = scores.find((x) => x.id === live.valId);
+      const set = allSets.find((x) => x.set.id === live.newVal.setId);
+      notify(
+        {
+          tone: "ok",
+          icon: "check-circle",
+          title: t.evaluate.valDone(name),
+          text: sc
+            ? t.evaluate.valDoneText(
+                sc.metrics["mAP50-95"].toFixed(3),
+                set ? setLabel(set) : "",
+              )
+            : undefined,
+        },
+        { os: false },
+      );
+    });
   });
+  useEffect(() => onValEnd(), [validation.live?.end]);
+  useNotifyOnce(
+    compare.ended,
+    () => {
+      const c = compare.ended!;
+      const done = c.rows.filter((r) => r.score);
+      const top = bestOf(done.map((r) => r.score)).get("mAP50-95");
+      const win =
+        done.find((r) => r.score!.metrics["mAP50-95"] === top) ?? done[0];
+      const m = win && models.find((x) => x.id === win.combo.modelId);
+      const ev = t.evaluate;
+      return {
+        tone: "ok",
+        icon: "check-circle",
+        title: ev.compareDone,
+        text: win
+          ? ev.compareDoneText(
+              c.rows.length,
+              win.score!.metrics["mAP50-95"].toFixed(2),
+              m ? evalName(m) : "",
+              win.combo.mode === "full"
+                ? ev.modeFull(win.combo.size)
+                : ev.modeTiled(win.combo.size, win.combo.overlap),
+            )
+          : undefined,
+      };
+    },
+    { os: false },
+  );
 
   // The menu greys project items on Welcome (menu.rs `NEEDS_PROJECT`).
   useEffect(() => {
@@ -489,6 +582,9 @@ export default function DatasetsScreen({
                       page === "datasets" && tab === id ? "page" : undefined
                     }
                     onClick={() => {
+                      // Compare Models again: back to its setup (UI-50).
+                      if (id === "compare" && tab === id)
+                        setCompareUi((u) => ({ ...u, view: "set" }));
                       setPage("datasets");
                       setTab(id);
                     }}
@@ -669,6 +765,36 @@ export default function DatasetsScreen({
               onImportLabeled={() => pickYolo()}
               onShowTraining={() => setTab("train")}
             />
+          ) : selected && (tab === "val" || tab === "compare") ? (
+            tab === "val" ? (
+              <ValidationPage
+                session={session}
+                models={myModels(models)}
+                modelName={evalName}
+                sets={allSets.filter((i) => i.set.datasetId === selected.id)}
+                classes={classes}
+                setLabel={setLabel}
+                validation={validation}
+                choice={valChoice}
+                onChoice={setValChoice}
+                gateProps={gateProps}
+                onGoTraining={() => setTab("train")}
+                onGoSets={() => setTab("sets")}
+                onCompare={() => setTab("compare")}
+              />
+            ) : (
+              <ComparePage
+                models={myModels(models)}
+                modelName={evalName}
+                sets={allSets.filter((i) => i.set.datasetId === selected.id)}
+                setLabel={setLabel}
+                compare={compare}
+                live={validation.live}
+                ui={compareUi}
+                onUi={setCompareUi}
+                gateProps={gateProps}
+              />
+            )
           ) : selected && tab !== "images" ? (
             <EmptyState icon="hourglass" title={t.shell.notYet} />
           ) : selected ? (

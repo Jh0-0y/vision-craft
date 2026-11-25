@@ -41,6 +41,8 @@ export function useValScores(session: string, modelId: string | undefined) {
  * worker line) or how it ended. */
 export interface ValLive {
   valId: string;
+  /** Validation (UI-49) or a Compare Models row (UI-51). */
+  source: "val" | "compare";
   newVal: NewVal;
   progress: ValProgress | null;
   end: ValStatus["status"] | null;
@@ -81,10 +83,11 @@ export function useValidation(session: string) {
     };
   }, [queryClient, session]);
 
-  const start = (newVal: NewVal) =>
-    mutateAsync(newVal).then((valId) =>
-      setLive({ valId, newVal, progress: null, end: null }),
-    );
+  const start = (newVal: NewVal, source: ValLive["source"] = "val") =>
+    mutateAsync(newVal).then((valId) => {
+      setLive({ valId, source, newVal, progress: null, end: null });
+      return valId;
+    });
   return {
     live,
     start,

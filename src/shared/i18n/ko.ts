@@ -1471,6 +1471,57 @@ export const ko: Dict = {
     startWarnNames:
       "클래스 이름이 달라 같은 번호의 이전 클래스에서 시작합니다. 뜻이 다른 클래스라면 기본 가중치에서 시작하세요.",
   },
+  evaluate: {
+    valEmptyTitle: "검증할 모델이 없습니다",
+    valEmptyText:
+      "학습을 마치거나 모델을 가져오면 Training Set의 val로 점수를 잽니다.",
+    goTraining: "Training으로 가기",
+    run: "검증 실행",
+    stop: "중지",
+    model: "모델",
+    data: "데이터",
+    mode: "방식",
+    setLabel: (name: string, n: number, tiled: boolean) =>
+      `${name} · val ${n.toLocaleString()}${tiled ? "개" : "장"}`,
+    noSets: "만든 Training Set이 없습니다.",
+    toSets: "Training Sets로 가기",
+    classCol: "Class",
+    sameAsYolo: "yolo val과 같은 점수입니다. 모델 여러 개를 나란히 보려면",
+    toCompare: "Compare Models",
+    classMismatch: "클래스가 Training Set과 맞지 않습니다.",
+    valDone: (model: string) => `검증을 마쳤습니다 · ${model}`,
+    valDoneText: (map: string, set: string) => `mAP50-95 ${map} · ${set}`,
+    engineVal: (size: string) =>
+      `검증은 학습 엔진으로 돕니다. 받으면 바로 시작합니다${size ? `(${size})` : ""}.`,
+    engineCompare: (size: string) =>
+      `모델 비교는 학습 엔진으로 돕니다. 받으면 바로 시작합니다${size ? `(${size})` : ""}.`,
+    compareRun: "비교 실행",
+    history: "지난 비교",
+    historyHead: "지난 비교",
+    historyEmpty: "지난 비교가 없습니다",
+    historyRow: (set: string, n: number) => `${set} · ${n}줄`,
+    needTwo: "모델이 둘 이상 있어야 비교할 수 있습니다",
+    colFull: "Full · Image Size",
+    colTiled: "Tiled · Tile Size · Overlap",
+    trainedCol: "Trained Size",
+    modeCol: "방식",
+    pick: (name: string, mode: string) => `${name} ${mode}`,
+    rows: (models: number, rows: number) =>
+      `${models}개 모델 × 방식 = ${rows}줄을 잽니다. 채점은 Validation과 같은 yolo val입니다.`,
+    modeFull: (size: number) => `Full ${size}px`,
+    modeTiled: (size: number, overlap: number) =>
+      `Tiled ${size}px · Overlap ${overlap}%`,
+    chip: {
+      wait: "Waiting",
+      run: "Running",
+      stop: "Stopped",
+      fail: "Failed",
+    },
+    compareDone: "모델 비교를 마쳤습니다",
+    compareDoneText: (n: number, map: string, name: string, mode: string) =>
+      `${n}줄 · 가장 높은 mAP50-95 ${map} (${name} · ${mode})`,
+    sortBy: (col: string) => `${col}로 정렬`,
+  },
   scores: {
     sliceName: "슬라이스 점수",
     tileName: "타일 단위 점수",

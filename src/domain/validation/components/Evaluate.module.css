@@ -1,0 +1,112 @@
+/* UI-48~51 Validation and Compare Models (publish app.css .vset, .ctab, .tex). */
+.vset {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.vrow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-5);
+  align-items: center;
+  min-width: 0;
+}
+
+.fl {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  min-width: 0;
+}
+
+.lab {
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.muted {
+  color: var(--text-muted);
+}
+
+.wide {
+  min-width: 280px;
+}
+
+.tex {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  padding: var(--space-1h) var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  color: var(--text-muted);
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line-height);
+}
+
+.tex b {
+  color: var(--text);
+  font-weight: var(--type-body-strong-weight);
+}
+
+.err {
+  color: var(--danger);
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line-height);
+}
+
+/* KPI line: four cells (the run summary's .rsum has six). */
+.sum4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+/* UI-50 model table cells. */
+.cell {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  align-items: center;
+}
+
+.mname {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  font-weight: var(--type-body-strong-weight);
+}
+
+/* UI-51 */
+.sortb {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.sortb:focus-visible {
+  border-radius: var(--radius-sm);
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+.best {
+  font-weight: var(--fw-bold);
+}
+
+.rowBar {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.rowBar > div {
+  width: 160px;
+}
