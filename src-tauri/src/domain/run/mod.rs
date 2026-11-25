@@ -2118,6 +2118,38 @@ mod tests {
             }
         }
         assert!(cleaned("fresh"), "inference recorded the scrub");
+        // UI-58: an official weight at Image Size 320 and Confidence 0.5, as Ultralytics does it.
+        let theirs = ultralytics(
+            "import sys, json\nfrom ultralytics import YOLO\n\
+             r = YOLO(sys.argv[1]).predict(sys.argv[2], imgsz=320, conf=0.5, iou=0.7, max_det=300, device='cpu', verbose=False)[0]\n\
+             print(json.dumps(r.boxes.cls.tolist()))\n",
+            &[&pt, &assets.join("bus.jpg")],
+        );
+        let np = inference::NewPredict {
+            model_id: "pretrained:yolo26n.pt".into(),
+            image_id: image.id.clone(),
+            slice: None,
+            imgsz: Some(320),
+            conf: Some(0.5),
+        };
+        let (start, _) = inference::start_message(
+            &t.e.db.lock().unwrap(),
+            &root,
+            "pred-official",
+            &np,
+            "cpu",
+            &|_: &str| Some(pt.clone()),
+        )
+        .unwrap();
+        assert_eq!(start["cleaned"], Value::Null);
+        let (status, done) = run("pred-official", start);
+        let o = inference::outcome(&status, done.as_ref());
+        let inference::PredictOutcome::Done { prediction } = o else {
+            panic!("{o:?}")
+        };
+        println!("official 320 · 0.5: {} boxes", prediction.boxes.len());
+        assert!(prediction.boxes.iter().all(|b| b.conf >= 0.5));
+        assert_eq!(prediction.boxes.len(), theirs.as_array().unwrap().len());
 
         // A labeled set the import can score: two sample images, boxes = its own predictions
         // at conf 0.5. Both images go to val.

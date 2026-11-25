@@ -28,9 +28,13 @@ export type Picked =
 
 /** `imageId`: a dataset image or a probe image. */
 export interface NewPredict {
+  /** A model's ID or `pretrained:<file>` (an official weight). */
   modelId: string;
   imageId: string;
-  slice: SliceOpts | null;
+  slice: SliceOpts | null; /** Full Image Size; left out = the model's. */
+  imgsz?: number;
+  /** Confidence 0.05~0.95; left out = 0.25. */
+  conf?: number;
 }
 
 export interface Box {
@@ -80,7 +84,10 @@ export type PickedVideo =
 export interface NewPredictVideo {
   modelId: string;
   videoId: string;
-  slice: SliceOpts | null;
+  slice: SliceOpts | null; /** Full Image Size; left out = the model's. */
+  imgsz?: number;
+  /** Confidence 0.05~0.95; left out = 0.25. */
+  conf?: number;
 }
 
 /** `[cls, conf, x1, y1, x2, y2]` in the played video's pixels. */

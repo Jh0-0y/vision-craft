@@ -1,7 +1,15 @@
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import styles from "@/domain/inference/components/Inference.module.css";
 import sets from "@/domain/training/components/TrainingSets.module.css";
+import ev from "@/domain/validation/components/Evaluate.module.css";
+import type { ComponentState } from "@/domain/components/apis/components.dto";
+import {
+  type Downloads,
+  type EngineInstall,
+  useComponentRows,
+} from "@/domain/components/queries/componentRows";
+import type { EngineStatus } from "@/domain/engine/apis/engine.dto";
 import type { Dataset } from "@/domain/dataset/apis/dataset.dto";
 import { useImages } from "@/domain/dataset/queries/dataset";
 import type {
@@ -15,80 +23,117 @@ import {
   usePickProbe,
 } from "@/domain/inference/queries/inference";
 import ImportModel from "@/domain/model_import/components/ImportModel";
-import type { Model } from "@/domain/training/apis/run.dto";
-import type { Match } from "@/domain/validation/apis/validation.dto";
+import SizeFields, {
+  overlapOk,
+} from "@/domain/validation/components/SizeFields";
 import { stopJob } from "@/domain/training/apis/training";
-import { useModels, useRuns } from "@/domain/training/queries/run";
+import {
+  useModelName,
+  useModels,
+  useRuns,
+} from "@/domain/training/queries/run";
 import type { BusyJob } from "@/utils/trainingRun";
-import { useTrainingSets } from "@/domain/training/queries/training";
-import Button, { IconButton } from "@/shared/components/ui/Button";
+import Button from "@/shared/components/ui/Button";
 import Dialog from "@/shared/components/ui/Dialog";
-import { Checkbox, Select, TextInput } from "@/shared/components/ui/Field";
-import { EmptyState, Note } from "@/shared/components/ui/Feedback";
+import { Field, NumberInput, Select } from "@/shared/components/ui/Field";
+import {
+  EmptyState,
+  Note,
+  ProgressBar,
+  Skeleton,
+} from "@/shared/components/ui/Feedback";
 import Icon from "@/shared/components/ui/Icon";
 import Segmented from "@/shared/components/ui/Segmented";
+import Term from "@/shared/components/ui/Term";
 import type { AppError } from "@/shared/api/common.dto";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 import { mediaUrl } from "@/utils/media";
+import { formatBytes } from "@/utils/bytes";
 import { errorMessage } from "@/utils/errorMessage";
+import { sizeOk, tileGrid } from "@/utils/autolabel";
 import { failureBranch, jobFailKey } from "@/utils/modelReject";
-import { confOk, shortName, sliceThresholdOk } from "@/utils/scores";
+import { byFamily } from "@/utils/weights";
 
 import { Menu } from "@tauri-apps/api/menu";
 
 const windows = navigator.userAgent.includes("Windows");
 const color = (cls: number) => `var(--category-${(cls % 8) + 1})`;
+const within = (v: number, lo: number, hi: number) =>
+  !Number.isNaN(v) && v >= lo && v <= hi;
 
-/** F6 inference test (S15 image, S16 video): pick a model and a file, see the boxes. */
+/** One choice of the Model field: a model of this project, or a downloaded official weight. */
+interface Choice {
+  id: string;
+  name: string;
+  imgsz: number;
+}
+
+/** UI-57~60 Inference: an image or a video in the middle, settings and results on the right. */
 export default function InferencePage({
   session,
   dataset,
   engineReady,
+  engine,
+  engineInstall,
+  downloads,
+  weights,
   inference,
   busy,
   onNeedEngine,
-  onOpenInstall,
   onSeeTraining,
   onSeeSets,
 }: Readonly<{
   session: string;
   dataset: Dataset;
   engineReady: boolean;
+  /** UI-60: FFmpeg is got here (`undefined` while the status loads). */
+  engine: EngineStatus | undefined;
+  engineInstall: EngineInstall;
+  downloads: Downloads;
+  /** Official weights (`components.json`); the downloaded ones are choices. */
+  weights: ComponentState[];
   /** Lives above the tabs (`useInference`). */
   inference: Inference;
   /** The app-wide job (this page's own prediction too). */
   busy: BusyJob | null;
   onNeedEngine: () => void;
-  /** S18a: ffmpeg is missing for a video. */
-  onOpenInstall: () => void;
   onSeeTraining: () => void;
   onSeeSets: () => void;
 }>) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const ti = t.inference;
+  const al = t.autolabel;
   const models = useModels(session);
   const { runs } = useRuns(session);
-  const { all } = useTrainingSets(session, dataset.id);
+  const nameOf = useModelName(session);
   const probe = usePickProbe();
   const { predictor, view, set, video: vrun } = inference;
-  const { modelId, media, image, video, slice, match, threshold, shown } = view;
-  const setModelId = (id: string) => set({ modelId: id });
+  const { modelId, media, image, video, slice, threshold, overlap, conf } =
+    view;
   const setImage = (img: ProbeImage | null) => set({ image: img });
-  const setSlice = (on: boolean) => set({ slice: on });
-  const setMatch = (m: Match) => set({ match: m });
-  const setThreshold = (v: number) => set({ threshold: v });
-  const setShown = (v: typeof shown) => set({ shown: v });
+  const setShown = (v: typeof view.shown) => set({ shown: v });
   // "My models" are finished runs' best models (handoff 6); imported ones are all usable.
-  const usable = models.filter(
-    (m) =>
-      m.source === "imported" ||
-      (m.kind === "best" &&
-        runs.some((r) => r.id === m.runId && r.state === "done")),
+  const mine: Choice[] = models
+    .filter(
+      (m) =>
+        m.source === "imported" ||
+        (m.kind === "best" &&
+          runs.some((r) => r.id === m.runId && r.state === "done")),
+    )
+    .map((m) => ({ id: m.id, name: nameOf(m), imgsz: m.imgsz }));
+  const official: Choice[] = byFamily(
+    weights.filter((w) => w.installed === "yes"),
+  ).flatMap(([, ws]) =>
+    ws.map((w) => ({
+      id: `pretrained:${w.name}.pt`,
+      name: w.name,
+      imgsz: 640,
+    })),
   );
-  const model = usable.find((m) => m.id === modelId) ?? usable[0];
-  const [adv, setAdv] = useState(false);
-  const [conf, setConf] = useState(0.25);
-  const [hidden, setHidden] = useState<number[]>([]);
+  const choices = [...mine, ...official];
+  const model = choices.find((m) => m.id === modelId) ?? choices[0];
+  const size = view.size ?? model?.imgsz ?? 640;
+  const [more, setMore] = useState(false);
   const [rejected, setRejected] = useState<string | null>(null);
   const [choosing, setChoosing] = useState(false);
   const [pickError, setPickError] = useState<AppError | null>(null);
@@ -102,23 +147,34 @@ export default function InferencePage({
   // Image units per screen pixel: labels keep one size whatever the window size.
   const [unit, setUnit] = useState(1);
 
-  const when = (ms: number) =>
-    new Date(ms).toLocaleString(locale, {
-      month: "numeric",
-      day: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-  const label = (m: Model) =>
-    m.source === "imported"
-      ? `${shortName(m.originalName ?? "")} · ${t.models.imported}`
-      : ti.modelOption(
-          when(m.createdAt),
-          all.find((s) => s.set.id === m.setId)?.set.name ?? m.kind,
-        );
-  const okThreshold = sliceThresholdOk(threshold);
+  const okSize = sizeOk(size) && (!slice || overlapOk(overlap));
+  const okConf = within(conf, 0.05, 0.95);
+  const okMerge = !slice || within(threshold, 0.3, 0.9);
+  const okSettings = okSize && okConf && okMerge;
   const keyOf = (imageId: string | undefined) =>
-    JSON.stringify([model?.id, imageId, slice && [match, threshold]]);
+    JSON.stringify([
+      model?.id,
+      imageId,
+      slice,
+      size,
+      slice && [overlap, threshold],
+      conf,
+    ]);
+  // Merge IoU (UI-58 More): boxes of neighbouring tiles join by IoU, like auto-label's.
+  const request = () => ({
+    modelId: model!.id,
+    conf,
+    ...(slice
+      ? {
+          slice: {
+            match: "iou" as const,
+            threshold,
+            size,
+            overlap: overlap / 100,
+          },
+        }
+      : { slice: null, imgsz: size }),
+  });
   // One job at a time: a second prediction would race the first (and JOB_BUSY the others).
   const isVideo = media === "video";
   const canRun =
@@ -126,20 +182,12 @@ export default function InferencePage({
     !!(isVideo ? video : image) &&
     !busy &&
     vrun.preparing === null &&
-    (!slice || okThreshold);
+    okSettings;
 
   const runVideo = (v: ProbeVideo | null = video) => {
-    if (!model || !v || busy || (slice && !okThreshold)) return;
-    setHidden([]);
+    if (!model || !v || busy || !okSettings) return;
     showFrame(0);
-    vrun.start(
-      {
-        modelId: model.id,
-        videoId: v.id,
-        slice: slice ? { match, threshold } : null,
-      },
-      keyOf(v.id),
-    );
+    vrun.start({ ...request(), videoId: v.id }, keyOf(v.id));
   };
   const pickVideo = () => {
     setRejected(null);
@@ -159,19 +207,12 @@ export default function InferencePage({
     );
   };
   const run = (img: ProbeImage | null = image) => {
-    if (!model || !img || busy || (slice && !okThreshold)) return;
-    setHidden([]);
+    if (!model || !img || busy || !okSettings) return;
     const key = keyOf(img.id);
-    predictor
-      .predict({
-        modelId: model.id,
-        imageId: img.id,
-        slice: slice ? { match, threshold } : null,
-      })
-      .then(
-        (outcome) => setShown({ key, outcome }),
-        () => setShown(null),
-      );
+    predictor.predict({ ...request(), imageId: img.id }).then(
+      (outcome) => setShown({ key, outcome }),
+      () => setShown(null),
+    );
   };
   const open = (img: ProbeImage) => {
     if (busy) return;
@@ -183,10 +224,10 @@ export default function InferencePage({
   const openMenu = async () => {
     const menu = await Menu.new({
       items: [
-        { id: "file", text: ti.fromFile, action: pickFile },
+        { id: "file", text: ti.openFile, action: pickFile },
         {
           id: "dataset",
-          text: ti.fromDataset,
+          text: ti.chooseImages,
           action: () => setChoosing(true),
         },
       ],
@@ -264,14 +305,14 @@ export default function InferencePage({
     return (
       <div className={sets.page}>
         <EmptyState
-          icon="scan-eye"
+          icon="layers"
           title={ti.noModelTitle}
           text={ti.noModelText}
           actions={
             <ImportModel
               session={session}
               disabled={!!busy}
-              onImported={(m) => setModelId(m.id)}
+              onImported={(m) => set({ modelId: m.id, size: null })}
             />
           }
         />
@@ -283,8 +324,8 @@ export default function InferencePage({
   const vRunning = !!vr && !vr.outcome;
   const outcome = isVideo
     ? vr?.outcome
-    : shown?.key === keyOf(image?.id)
-      ? shown.outcome
+    : view.shown?.key === keyOf(image?.id)
+      ? view.shown.outcome
       : null;
   const done =
     !isVideo && outcome?.kind === "done" && "prediction" in outcome
@@ -310,21 +351,16 @@ export default function InferencePage({
           );
         })()
       : null;
-  const minConf = confOk(conf) ? conf : 0.25;
   const frameBoxes = (k: number): Box[] =>
     (vr ? (vrun.frames.current[k] ?? []) : []).map(
       ([cls, c, x1, y1, x2, y2]) => ({ cls, conf: c, xyxy: [x1, y1, x2, y2] }),
     );
-  const boxes = (isVideo ? frameBoxes(frame) : (done?.boxes ?? [])).filter(
-    (b) => b.conf >= minConf,
-  );
-  const visible = boxes.filter((b) => !hidden.includes(b.cls));
+  // The worker drops boxes under Confidence; the screen shows what came.
+  const boxes = isVideo ? frameBoxes(frame) : (done?.boxes ?? []);
   const counts = new Map<number, number>();
   for (const b of boxes) counts.set(b.cls, (counts.get(b.cls) ?? 0) + 1);
   const names = isVideo ? (vr?.names ?? []) : (done?.names ?? []);
   const name = (cls: number) => names[cls] ?? String(cls);
-  const sliceUsed = done?.settings.slice as
-    { tile: number; stride: number } | null | undefined;
   const ms =
     done?.timing.run_secs !== undefined
       ? Math.round(done.timing.run_secs * 1000)
@@ -334,6 +370,121 @@ export default function InferencePage({
   const fpsOf = (v: ProbeVideo) =>
     (v.fps[0] / v.fps[1]).toFixed(2).replace(/\.?0+$/, "");
   const font = 12 * unit;
+  const grid =
+    slice && okSize ? tileGrid(1920, 1080, size, overlap / 100) : null;
+  const running = isVideo ? vRunning : predictor.isPending;
+  const hasResult = isVideo ? !!vr && vr.ready > frame : !!done;
+
+  const stage = isVideo ? (
+    vrun.preparing !== null ? (
+      <div className={styles.canvas}>
+        <div className={styles.busy} role="status">
+          <Icon name="loader" size="sm" />
+          {vrun.preparing > 0
+            ? ti.converting(Math.round(vrun.preparing * 100))
+            : ti.preparingCopy}
+          <Button icon="stop" onClick={vrun.stopPreparing}>
+            {t.scores.stop}
+          </Button>
+        </div>
+      </div>
+    ) : video ? (
+      <VideoStage
+        key={video.id}
+        session={session}
+        video={video}
+        ready={vr?.ready ?? 0}
+        running={vRunning}
+        fps={vr?.fps ?? null}
+        slice={slice}
+        frame={frame}
+        boxesAt={frameBoxes}
+        name={name}
+        onFrame={showFrame}
+        onStop={() => void stopJob()}
+      />
+    ) : (
+      <EmptyState
+        icon="film"
+        title={ti.emptyTitle}
+        text={ti.videoEmptyText}
+        actions={
+          <Button
+            variant="primary"
+            icon="folder-open"
+            disabled={!!busy}
+            onClick={pickVideo}
+          >
+            {ti.openFile}
+          </Button>
+        }
+      />
+    )
+  ) : image ? (
+    <div className={styles.canvas}>
+      <svg
+        ref={svgRef}
+        className={styles.svg}
+        viewBox={`0 0 ${w} ${h}`}
+        preserveAspectRatio="xMidYMid meet"
+        role="img"
+        aria-label={image.originalName}
+      >
+        <image
+          href={mediaUrl(session, image.id, { windows })}
+          width={w}
+          height={h}
+        />
+        {boxes.map((b, i) => {
+          const [x1, y1, x2, y2] = b.xyxy;
+          return (
+            <g key={i} style={{ color: color(b.cls) }}>
+              <rect
+                x={x1}
+                y={y1}
+                width={x2 - x1}
+                height={y2 - y1}
+                className={styles.box}
+              />
+              <text
+                x={x1}
+                y={Math.max(font, y1 - font * 0.3)}
+                fontSize={font}
+                className={styles.tag}
+              >
+                {name(b.cls)}
+              </text>
+            </g>
+          );
+        })}
+      </svg>
+    </div>
+  ) : (
+    <EmptyState
+      icon="scan-eye"
+      title={ti.emptyTitle}
+      text={ti.emptyText}
+      actions={
+        <>
+          <Button
+            variant="primary"
+            icon="folder-open"
+            disabled={probe.isPending || !!busy}
+            onClick={pickFile}
+          >
+            {ti.openFile}
+          </Button>
+          <Button
+            icon="images"
+            disabled={!!busy}
+            onClick={() => setChoosing(true)}
+          >
+            {ti.chooseImages}
+          </Button>
+        </>
+      }
+    />
+  );
 
   return (
     <div className={sets.page}>
@@ -351,130 +502,32 @@ export default function InferencePage({
             { value: "video", label: ti.mediaVideo },
           ]}
         />
-        <Select
-          className={styles.model}
-          aria-label={ti.model}
-          value={model.id}
-          // Changing what keys the run hides its progress and stop (PM H-3 3).
-          disabled={!!busy}
-          onChange={(e) => setModelId(e.target.value)}
-        >
-          {usable.map((m) => (
-            <option key={m.id} value={m.id}>
-              {label(m)}
-            </option>
-          ))}
-        </Select>
-        <Checkbox
-          label={ti.slice}
-          checked={slice}
-          disabled={!!busy}
-          onChange={(e) => setSlice(e.target.checked)}
-        />
-        {slice && (
-          // Icon only: with its label the toolbar wraps at 1024 px (designer review 5-1).
-          <IconButton
-            icon="sliders"
-            label={ti.advanced}
-            aria-expanded={adv}
-            onClick={() => setAdv((v) => !v)}
-          />
-        )}
         <span className={sets.sp} />
-        <label className={styles.conf}>
-          <span>{ti.conf}</span>
-          <TextInput
-            type="number"
-            min={0.25}
-            max={1}
-            step={0.05}
-            value={Number.isNaN(conf) ? "" : conf}
-            aria-invalid={!confOk(conf)}
-            onChange={(e) =>
-              setConf(e.target.value === "" ? NaN : Number(e.target.value))
-            }
-          />
-        </label>
-        {isVideo ? (
-          <Button
-            icon="folder-open"
-            disabled={vrun.preparing !== null || !!busy}
-            onClick={pickVideo}
-          >
-            {ti.openFile}
-          </Button>
-        ) : (
-          <Button
-            icon="folder-open"
-            aria-haspopup="menu"
-            disabled={probe.isPending || !!busy}
-            onClick={() => void openMenu()}
-          >
-            {ti.openImage}
-            <Icon name="chevron-down" size="sm" />
-          </Button>
-        )}
-        <Button
-          variant="primary"
-          icon="play"
-          disabled={!canRun}
-          onClick={() => (isVideo ? runVideo() : run())}
-        >
-          {ti.run}
-        </Button>
-      </div>
-      {slice && adv && (
-        <div className={styles.adv}>
-          <label className={styles.conf}>
-            <span>{t.scores.match}</span>
-            <Select
-              value={match}
-              disabled={!!busy}
-              onChange={(e) => setMatch(e.target.value as Match)}
-            >
-              <option value="ios">IoS</option>
-              <option value="iou">IoU</option>
-            </Select>
-          </label>
-          <label className={styles.conf}>
-            <span>{t.scores.threshold}</span>
-            <TextInput
-              type="number"
-              min={0.1}
-              max={0.9}
-              step={0.05}
-              value={Number.isNaN(threshold) ? "" : threshold}
-              disabled={!!busy}
-              aria-invalid={!okThreshold}
-              onChange={(e) =>
-                setThreshold(
-                  e.target.value === "" ? NaN : Number(e.target.value),
-                )
-              }
-            />
-          </label>
-          {!okThreshold && (
-            <span className={sets.problem} role="alert">
-              {t.scores.thresholdBad}
-            </span>
-          )}
-        </div>
-      )}
-      {!confOk(conf) && (
-        <span className={`${sets.problem} ${styles.line}`} role="alert">
-          {ti.confBad}
-        </span>
-      )}
-      {pickError && (
-        <div className={styles.line}>
-          <Note tone="warning">
-            {errorMessage(pickError, t.errors)}{" "}
-            {pickError.code === "FFMPEG_MISSING" && (
-              <Button variant="plain" onClick={onOpenInstall}>
-                {t.install.nav}
+        {isVideo
+          ? video && (
+              <Button
+                icon="folder-open"
+                disabled={vrun.preparing !== null || !!busy}
+                onClick={pickVideo}
+              >
+                {ti.openFile}
+              </Button>
+            )
+          : image && (
+              <Button
+                icon="folder-open"
+                aria-haspopup="menu"
+                disabled={probe.isPending || !!busy}
+                onClick={() => void openMenu()}
+              >
+                {ti.openImage}
+                <Icon name="chevron-down" size="sm" />
               </Button>
             )}
-          </Note>
+      </div>
+      {pickError && (
+        <div className={styles.line}>
+          <Note tone="warning">{errorMessage(pickError, t.errors)}</Note>
         </div>
       )}
       {rejected && (
@@ -500,119 +553,16 @@ export default function InferencePage({
       )}
       <div className={styles.work}>
         <div className={styles.stage}>
-          {isVideo && vrun.preparing !== null ? (
-            <div className={styles.canvas}>
-              <div className={styles.busy} role="status">
-                <Icon name="loader" size="sm" />
-                {vrun.preparing > 0
-                  ? ti.converting(Math.round(vrun.preparing * 100))
-                  : ti.preparingCopy}
-                <Button icon="stop" onClick={vrun.stopPreparing}>
-                  {t.scores.stop}
-                </Button>
-              </div>
-            </div>
-          ) : isVideo && video ? (
-            <VideoStage
-              key={video.id}
-              session={session}
-              video={video}
-              ready={vr?.ready ?? 0}
-              running={vRunning}
-              fps={vr?.fps ?? null}
-              slice={slice}
-              frame={frame}
-              boxesAt={(k) =>
-                frameBoxes(k).filter(
-                  (b) => b.conf >= minConf && !hidden.includes(b.cls),
-                )
-              }
-              name={name}
-              onFrame={showFrame}
-              onStop={() => void stopJob()}
-            />
-          ) : isVideo ? (
-            <EmptyState
-              icon="film"
-              title={ti.videoEmptyTitle}
-              text={ti.videoEmptyText}
-              actions={
-                <Button
-                  variant="primary"
-                  icon="folder-open"
-                  disabled={!!busy}
-                  onClick={pickVideo}
-                >
-                  {ti.openFile}
-                </Button>
-              }
-            />
-          ) : image ? (
-            <div className={styles.canvas}>
-              <svg
-                ref={svgRef}
-                className={styles.svg}
-                viewBox={`0 0 ${w} ${h}`}
-                preserveAspectRatio="xMidYMid meet"
-                role="img"
-                aria-label={image.originalName}
-              >
-                <image
-                  href={mediaUrl(session, image.id, { windows })}
-                  width={w}
-                  height={h}
-                />
-                {visible.map((b, i) => {
-                  const [x1, y1, x2, y2] = b.xyxy;
-                  return (
-                    <g key={i} style={{ color: color(b.cls) }}>
-                      <rect
-                        x={x1}
-                        y={y1}
-                        width={x2 - x1}
-                        height={y2 - y1}
-                        className={styles.box}
-                      />
-                      <text
-                        x={x1}
-                        y={Math.max(font, y1 - font * 0.3)}
-                        fontSize={font}
-                        className={styles.tag}
-                      >
-                        {name(b.cls)}
-                      </text>
-                    </g>
-                  );
-                })}
-              </svg>
-              {predictor.isPending && (
-                <div className={styles.busy} role="status">
-                  <Icon name="loader" size="sm" />
-                  {ti.running}
-                  {slice && (
-                    <Button icon="stop" onClick={() => void stopJob()}>
-                      {t.scores.stop}
-                    </Button>
-                  )}
-                </div>
-              )}
-            </div>
+          {isVideo && engine ? (
+            <FfmpegGate
+              engine={engine}
+              engineInstall={engineInstall}
+              downloads={downloads}
+            >
+              {stage}
+            </FfmpegGate>
           ) : (
-            <EmptyState
-              icon="scan-eye"
-              title={ti.emptyTitle}
-              text={ti.emptyText}
-              actions={
-                <Button
-                  variant="primary"
-                  icon="folder-open"
-                  disabled={probe.isPending || !!busy}
-                  onClick={pickFile}
-                >
-                  {ti.openFile}
-                </Button>
-              }
-            />
+            stage
           )}
           {isVideo && video && vrun.preparing === null && (
             <div className={styles.status}>
@@ -628,83 +578,195 @@ export default function InferencePage({
               <span className={sets.num}>
                 {image.originalName} · {image.width} × {image.height} px
               </span>
-              <span className={sets.sp} />
-              {done && ms !== null && (
-                <span className={sets.num}>{ti.timeValue(ms)}</span>
-              )}
             </div>
           )}
         </div>
-        <aside className={styles.ires} aria-label={ti.results}>
-          <div className={styles.secH}>
-            <span>{ti.results}</span>
-            <span className={sets.num}>
-              {isVideo
-                ? vr && vr.ready > frame
-                  ? visible.length
-                  : ""
-                : predictor.isPending
-                  ? "…"
-                  : done
-                    ? visible.length
-                    : ""}
-            </span>
-          </div>
-          {[...counts].map(([cls, n]) => (
-            <Checkbox
-              key={cls}
-              className={styles.cls}
-              checked={!hidden.includes(cls)}
-              onChange={(e) =>
-                setHidden((xs) =>
-                  e.target.checked ? xs.filter((x) => x !== cls) : [...xs, cls],
-                )
-              }
-              label={
-                <span className={styles.clsRow}>
-                  <i className={styles.sw} style={{ background: color(cls) }} />
-                  <span className={styles.clsName}>{name(cls)}</span>
-                  <span className={`${sets.num} ${sets.muted}`}>{n}</span>
-                </span>
-              }
+        <aside className={styles.ires} aria-label={ti.settings}>
+          <Field label={ti.model} stacked>
+            <Select
+              value={model.id}
+              // Changing what keys the run hides its progress and stop (PM H-3 3).
+              disabled={!!busy}
+              onChange={(e) => set({ modelId: e.target.value, size: null })}
+            >
+              {mine.length > 0 && (
+                <optgroup label={ti.mine}>
+                  {mine.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              {official.length > 0 && (
+                <optgroup label={ti.official}>
+                  {official.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+            </Select>
+          </Field>
+          <div className={styles.setRow}>
+            <span className={ev.lab}>{t.evaluate.mode}</span>
+            <Segmented
+              label={t.evaluate.mode}
+              value={slice ? "tiled" : "full"}
+              options={[
+                { value: "full", label: al.full },
+                { value: "tiled", label: al.tiled },
+              ]}
+              onChange={(m) => set({ slice: m === "tiled" })}
             />
-          ))}
-          <div className={styles.list}>
-            {visible
-              .slice()
-              .sort((a, b) => b.conf - a.conf)
-              .map((b, i) => (
-                <div key={i} className={styles.r}>
-                  <i
-                    className={styles.sw}
-                    style={{ background: color(b.cls) }}
-                  />
-                  <span className={styles.clsName}>{name(b.cls)}</span>
-                </div>
-              ))}
           </div>
-          <div className={styles.secH}>
-            <span>{isVideo ? ti.framesReady : ti.time}</span>
+          <div className={styles.sizes}>
+            <SizeFields
+              names
+              mode={slice ? "tiled" : "full"}
+              size={size}
+              overlap={overlap}
+              onSize={(v) => set({ size: v })}
+              onOverlap={(v) => set({ overlap: v })}
+            />
           </div>
-          <span className={styles.small}>
-            {isVideo
-              ? vr && ti.framesValue(vr.ready, video?.frames ?? vr.total)
-              : predictor.isPending
-                ? "…"
-                : done &&
-                  `${ms !== null ? ti.timeValue(ms) : ""} · ${
-                    sliceUsed
-                      ? ti.tilesValue(
-                          done.tiles,
-                          sliceUsed.tile,
-                          sliceUsed.stride,
-                        )
-                      : ti.plainValue
-                  }`}
-          </span>
+          {grid && (
+            <div className={ev.tex}>
+              <Icon name="grid" size="sm" />
+              <span>
+                {al.tileExample(size, overlap)}{" "}
+                <b>{al.tileCount(grid.x, grid.y)}</b>
+              </span>
+            </div>
+          )}
+          {!okSize && <span className={ev.err}>{al.sizeBad}</span>}
           <span className={`${styles.small} ${sets.muted}`}>
-            {ti.shownAbove(minConf.toFixed(2))}
+            {al.trainedSize(model.imgsz)}
           </span>
+          <button
+            type="button"
+            className={styles.more}
+            aria-expanded={more}
+            onClick={() => setMore((v) => !v)}
+          >
+            <Icon name={more ? "chevron-down" : "chevron-right"} size="sm" />
+            {ti.more}
+            {!more && (
+              <span className={`${sets.num} ${sets.muted}`}>
+                {t.terms.confidence.name}{" "}
+                {Number.isNaN(conf) ? "—" : conf.toFixed(2)}
+              </span>
+            )}
+          </button>
+          {more && (
+            <>
+              <div className={styles.setRow}>
+                <Term id="confidence" />
+                <NumberInput
+                  label={t.terms.confidence.name}
+                  value={Number.isNaN(conf) ? null : conf}
+                  min={0.05}
+                  max={0.95}
+                  step={0.05}
+                  invalid={!okConf}
+                  onChange={(v) => set({ conf: Math.round(v * 100) / 100 })}
+                  onClear={() => set({ conf: NaN })}
+                />
+              </div>
+              {!okConf && <span className={ev.err}>{ti.confBad}</span>}
+              {slice && (
+                <div className={styles.setRow}>
+                  <span className={ev.lab}>{ti.mergeIou}</span>
+                  <NumberInput
+                    label={ti.mergeIou}
+                    value={Number.isNaN(threshold) ? null : threshold}
+                    min={0.3}
+                    max={0.9}
+                    step={0.05}
+                    invalid={!okMerge}
+                    onChange={(v) =>
+                      set({ threshold: Math.round(v * 100) / 100 })
+                    }
+                    onClear={() => set({ threshold: NaN })}
+                  />
+                </div>
+              )}
+              {!okMerge && <span className={ev.err}>{ti.mergeBad}</span>}
+            </>
+          )}
+          <div className={styles.runRow}>
+            {running ? (
+              <>
+                <Button icon="stop" onClick={() => void stopJob()}>
+                  {t.scores.stop}
+                </Button>
+                <span className={sets.muted} role="status">
+                  {ti.running}
+                </span>
+              </>
+            ) : (
+              <Button
+                variant="primary"
+                icon="play"
+                disabled={!canRun}
+                onClick={() => (isVideo ? runVideo() : run())}
+              >
+                {ti.run}
+              </Button>
+            )}
+          </div>
+          {(hasResult || running) && (
+            <table className={`${sets.tbl} ${styles.counts}`}>
+              <thead>
+                <tr>
+                  <th>{ti.colClass}</th>
+                  <th className={sets.r}>
+                    {isVideo ? ti.colFrame : ti.colCount}
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {!hasResult ? (
+                  <tr>
+                    <td>
+                      <Skeleton width={80} />
+                    </td>
+                    <td className={sets.r}>
+                      <Skeleton width={20} />
+                    </td>
+                  </tr>
+                ) : (
+                  [...counts]
+                    .sort((a, b) => b[1] - a[1])
+                    .map(([cls, n]) => (
+                      <tr key={cls}>
+                        <td>
+                          <span className={styles.clsRow}>
+                            <i
+                              className={styles.sw}
+                              style={{ background: color(cls) }}
+                            />
+                            <span className={styles.clsName}>{name(cls)}</span>
+                          </span>
+                        </td>
+                        <td className={`${sets.r} ${sets.num}`}>{n}</td>
+                      </tr>
+                    ))
+                )}
+              </tbody>
+            </table>
+          )}
+          {!isVideo && done && ms !== null && (
+            <span className={`${styles.small} ${sets.num}`}>
+              {ti.timeValue(ms)}
+            </span>
+          )}
+          {isVideo && vr && (
+            <span className={`${styles.small} ${sets.num}`}>
+              {ti.framesValue(vr.ready, video?.frames ?? vr.total)}
+            </span>
+          )}
         </aside>
       </div>
       {choosing && (
@@ -719,6 +781,68 @@ export default function InferencePage({
         />
       )}
     </div>
+  );
+}
+
+/** UI-60: on the Video tab without FFmpeg, it is got right here; once it is in, `children`. */
+function FfmpegGate({
+  engine,
+  engineInstall,
+  downloads,
+  children,
+}: Readonly<{
+  engine: EngineStatus;
+  engineInstall: EngineInstall;
+  downloads: Downloads;
+  children: ReactNode;
+}>) {
+  const { t } = useI18n();
+  const ti = t.inference;
+  const { rows, components, loaded } = useComponentRows(
+    engine,
+    engineInstall,
+    downloads,
+  );
+  const ffmpeg = components.find((c) => c.kind === "ffmpeg");
+  const row = rows.find((r) => r.key === ffmpeg?.name);
+  if (!loaded || !row || row.state === "ok") return children;
+  const bytes = ffmpeg ? formatBytes(ffmpeg.bytes) : "";
+  return (
+    <EmptyState
+      icon="film"
+      title={ti.ffmpegTitle}
+      text={ti.ffmpegText(bytes)}
+      actions={
+        row.state === "run" ? (
+          <span className={styles.getRow}>
+            <span className={styles.getBar}>
+              {row.share === null ? (
+                <Skeleton width="100%" />
+              ) : (
+                <ProgressBar value={row.share} max={1} label={row.name} />
+              )}
+            </span>
+            <span className={`${styles.small} ${sets.muted}`}>{row.line}</span>
+            <Button icon="close" onClick={row.cancel}>
+              {t.video.cancel}
+            </Button>
+          </span>
+        ) : row.state === "off" ? (
+          <span className={sets.muted}>{t.install.comingSoon}</span>
+        ) : (
+          <span className={styles.getRow}>
+            <Button variant="primary" icon="download" onClick={row.get}>
+              {row.state === "err" ? t.install.retry : t.video.getFfmpeg}
+            </Button>
+            {row.state === "err" && (
+              <span className={sets.problem} role="alert">
+                {t.video.getFailed} · {row.error}
+              </span>
+            )}
+          </span>
+        )
+      }
+    />
   );
 }
 

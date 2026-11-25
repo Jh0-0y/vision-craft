@@ -758,10 +758,13 @@ export default function DatasetsScreen({
               session={session}
               dataset={selected}
               engineReady={engineReady}
+              engine={engine}
+              engineInstall={engineInstall}
+              downloads={downloads}
+              weights={comps.components.filter((c) => c.kind === "weight")}
               inference={inference}
               busy={busy}
               onNeedEngine={() => setMissing("train")}
-              onOpenInstall={() => setPage("install")}
               onSeeTraining={() => setTab("train")}
               onSeeSets={() => setTab("sets")}
             />

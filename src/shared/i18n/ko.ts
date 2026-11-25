@@ -1620,7 +1620,7 @@ export const ko: Dict = {
     fromDataset: "데이터셋에서…",
     run: "추론",
     emptyTitle: "사진이나 동영상을 열어 모델을 돌려 보세요",
-    emptyText: "프로젝트 이미지에서 고르거나 파일을 끌어 놓으세요.",
+    emptyText: "파일을 열거나 프로젝트 이미지에서 고르세요.",
     noModelTitle: "아직 모델이 없습니다",
     noModelText: "학습을 끝내거나 모델을 가져오면 여기서 시험할 수 있습니다.",
     busy: {

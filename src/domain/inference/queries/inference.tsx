@@ -61,6 +61,11 @@ export interface InferView {
   slice: boolean;
   match: Match;
   threshold: number;
+  /** UI-58: Image Size or Tile Size; `null` = the model's Trained Size. */
+  size: number | null;
+  /** Overlap in % (0~50). */
+  overlap: number;
+  conf: number;
   shown: { key: string; outcome: PredictOutcome } | null;
 }
 
@@ -74,6 +79,9 @@ export function useInference(session: string) {
     slice: false,
     match: "ios",
     threshold: 0.5,
+    size: null,
+    overlap: 20,
+    conf: 0.25,
     shown: null,
   });
   const set = (part: Partial<InferView>) => setView((v) => ({ ...v, ...part }));
