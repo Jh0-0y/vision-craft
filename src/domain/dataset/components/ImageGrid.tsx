@@ -6,11 +6,11 @@ import {
   useState,
 } from "react";
 
-import type { ModelRef, Scope } from "@/domain/autolabel/apis/autolabel.dto";
-import {
-  AutolabelBanner,
-  useAutolabelEnd,
-} from "@/domain/autolabel/components/AutolabelRun";
+import type {
+  ModelRef,
+  NewAutolabel,
+  Scope,
+} from "@/domain/autolabel/apis/autolabel.dto";
 import AutolabelSheet from "@/domain/autolabel/components/AutolabelSheet";
 import type { useAutolabel } from "@/domain/autolabel/queries/autolabel";
 import { useComponents } from "@/domain/components/queries/components";
@@ -85,6 +85,8 @@ export interface ListAsk {
   state: StateFilter;
   /** Only these images (an import's Show Changed). */
   ids?: string[];
+  /** Open the first one too (autolabel's Review Images). */
+  review?: boolean;
   n: number;
 }
 
@@ -94,6 +96,11 @@ export default function ImageGrid({
   overlay,
   autolabel,
   busy,
+  training,
+  engineReady,
+  engineSize,
+  onGetEngine,
+  onViewComponents,
   onImportVideo,
   onImportImages,
   onImportLabeled,
@@ -112,6 +119,14 @@ export default function ImageGrid({
   autolabel: ReturnType<typeof useAutolabel>;
   /** Another job holds the runner (one job at a time). */
   busy: boolean;
+  /** A training run is going (UI-16 waits for it). */
+  training: boolean;
+  engineReady: boolean;
+  /** The engine's download size, "" when unknown. */
+  engineSize: string;
+  /** UI-16 Get Now: install the engine, then start this run. */
+  onGetEngine: (n: NewAutolabel, label: string) => void;
+  onViewComponents: () => void;
   /** Starts the video import for this dataset; the flow lives above the grid. */
   onImportVideo: () => void;
   /** Opens the Import Images sheet (UI-11), which lives above the grid like a drop. */
@@ -194,7 +209,13 @@ export default function ImageGrid({
       state: listAsk.state,
       ids: listAsk.ids ?? null,
     });
-    setOpened(null);
+    const ids = listAsk.review
+      ? sortImages(
+          applyFilter(images, { ...NO_FILTER, state: listAsk.state }),
+          sort,
+        ).map((i) => i.id)
+      : [];
+    setOpened(ids.length > 0 ? { id: ids[0], ids } : null);
   }
   const open = (id: string) => setOpened({ id, ids: order });
   /** UI-20 Review from First: the picked Not Reviewed image, else the first; n/N stay in the list. */
@@ -208,15 +229,6 @@ export default function ImageGrid({
   };
 
   const run = autolabel.live?.datasetId === dataset.id ? autolabel.live : null;
-  // The toast button outlives this render: it must see the images as they are when pressed.
-  const review = useRef(reviewFirst);
-  useEffect(() => {
-    review.current = reviewFirst;
-  });
-  useAutolabelEnd(run, () => {
-    autolabel.clear();
-    review.current();
-  });
   const installedWeights = components.filter(
     (c) => c.kind === "weight" && c.installed === "yes",
   );
@@ -234,12 +246,12 @@ export default function ImageGrid({
     autolabel.reset();
     setLabelSheet({ scope, ids, model });
   };
-  const unlabeled = images.filter((i) => i.labelState === "none").length;
+  const notReviewed = images.filter((i) => !i.reviewed).length;
   // An end band's "Auto-label Unlabeled" opens the sheet like the toolbar does.
   const sheet =
     labelSheet ??
     (askAutolabel
-      ? { scope: "unlabeled" as const, ids: [], model: undefined }
+      ? { scope: "notReviewed" as const, ids: [], model: undefined }
       : null);
   const closeSheet = () => {
     setLabelSheet(null);
@@ -555,8 +567,8 @@ export default function ImageGrid({
             openAutolabel(
               visibleSelected.length > 0
                 ? "selected"
-                : unlabeled > 0
-                  ? "unlabeled"
+                : notReviewed > 0
+                  ? "notReviewed"
                   : "all",
               visibleSelected.map((i) => i.id),
             )
@@ -662,9 +674,6 @@ export default function ImageGrid({
             {im.reviewFirst} <kbd>↵</kbd>
           </Button>
         </div>
-      )}
-      {run && !run.end && (
-        <AutolabelBanner live={run} onStop={() => void autolabel.stop()} />
       )}
       <div className={styles.body}>
         <div className={styles.listArea}>
@@ -894,15 +903,26 @@ export default function ImageGrid({
           datasetId={dataset.id}
           scope={sheet.scope}
           selectedIds={sheet.ids}
-          unlabeledCount={unlabeled}
+          notReviewedCount={notReviewed}
           allCount={images.length}
           models={models}
           weights={installedWeights}
           classes={classes}
           firstModel={sheet.model ?? firstModel}
+          training={training}
           busy={busy || autolabel.running}
           pending={autolabel.isPending}
           error={autolabel.error}
+          engineReady={engineReady}
+          engineSize={engineSize}
+          onGetEngine={(n, label) => {
+            onGetEngine(n, label);
+            closeSheet();
+          }}
+          onViewComponents={() => {
+            closeSheet();
+            onViewComponents();
+          }}
           onStart={(n, label) =>
             void autolabel.start(n, label).then(
               closeSheet,

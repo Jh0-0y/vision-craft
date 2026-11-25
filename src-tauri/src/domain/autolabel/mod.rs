@@ -109,6 +109,9 @@ pub const COCO: [&str; 80] = [
 pub enum Scope {
     Selected,
     Unlabeled,
+    /// UI-16 default: the images not reviewed yet.
+    #[serde(rename = "notReviewed")]
+    NotReviewed,
     All,
 }
 
@@ -136,6 +139,9 @@ pub struct TileOpts {
 pub struct PickedModel {
     pub weights: ModelRef,
     pub tile: Option<TileOpts>,
+    /// Full mode's Image Size (UI-16); `None` = the model's trained size.
+    #[serde(default)]
+    pub imgsz: Option<u32>,
     /// One per model class, by class number; `None` drops that class.
     pub classes: Vec<Option<ClassTarget>>,
 }
@@ -209,6 +215,7 @@ fn scoped(
         .filter(|r| match scope {
             Scope::Selected => picked.contains(r.id.as_str()),
             Scope::Unlabeled => r.state == "none",
+            Scope::NotReviewed => !r.reviewed,
             Scope::All => true,
         })
         .collect())
@@ -285,14 +292,17 @@ fn check(new: &NewAutolabel) -> AppResult<()> {
     if new.per_class_max == Some(0) || new.batch.is_some_and(|b| !(1..=256).contains(&b)) {
         return bad("per class max >= 1, batch 1-256");
     }
+    let size_ok = |s: u32| (320..=1920).contains(&s) && s.is_multiple_of(32);
     for m in &new.models {
+        if m.imgsz.is_some_and(|s| !size_ok(s)) {
+            return bad("image size 320-1920 in 32s");
+        }
         if let Some(t) = m.tile {
-            let ok = (320..=1280).contains(&t.size)
-                && t.size % 32 == 0
+            let ok = size_ok(t.size)
                 && (0.0..=0.5).contains(&t.overlap)
                 && (0.1..=0.9).contains(&t.merge_iou);
             if !ok {
-                return bad("tile: size 320-1280 in 32s, overlap 0-0.5, merge iou 0.1-0.9");
+                return bad("tile: size 320-1920 in 32s, overlap 0-0.5, merge iou 0.1-0.9");
             }
         }
     }
@@ -392,7 +402,7 @@ pub fn prepare(
             .zip(&ids)
             .map(|((n, _), id)| (n.to_string(), Value::from(by_id[id].clone())))
             .collect();
-        let imgsz = m.tile.map_or(imgsz, |t| t.size);
+        let imgsz = m.tile.map_or(m.imgsz.unwrap_or(imgsz), |t| t.size);
         models.push(json!({
             "weights": path, "imgsz": imgsz, "iou": MODEL_IOU, "max_det": MAX_DET, "map": map,
             "slice": m.tile.as_ref().map(slice_of), "cleaned": cleaned,
@@ -436,6 +446,8 @@ pub struct Tally {
     /// Images given a new `auto` revision.
     pub written: usize,
     pub boxes: usize,
+    /// Finished images the models found no box in (written or left as they were).
+    pub empty: usize,
     /// Images whose labels changed during the run; left alone.
     pub stale: usize,
     /// Images the worker could not read.
@@ -530,9 +542,10 @@ impl Applier {
                 AutoWrite::Written => {
                     self.tally.written += 1;
                     self.tally.boxes += n;
+                    self.tally.empty += usize::from(n == 0);
                 }
                 AutoWrite::Stale => self.tally.stale += 1,
-                AutoWrite::Unchanged => {}
+                AutoWrite::Unchanged => self.tally.empty += usize::from(n == 0),
             }
         }
         tx.commit()?;
@@ -701,6 +714,13 @@ mod tests {
         assert!(t.iter().find(|t| t.image_id == "human").unwrap().add);
         // Unlabeled scope and a selection.
         assert_eq!(groups(&conn, &ds, Scope::Unlabeled, &[]).unwrap().none, 1);
+        // Not Reviewed scope: the reviewed one is not even counted.
+        assert_eq!(
+            groups(&conn, &ds, Scope::NotReviewed, &[])
+                .unwrap()
+                .auto_reviewed,
+            0
+        );
         let g = groups(&conn, &ds, Scope::Selected, &["rev".into(), "x".into()]).unwrap();
         assert_eq!((g.auto_reviewed, g.none + g.auto + g.human), (1, 0));
     }
@@ -918,6 +938,7 @@ mod tests {
                 done: 3,
                 written: 0,
                 boxes: 0,
+                empty: 1,
                 stale: 1,
                 errors: 1
             }
@@ -925,6 +946,36 @@ mod tests {
         assert_eq!(revs(&conn, "auto"), ["edit"]);
         // n:0 never makes an image negative.
         assert_eq!(labeling::get(&conn, "rev").unwrap().rev, None);
+    }
+
+    #[test]
+    fn sizes_are_320_to_1920_in_32s() {
+        let (_conn, ds, car) = env();
+        let mut n = new(&ds, false, false);
+        let pick = |imgsz: Option<u32>, size: Option<u32>| PickedModel {
+            weights: ModelRef::Pretrained {
+                file: "yolo26n.pt".into(),
+            },
+            tile: size.map(|size| TileOpts {
+                size,
+                overlap: 0.2,
+                merge_iou: 0.5,
+            }),
+            imgsz,
+            classes: vec![Some(ClassTarget::Existing {
+                class_id: car.clone(),
+            })],
+        };
+        for (imgsz, tile, ok) in [
+            (Some(1920), None, true),
+            (Some(1952), None, false),
+            (Some(650), None, false),
+            (None, Some(1920), true),
+            (None, Some(288), false),
+        ] {
+            n.models = vec![pick(imgsz, tile)];
+            assert_eq!(check(&n).is_ok(), ok, "{imgsz:?} {tile:?}");
+        }
     }
 
     #[test]
@@ -987,6 +1038,7 @@ mod tests {
                     file: "yolo26n.pt".into(),
                 },
                 tile: None,
+                imgsz: Some(320),
                 classes: all.clone(),
             },
             PickedModel {
@@ -998,6 +1050,7 @@ mod tests {
                     overlap: 0.2,
                     merge_iou: 0.5,
                 }),
+                imgsz: None,
                 classes: all,
             },
         ];

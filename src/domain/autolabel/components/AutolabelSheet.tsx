@@ -1,5 +1,7 @@
 import { useState } from "react";
 
+import { Menu } from "@tauri-apps/api/menu";
+
 import styles from "@/domain/autolabel/components/Autolabel.module.css";
 import type {
   ModelRef,
@@ -20,63 +22,72 @@ import ErrorNote from "@/domain/training/components/ErrorNote";
 import type { AppError } from "@/shared/api/common.dto";
 import Button, { IconButton } from "@/shared/components/ui/Button";
 import Dialog from "@/shared/components/ui/Dialog";
-import { Note } from "@/shared/components/ui/Feedback";
-import { Field, Select, TextInput } from "@/shared/components/ui/Field";
+import {
+  Checkbox,
+  Field,
+  NumberInput,
+  Select,
+  Switch,
+} from "@/shared/components/ui/Field";
+import Icon from "@/shared/components/ui/Icon";
 import Segmented from "@/shared/components/ui/Segmented";
+import Term from "@/shared/components/ui/Term";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
+import { sizeOk, tileGrid } from "@/utils/autolabel";
 import { shortName } from "@/utils/scores";
 import { byFamily } from "@/utils/weights";
 
 const BATCHES = [1, 4, 8, 16, 32];
-const TILE = { size: 640, overlap: 0.2, mergeIou: 0.5 };
+/** Official weights are trained at 640. */
+const PRETRAINED_SIZE = 640;
 const norm = (s: string) => s.trim().toLowerCase();
 
-/** A model on the sheet: where it comes from, its mode and its class choices. */
+/** A model card: where it comes from, Full or Tiled, and its size (Image Size or Tile Size). */
 interface Row {
   ref: ModelRef;
-  tile: typeof TILE | null;
-  /** By model class number; undefined = not touched (name match or Discard). */
-  picks: Record<number, ClassTarget | null>;
+  tiled: boolean;
+  size: number;
+  /** Tiled only, 0~50. */
+  overlap: number;
 }
 
 const refValue = (r: ModelRef) =>
   r.kind === "model" ? `model:${r.id}` : `pretrained:${r.file}`;
 
-function refOf(v: string): ModelRef {
-  const [kind, ...rest] = v.split(":");
-  const x = rest.join(":");
-  return kind === "model" ? { kind, id: x } : { kind: "pretrained", file: x };
-}
-
-/** Default class choice: the dataset class of the same name, else Discard (ADR-011 6). */
+/** Default class choice: the project class of the same name, else Ignore (ADR-011 6). */
 function defaultPick(name: string, classes: LabelClass[]): ClassTarget | null {
   const c = classes.find((k) => norm(k.name) === norm(name));
   return c ? { kind: "existing", classId: c.id } : null;
 }
 
-/** C1 sheet (prototype #autolabel). Counts come from Rust so the button equals the run. */
+/** UI-16 sheet. Counts come from Rust so the footer equals the run. */
 export default function AutolabelSheet({
   session,
   datasetId,
   scope: firstScope,
   selectedIds,
-  unlabeledCount,
+  notReviewedCount,
   allCount,
   models,
   weights,
   classes,
   firstModel,
+  training,
   busy,
   pending,
   error,
+  engineReady,
+  engineSize,
   onStart,
+  onGetEngine,
+  onViewComponents,
   onClose,
 }: Readonly<{
   session: string;
   datasetId: string;
   scope: Scope;
   selectedIds: string[];
-  unlabeledCount: number;
+  notReviewedCount: number;
   allCount: number;
   /** Trained and imported models. */
   models: Model[];
@@ -84,25 +95,52 @@ export default function AutolabelSheet({
   weights: ComponentState[];
   classes: LabelClass[];
   firstModel: ModelRef | null;
+  /** A training run is going: autolabel waits for it. */
+  training: boolean;
   busy: boolean;
   pending: boolean;
   error: AppError | null;
+  engineReady: boolean;
+  /** The engine's download size, "" when unknown. */
+  engineSize: string;
   onStart: (n: NewAutolabel, label: string) => void;
+  /** Get Now: install the engine, then start `n`. */
+  onGetEngine: (n: NewAutolabel, label: string) => void;
+  onViewComponents: () => void;
   onClose: () => void;
 }>) {
   const { t, locale } = useI18n();
   const al = t.autolabel;
+
+  const trainedSize = (r: ModelRef) =>
+    r.kind === "model"
+      ? (models.find((m) => m.id === r.id)?.imgsz ?? PRETRAINED_SIZE)
+      : PRETRAINED_SIZE;
+  const rowOf = (ref: ModelRef): Row => ({
+    ref,
+    tiled: false,
+    size: trainedSize(ref),
+    overlap: 20,
+  });
+
   const [scope, setScope] = useState<Scope>(firstScope);
-  const [addToHuman, setAddToHuman] = useState(false);
   const [redoReviewed, setRedoReviewed] = useState(false);
+  const [addToHuman, setAddToHuman] = useState(false);
   const [rows, setRows] = useState<Row[]>(
-    firstModel ? [{ ref: firstModel, tile: null, picks: {} }] : [],
+    firstModel ? [rowOf(firstModel)] : [],
   );
+  /** By normalized model class name; missing = the default pick. */
+  const [picks, setPicks] = useState<Record<string, ClassTarget | null>>({});
   const [more, setMore] = useState(false);
-  const [conf, setConf] = useState(0.25);
-  const [wbfIou, setWbfIou] = useState(0.55);
+  const [conf, setConf] = useState<number | null>(0.25);
+  const [wbfIou, setWbfIou] = useState<number | null>(0.55);
+  const [mergeIou, setMergeIou] = useState<number | null>(0.5);
   const [perClassMax, setPerClassMax] = useState<number | null>(null);
   const [batch, setBatch] = useState<number | null>(null);
+  const [askEngine, setAskEngine] = useState<{
+    n: NewAutolabel;
+    label: string;
+  } | null>(null);
 
   const groups = useAutolabelGroups(
     session,
@@ -135,73 +173,98 @@ export default function AutolabelSheet({
       ? al.official
       : models.find((x) => x.id === r.id)?.source === "imported"
         ? al.imported
-        : al.trained;
+        : al.mine;
 
-  const picksOf = (i: number): (ClassTarget | null)[] =>
-    (names[i] ?? []).map((n, k) =>
-      k in rows[i].picks ? rows[i].picks[k] : defaultPick(n, classes),
-    );
+  const pickOf = (name: string) =>
+    norm(name) in picks ? picks[norm(name)] : defaultPick(name, classes);
+  /** One table row per class name over all models, in model order. */
+  const tableNames = [
+    ...new Map(
+      names.flatMap((ns) => ns ?? []).map((n) => [norm(n), n]),
+    ).values(),
+  ];
+
   const used = new Set(rows.map((r) => refValue(r.ref)));
   const trained = models.filter((m) => m.source === "run");
   const imported = models.filter((m) => m.source === "imported");
-  const canAdd =
-    weights.some((w) => !used.has(`pretrained:${w.name}.pt`)) ||
-    models.some((m) => !used.has(`model:${m.id}`));
+  const candidates: ModelRef[] = [
+    ...byFamily(weights).flatMap(([, ws]) =>
+      ws.map((w): ModelRef => ({ kind: "pretrained", file: `${w.name}.pt` })),
+    ),
+    ...trained.map((m): ModelRef => ({ kind: "model", id: m.id })),
+    ...imported.map((m): ModelRef => ({ kind: "model", id: m.id })),
+  ];
+  const addable = candidates.filter((r) => !used.has(refValue(r)));
 
   const n = groups ? targetCount(groups, { addToHuman, redoReviewed }) : 0;
   const classesReady = rows.every((_, i) => names[i] !== undefined);
-  const emptyModel = rows.some(
-    (_, i) => names[i] !== undefined && picksOf(i).every((p) => p === null),
+  const ignoredAll = rows.filter(
+    (_, i) =>
+      names[i] !== undefined && names[i].every((nm) => pickOf(nm) === null),
   );
-  const tiled = rows.some((r) => r.tile);
-  const minutes = Math.max(
-    1,
-    Math.round((n * rows.length * (tiled ? 4 : 1)) / 30),
-  );
-  const tileOk = rows.every(
-    (r) =>
-      !r.tile ||
-      (Number.isInteger(r.tile.size) &&
-        r.tile.size >= 320 &&
-        r.tile.size <= 1280 &&
-        r.tile.size % 32 === 0 &&
-        r.tile.overlap >= 0 &&
-        r.tile.overlap <= 0.5 &&
-        r.tile.mergeIou >= 0.1 &&
-        r.tile.mergeIou <= 0.9),
-  );
+  const tiled = rows.some((r) => r.tiled);
+  const within = (v: number | null, lo: number, hi: number) =>
+    v !== null && v >= lo && v <= hi;
+  const rowOk = (r: Row) =>
+    sizeOk(r.size) &&
+    (!r.tiled || (Number.isInteger(r.overlap) && within(r.overlap, 0, 50)));
   const numbersOk =
-    conf >= 0 &&
-    conf <= 1 &&
-    wbfIou >= 0 &&
-    wbfIou <= 1 &&
+    within(conf, 0.05, 0.95) &&
+    (rows.length < 2 || within(wbfIou, 0.3, 0.9)) &&
+    (!tiled || within(mergeIou, 0.3, 0.9)) &&
     (perClassMax === null ||
       (Number.isInteger(perClassMax) && perClassMax >= 1));
   const ready =
+    !training &&
     !busy &&
     !pending &&
     n > 0 &&
     rows.length > 0 &&
     classesReady &&
-    !emptyModel &&
-    tileOk &&
+    ignoredAll.length === 0 &&
+    rows.every(rowOk) &&
     numbersOk;
 
   const setRow = (i: number, f: (r: Row) => Row) =>
     setRows((rs) => rs.map((r, k) => (k === i ? f(r) : r)));
-  const num = (v: string) => (v === "" ? NaN : Number(v));
 
-  const submit = () => {
-    if (!ready) return;
+  const addMenu = async () => {
+    const item = (r: ModelRef) => ({
+      id: refValue(r),
+      text: `${nameOf(r)} (${kindOf(r)})`,
+      action: () => setRows((rs) => [...rs, rowOf(r)]),
+    });
+    const groupsOf = [
+      addable.filter((r) => r.kind === "pretrained"),
+      addable.filter((r) =>
+        trained.some((m) => refValue(r) === `model:${m.id}`),
+      ),
+      addable.filter((r) =>
+        imported.some((m) => refValue(r) === `model:${m.id}`),
+      ),
+    ].filter((g) => g.length > 0);
+    const menu = await Menu.new({
+      items: groupsOf.flatMap((g, i) => [
+        ...(i > 0 ? [{ item: "Separator" as const }] : []),
+        ...g.map(item),
+      ]),
+    });
+    await menu.popup();
+  };
+
+  const request = (): [NewAutolabel, string] => {
     const picked: PickedModel[] = rows.map((r, i) => ({
       weights: r.ref,
-      tile: r.tile,
-      classes: picksOf(i),
+      tile: r.tiled
+        ? { size: r.size, overlap: r.overlap / 100, mergeIou: mergeIou! }
+        : null,
+      imgsz: r.tiled ? null : r.size,
+      classes: (names[i] ?? []).map(pickOf),
     }));
     const label = rows
-      .map((r) => nameOf(r.ref) + (r.tile ? al.tileSuffix : ""))
+      .map((r) => nameOf(r.ref) + (r.tiled ? ` ${al.tiled}` : ""))
       .join(" + ");
-    onStart(
+    return [
       {
         datasetId,
         scope,
@@ -209,460 +272,394 @@ export default function AutolabelSheet({
         addToHuman,
         redoReviewed,
         models: picked,
-        conf,
-        wbfIou,
+        conf: conf!,
+        wbfIou: wbfIou ?? 0.55,
         perClassMax,
         batch,
       },
       label,
-    );
+    ];
+  };
+  const submit = () => {
+    if (!ready) return;
+    const [req, label] = request();
+    if (engineReady) onStart(req, label);
+    else setAskEngine({ n: req, label });
   };
 
-  const summary = groups && [
-    groups.none > 0 && al.partNone(groups.none),
-    groups.auto > 0 && al.partAuto(groups.auto),
-    groups.autoReviewed > 0 &&
-      (redoReviewed
-        ? al.partRedo(groups.autoReviewed)
-        : al.partSkipRev(groups.autoReviewed)),
-    groups.human > 0 &&
-      (addToHuman ? al.partAdd(groups.human) : al.partSkipHuman(groups.human)),
-  ];
+  const fmt = (v: number | null) => (v === null ? al.noLimit : String(v));
+  const summary = [
+    `Confidence ${fmt(conf)}`,
+    `${al.wbfIou} ${fmt(wbfIou)}`,
+    `${al.mergeIou} ${fmt(mergeIou)}`,
+    `${al.perClass} ${fmt(perClassMax)}`,
+    `Batch ${batch === null ? al.batchAuto : batch}`,
+  ].join(" · ");
 
   return (
     <Dialog
       width="var(--sheet-width-wide)"
       title={al.title}
-      description={al.desc}
       onClose={onClose}
       footer={
         <>
-          <span className={styles.summary}>
-            {al.total(n)}
-            {summary && summary.some(Boolean) && (
-              <> ({summary.filter(Boolean).join(" · ")})</>
-            )}
-            {" · "}
-            {al.models(rows.length)} · {al.eta(minutes)}
+          <span className={training ? styles.footErr : styles.summary}>
+            {training ? al.training : al.footer(n)}
           </span>
           <Button onClick={onClose}>{al.cancel}</Button>
-          <Button
-            variant="primary"
-            icon="sparkles"
-            disabled={!ready}
-            onClick={submit}
-          >
-            {al.start(n)}
+          <Button variant="primary" disabled={!ready} onClick={submit}>
+            {al.start}
           </Button>
         </>
       }
     >
-      <fieldset className={styles.group}>
-        <legend>{al.target}</legend>
-        <div className={styles.radios3}>
-          <Radio
-            name="scope"
-            checked={scope === "selected"}
-            disabled={selectedIds.length === 0}
-            onChange={() => setScope("selected")}
-            label={al.selected(selectedIds.length)}
-            hint={selectedIds.length === 0 ? al.selectFirst : undefined}
+      <Field label={al.images} group help={al.skipHuman}>
+        <div className={styles.stack}>
+          <Segmented<Scope>
+            label={al.scope}
+            value={scope}
+            onChange={setScope}
+            options={[
+              { value: "notReviewed", label: al.notReviewed(notReviewedCount) },
+              {
+                value: "selected",
+                label: al.selected(selectedIds.length),
+                disabled: selectedIds.length === 0,
+              },
+              { value: "all", label: al.all(allCount) },
+            ]}
           />
-          <Radio
-            name="scope"
-            checked={scope === "unlabeled"}
-            onChange={() => setScope("unlabeled")}
-            label={al.unlabeled(unlabeledCount)}
-          />
-          <Radio
-            name="scope"
-            checked={scope === "all"}
-            onChange={() => setScope("all")}
-            label={al.all(allCount)}
+          <Switch
+            checked={redoReviewed}
+            onChange={setRedoReviewed}
+            label={
+              <>
+                {al.redo} <span className={styles.muted}>{al.redoHint}</span>
+              </>
+            }
           />
         </div>
-      </fieldset>
+      </Field>
 
-      {groups && groups.human > 0 && (
-        <fieldset className={styles.group}>
-          <legend>{al.human(groups.human)}</legend>
-          <div className={styles.radios2}>
-            <Radio
-              name="human"
-              checked={!addToHuman}
-              onChange={() => setAddToHuman(false)}
-              label={al.skipDefault}
-              hint={al.keepHuman}
-            />
-            <Radio
-              name="human"
-              checked={addToHuman}
-              onChange={() => setAddToHuman(true)}
-              label={al.add}
-              hint={al.addHint}
-            />
-          </div>
-          <p className={styles.hint}>{al.humanNote(groups.humanMixed)}</p>
-        </fieldset>
-      )}
-      {groups && groups.auto > 0 && (
-        <fieldset className={styles.group}>
-          <legend>{al.autoUnrev(groups.auto)}</legend>
-          <p className={styles.hint}>{al.autoUnrevNote}</p>
-        </fieldset>
-      )}
-      {groups && groups.autoReviewed > 0 && (
-        <fieldset className={styles.group}>
-          <legend>{al.autoRev(groups.autoReviewed)}</legend>
-          <div className={styles.radios2}>
-            <Radio
-              name="redo"
-              checked={!redoReviewed}
-              onChange={() => setRedoReviewed(false)}
-              label={al.skipDefault}
-              hint={al.keepReviewed}
-            />
-            <Radio
-              name="redo"
-              checked={redoReviewed}
-              onChange={() => setRedoReviewed(true)}
-              label={al.redo}
-              hint={al.redoHint}
-            />
-          </div>
-          <p className={styles.hint}>{al.revNote}</p>
-        </fieldset>
-      )}
-
-      <fieldset className={styles.group}>
-        <legend className={styles.legendRow}>
-          <span>{al.models(rows.length)}</span>
-          {canAdd && (
-            <Select
-              aria-label={al.addModel}
-              value=""
-              onChange={(e) =>
-                e.target.value &&
-                setRows((rs) => [
-                  ...rs,
-                  { ref: refOf(e.target.value), tile: null, picks: {} },
-                ])
-              }
-            >
-              <option value="">{al.addModel}</option>
-              {byFamily(weights).map(([family, ws]) => (
-                <optgroup key={family} label={family}>
-                  {ws.map(
-                    (w) =>
-                      !used.has(`pretrained:${w.name}.pt`) && (
-                        <option key={w.name} value={`pretrained:${w.name}.pt`}>
-                          {al.modelOption(w.name, al.official)}
-                        </option>
-                      ),
-                  )}
-                </optgroup>
-              ))}
-              {trained.length > 0 && (
-                <optgroup label={t.models.group.mine}>
-                  {trained.map(
-                    (m) =>
-                      !used.has(`model:${m.id}`) && (
-                        <option key={m.id} value={`model:${m.id}`}>
-                          {al.modelOption(
-                            nameOf({ kind: "model", id: m.id }),
-                            al.trained,
-                          )}
-                        </option>
-                      ),
-                  )}
-                </optgroup>
-              )}
-              {imported.length > 0 && (
-                <optgroup label={t.models.group.imported}>
-                  {imported.map(
-                    (m) =>
-                      !used.has(`model:${m.id}`) && (
-                        <option key={m.id} value={`model:${m.id}`}>
-                          {al.modelOption(
-                            nameOf({ kind: "model", id: m.id }),
-                            al.imported,
-                          )}
-                        </option>
-                      ),
-                  )}
-                </optgroup>
-              )}
-            </Select>
+      <Field label={al.models} group help={rows.length > 0 && al.modelsHelp}>
+        <div className={styles.stack}>
+          {rows.length === 0 && candidates.length === 0 && (
+            <div className={styles.est}>
+              <span>
+                {al.noModels}
+                <br />
+                <span className={styles.muted}>{al.noModelsHint}</span>
+              </span>
+              <Button variant="primary" onClick={onViewComponents}>
+                {al.getWeights}
+              </Button>
+            </div>
           )}
-        </legend>
-        {rows.map((r, i) => {
-          const list = names[i];
-          const picks = list ? picksOf(i) : [];
-          const unmatched = list
-            ? list.filter((nm) => !defaultPick(nm, classes)).length
-            : 0;
-          return (
-            <div key={refValue(r.ref)} className={styles.model}>
-              <div className={styles.modelHead}>
-                <b>{nameOf(r.ref)}</b>
-                <span className={styles.pill}>{kindOf(r.ref)}</span>
-                <span className={styles.sp} />
-                <Segmented
-                  label={al.mode}
-                  value={r.tile ? "tile" : "full"}
-                  onChange={(v) =>
-                    setRow(i, (x) => ({
-                      ...x,
-                      tile: v === "tile" ? { ...TILE } : null,
-                    }))
-                  }
-                  options={[
-                    { value: "full", label: al.full },
-                    { value: "tile", label: al.tile },
-                  ]}
-                />
-                {rows.length > 1 && (
+          {rows.map((r, i) => {
+            const grid = tileGrid(1920, 1080, r.size, r.overlap / 100);
+            const name = nameOf(r.ref);
+            return (
+              <div key={refValue(r.ref)} className={styles.card}>
+                <div className={styles.cardHead}>
+                  <Icon name="layers" size="sm" />
+                  <b>{name}</b>
+                  <span className={styles.pill}>{kindOf(r.ref)}</span>
+                  <span className={styles.sp} />
+                  <span className={styles.muted}>
+                    {al.trainedSize(trainedSize(r.ref))}
+                  </span>
                   <IconButton
                     icon="close"
-                    label={al.remove}
+                    label={al.remove(name)}
                     onClick={() =>
                       setRows((rs) => rs.filter((_, k) => k !== i))
                     }
                   />
+                </div>
+                <div className={styles.cardSet}>
+                  <Segmented
+                    label={al.mode}
+                    value={r.tiled ? "tiled" : "full"}
+                    onChange={(v) =>
+                      setRow(i, (x) => ({ ...x, tiled: v === "tiled" }))
+                    }
+                    options={[
+                      { value: "full", label: al.full },
+                      { value: "tiled", label: al.tiled },
+                    ]}
+                  />
+                  <span className={styles.fl}>
+                    <Term id={r.tiled ? "tileSize" : "imageSize"} />
+                    <NumberInput
+                      label={
+                        r.tiled ? t.terms.tileSize.name : t.terms.imageSize.name
+                      }
+                      value={Number.isNaN(r.size) ? null : r.size}
+                      min={320}
+                      max={1920}
+                      step={32}
+                      invalid={!sizeOk(r.size)}
+                      onChange={(v) => setRow(i, (x) => ({ ...x, size: v }))}
+                      onClear={() => setRow(i, (x) => ({ ...x, size: NaN }))}
+                    />
+                    <span className={styles.muted}>px</span>
+                  </span>
+                  {r.tiled && (
+                    <span className={styles.fl}>
+                      <Term id="overlap" />
+                      <NumberInput
+                        label={t.terms.overlap.name}
+                        value={Number.isNaN(r.overlap) ? null : r.overlap}
+                        min={0}
+                        max={50}
+                        step={5}
+                        invalid={!within(r.overlap, 0, 50)}
+                        onChange={(v) =>
+                          setRow(i, (x) => ({ ...x, overlap: v }))
+                        }
+                        onClear={() =>
+                          setRow(i, (x) => ({ ...x, overlap: NaN }))
+                        }
+                      />
+                      <span className={styles.muted}>%</span>
+                    </span>
+                  )}
+                </div>
+                {!sizeOk(r.size) && (
+                  <span className={styles.err} role="alert">
+                    {al.sizeBad}
+                  </span>
+                )}
+                {r.tiled && rowOk(r) && (
+                  <div className={styles.tex}>
+                    <Icon name="grid" size="sm" />
+                    <span>
+                      {al.tileExample(r.size, r.overlap)}{" "}
+                      <b>{al.tileCount(grid.x, grid.y)}</b>
+                    </span>
+                  </div>
                 )}
               </div>
-              {r.tile && (
-                <>
-                  <div className={styles.cols3}>
-                    <Field label={al.tileSize}>
-                      <TextInput
-                        type="number"
-                        step={32}
-                        min={320}
-                        max={1280}
-                        value={Number.isNaN(r.tile.size) ? "" : r.tile.size}
-                        onChange={(e) =>
-                          setRow(i, (x) => ({
-                            ...x,
-                            tile: { ...x.tile!, size: num(e.target.value) },
-                          }))
-                        }
-                      />
-                    </Field>
-                    <Field label={al.overlap}>
-                      <span className={styles.unit}>
-                        <TextInput
-                          type="number"
-                          step={5}
-                          min={0}
-                          max={50}
-                          value={
-                            Number.isNaN(r.tile.overlap)
-                              ? ""
-                              : Math.round(r.tile.overlap * 100)
-                          }
-                          onChange={(e) =>
-                            setRow(i, (x) => ({
-                              ...x,
-                              tile: {
-                                ...x.tile!,
-                                overlap: num(e.target.value) / 100,
-                              },
-                            }))
-                          }
-                        />
-                        <span>%</span>
-                      </span>
-                    </Field>
-                    <Field label={al.mergeIou}>
-                      <TextInput
-                        type="number"
-                        step={0.05}
-                        min={0.1}
-                        max={0.9}
-                        value={
-                          Number.isNaN(r.tile.mergeIou) ? "" : r.tile.mergeIou
-                        }
-                        onChange={(e) =>
-                          setRow(i, (x) => ({
-                            ...x,
-                            tile: { ...x.tile!, mergeIou: num(e.target.value) },
-                          }))
-                        }
-                      />
-                    </Field>
-                  </div>
-                  <p className={styles.hint}>{al.tileNote}</p>
-                </>
-              )}
-              {!list ? (
-                <p className={styles.hint}>{al.loadingClasses}</p>
-              ) : (
-                <>
-                  <p className={styles.hint}>
-                    {unmatched > 0
-                      ? al.classesUnmatched(unmatched)
-                      : al.classesMatched(list.length)}
-                  </p>
-                  <ul className={styles.classes}>
-                    {list.map((nm, k) => {
-                      const p = picks[k];
-                      const v = !p
-                        ? ""
-                        : p.kind === "new"
-                          ? "new"
-                          : `existing:${p.classId}`;
-                      return (
-                        <li key={k}>
-                          <span className={styles.cname}>{nm}</span>
-                          <span aria-hidden>→</span>
-                          <Select
-                            aria-label={nm}
-                            value={v}
-                            onChange={(e) => {
-                              const x = e.target.value;
-                              const next: ClassTarget | null =
-                                x === ""
-                                  ? null
-                                  : x === "new"
-                                    ? { kind: "new", name: nm }
-                                    : {
-                                        kind: "existing",
-                                        classId: x.slice("existing:".length),
-                                      };
-                              setRow(i, (row) => ({
-                                ...row,
-                                picks: { ...row.picks, [k]: next },
-                              }));
-                            }}
-                          >
-                            <option value="">{al.discard}</option>
-                            {classes.map((c) => (
-                              <option key={c.id} value={`existing:${c.id}`}>
-                                {al.existing(c.name)}
-                              </option>
-                            ))}
-                            {!classes.some(
-                              (c) => norm(c.name) === norm(nm),
-                            ) && <option value="new">{al.newClass}</option>}
-                          </Select>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                  {picks.every((p) => p === null) && (
-                    <Note tone="warning">{al.noClasses}</Note>
-                  )}
-                </>
-              )}
+            );
+          })}
+          {candidates.length > 0 && (
+            <div>
+              <Button
+                icon="plus"
+                disabled={addable.length === 0}
+                onClick={() => void addMenu()}
+              >
+                {al.addModel}
+              </Button>
             </div>
-          );
-        })}
-        {rows.length > 1 && (
-          <p className={styles.hint}>{al.wbfNote(rows.length)}</p>
-        )}
-      </fieldset>
-
-      <button
-        type="button"
-        className={styles.more}
-        aria-expanded={more}
-        onClick={() => setMore((m) => !m)}
-      >
-        {al.advanced}
-      </button>
-      {more && (
-        <div className={styles.cols2}>
-          <Field label={al.conf}>
-            <TextInput
-              type="number"
-              step={0.05}
-              min={0}
-              max={1}
-              value={Number.isNaN(conf) ? "" : conf}
-              onChange={(e) => setConf(num(e.target.value))}
-            />
-            <span className={styles.hint}>{al.confNote}</span>
-          </Field>
-          <Field label={al.wbfIou}>
-            <TextInput
-              type="number"
-              step={0.05}
-              min={0}
-              max={1}
-              disabled={rows.length < 2}
-              value={Number.isNaN(wbfIou) ? "" : wbfIou}
-              onChange={(e) => setWbfIou(num(e.target.value))}
-            />
-            {rows.length < 2 && (
-              <span className={styles.hint}>{al.wbfOnlyMany}</span>
-            )}
-          </Field>
-          <Field label={al.perClass}>
-            <TextInput
-              type="number"
-              min={1}
-              placeholder={al.noLimit}
-              value={perClassMax ?? ""}
-              onChange={(e) =>
-                setPerClassMax(
-                  e.target.value === "" ? null : num(e.target.value),
-                )
-              }
-            />
-          </Field>
-          <Field label={al.batch}>
-            <Select
-              value={batch ?? ""}
-              onChange={(e) =>
-                setBatch(e.target.value === "" ? null : Number(e.target.value))
-              }
-            >
-              <option value="">{al.batchAuto}</option>
-              {BATCHES.map((b) => (
-                <option key={b} value={b}>
-                  {al.batchN(b)}
-                </option>
-              ))}
-            </Select>
-            <span className={styles.hint}>{al.batchNote}</span>
-          </Field>
+          )}
         </div>
+      </Field>
+
+      {rows.length > 0 && (
+        <Field
+          label={al.classes}
+          group
+          help={al.classesHelp}
+          error={
+            ignoredAll.length > 0 &&
+            al.allIgnored(ignoredAll.map((r) => nameOf(r.ref)).join(", "))
+          }
+        >
+          <table className={styles.mtab}>
+            <thead>
+              <tr>
+                <th>{al.modelClass}</th>
+                <th aria-hidden />
+                <th>{al.project}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {tableNames.map((nm) => {
+                const p = pickOf(nm);
+                const v = !p
+                  ? ""
+                  : p.kind === "new"
+                    ? "new"
+                    : `existing:${p.classId}`;
+                return (
+                  <tr key={norm(nm)} className={p ? undefined : styles.ign}>
+                    <td className={styles.mono}>{nm}</td>
+                    <td aria-hidden className={styles.arrow}>
+                      →
+                    </td>
+                    <td>
+                      <Select
+                        aria-label={nm}
+                        value={v}
+                        onChange={(e) => {
+                          const x = e.target.value;
+                          const next: ClassTarget | null =
+                            x === ""
+                              ? null
+                              : x === "new"
+                                ? { kind: "new", name: nm }
+                                : {
+                                    kind: "existing",
+                                    classId: x.slice("existing:".length),
+                                  };
+                          setPicks((ps) => ({ ...ps, [norm(nm)]: next }));
+                        }}
+                      >
+                        {classes.map((c) => (
+                          <option key={c.id} value={`existing:${c.id}`}>
+                            {c.name}
+                          </option>
+                        ))}
+                        {!classes.some((c) => norm(c.name) === norm(nm)) && (
+                          <option value="new">{al.newClass(nm)}</option>
+                        )}
+                        <option value="">{al.ignore}</option>
+                      </Select>
+                    </td>
+                  </tr>
+                );
+              })}
+              {rows.map(
+                (r, i) =>
+                  names[i] === undefined && (
+                    <tr key={`reading:${refValue(r.ref)}`}>
+                      <td colSpan={3}>
+                        <span className={styles.reading}>
+                          {al.readingClasses(nameOf(r.ref))}
+                        </span>
+                      </td>
+                    </tr>
+                  ),
+              )}
+            </tbody>
+          </table>
+        </Field>
       )}
-      {busy && <Note tone="warning">{al.busy}</Note>}
+
+      <div className={styles.advRow}>
+        <button
+          type="button"
+          className={styles.adv}
+          aria-expanded={more}
+          onClick={() => setMore((m) => !m)}
+        >
+          <Icon name={more ? "chevron-down" : "chevron-right"} size="sm" />
+          <b>{al.advanced}</b>
+          {!more && <span className={styles.muted}>{summary}</span>}
+        </button>
+      </div>
+      {more && (
+        <>
+          <div className={styles.advGrid}>
+            <Field label={<Term id="confidence" />} stacked>
+              <NumberInput
+                label={t.terms.confidence.name}
+                value={conf}
+                min={0.05}
+                max={0.95}
+                step={0.05}
+                invalid={!within(conf, 0.05, 0.95)}
+                onChange={(v) => setConf(round2(v))}
+                onClear={() => setConf(null)}
+              />
+            </Field>
+            <Field
+              label={al.wbfIou}
+              stacked
+              help={rows.length < 2 ? al.wbfOnlyMany : undefined}
+            >
+              <NumberInput
+                label={al.wbfIou}
+                value={wbfIou}
+                min={0.3}
+                max={0.9}
+                step={0.05}
+                disabled={rows.length < 2}
+                invalid={rows.length > 1 && !within(wbfIou, 0.3, 0.9)}
+                onChange={(v) => setWbfIou(round2(v))}
+                onClear={() => setWbfIou(null)}
+              />
+            </Field>
+            <Field
+              label={al.mergeIou}
+              stacked
+              help={tiled ? undefined : al.mergeOnlyTiled}
+            >
+              <NumberInput
+                label={al.mergeIou}
+                value={mergeIou}
+                min={0.3}
+                max={0.9}
+                step={0.05}
+                disabled={!tiled}
+                invalid={tiled && !within(mergeIou, 0.3, 0.9)}
+                onChange={(v) => setMergeIou(round2(v))}
+                onClear={() => setMergeIou(null)}
+              />
+            </Field>
+            <Field label={al.perClass} stacked>
+              <NumberInput
+                label={al.perClass}
+                value={perClassMax}
+                placeholder={al.noLimit}
+                min={10}
+                step={10}
+                onChange={(v) => setPerClassMax(v < 1 ? null : v)}
+                onClear={() => setPerClassMax(null)}
+              />
+            </Field>
+            <Field label={<Term id="batch" />} stacked>
+              <Select
+                aria-label={t.terms.batch.name}
+                value={batch ?? ""}
+                onChange={(e) =>
+                  setBatch(
+                    e.target.value === "" ? null : Number(e.target.value),
+                  )
+                }
+              >
+                <option value="">{al.batchAuto}</option>
+                {BATCHES.map((b) => (
+                  <option key={b} value={b}>
+                    {al.batchN(b)}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          </div>
+          <Checkbox
+            checked={addToHuman}
+            onChange={(e) => setAddToHuman(e.target.checked)}
+            label={al.addHuman}
+          />
+        </>
+      )}
+      {busy && !training && <p className={styles.err}>{al.busy}</p>}
       {error && <ErrorNote error={error} />}
+      {askEngine && (
+        <Dialog
+          kind="alert"
+          title={al.engineTitle}
+          description={al.engineText(engineSize)}
+          onClose={() => setAskEngine(null)}
+          footer={
+            <>
+              <Button onClick={() => setAskEngine(null)}>{al.cancel}</Button>
+              <Button onClick={onViewComponents}>{al.viewComponents}</Button>
+              <Button
+                variant="primary"
+                onClick={() => onGetEngine(askEngine.n, askEngine.label)}
+              >
+                {al.getNow}
+              </Button>
+            </>
+          }
+        />
+      )}
     </Dialog>
   );
 }
 
-function Radio({
-  name,
-  checked,
-  disabled,
-  onChange,
-  label,
-  hint,
-}: Readonly<{
-  name: string;
-  checked: boolean;
-  disabled?: boolean;
-  onChange: () => void;
-  label: string;
-  hint?: string;
-}>) {
-  return (
-    <label className={styles.radio} aria-disabled={disabled || undefined}>
-      <input
-        type="radio"
-        name={name}
-        checked={checked}
-        disabled={disabled}
-        onChange={onChange}
-      />
-      <span>
-        <b>{label}</b>
-        {hint && <span className={styles.hint}>{hint}</span>}
-      </span>
-    </label>
-  );
-}
+/** Steppers add 0.05 in floats; keep two decimals. */
+const round2 = (v: number) => Math.round(v * 100) / 100;

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import styles from "@/domain/autolabel/components/Autolabel.module.css";
 import type { AutolabelLive } from "@/domain/autolabel/queries/autolabel";
@@ -8,8 +8,9 @@ import { ProgressBar } from "@/shared/components/ui/Feedback";
 import Icon from "@/shared/components/ui/Icon";
 import useNotifyOnce from "@/shared/hooks/useNotifyOnce";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
+import { secondsLeft } from "@/utils/autolabel";
 
-/** C2: the run above the image list, with Stop behind a confirmation. */
+/** UI-17: the run across the top of the main area, with Stop behind a confirmation. */
 export function AutolabelBanner({
   live,
   onStop,
@@ -17,17 +18,24 @@ export function AutolabelBanner({
   const { t } = useI18n();
   const al = t.autolabel;
   const [asking, setAsking] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, []);
   const { done } = live.tally;
+  const left = secondsLeft(live.startedAt, now, done, live.total);
 
   return (
     <div className={styles.banner} role="status">
       <Icon name="sparkles" size="sm" />
       <b>{al.running}</b>
-      <span>{al.progress(done, live.total)}</span>
+      <span className={styles.num}>{al.progress(done, live.total)}</span>
       <span className={styles.bar}>
         <ProgressBar value={done} max={live.total} label={al.running} />
       </span>
-      <span className={styles.text}>{al.bannerText(live.label)}</span>
+      {left !== null && <span className={styles.muted}>{al.left(left)}</span>}
+      <span className={styles.sp} />
       <Button icon="stop" onClick={() => setAsking(true)}>
         {al.stop}
       </Button>
@@ -35,13 +43,13 @@ export function AutolabelBanner({
         <Dialog
           kind="alert"
           title={al.stopTitle}
-          description={al.stopText(done, Math.max(0, live.total - done))}
+          description={al.stopText(done)}
           onClose={() => setAsking(false)}
           footer={
             <>
               <Button onClick={() => setAsking(false)}>{al.continue}</Button>
               <Button
-                variant="destructive"
+                variant="primary"
                 onClick={() => {
                   setAsking(false);
                   onStop();
@@ -57,41 +65,35 @@ export function AutolabelBanner({
   );
 }
 
-/** C3: how the run ended, with "Start Review" after boxes were added. */
-/** The end of a run: a toast with Start Review, the inbox and an OS notification. */
+/** UI-18: the end of a run as a toast with Review Images, the inbox and (window behind) the OS.
+ * A Stop only takes the banner away (vc-pm). */
 export function useAutolabelEnd(
   live: AutolabelLive | null,
   onReview: () => void,
 ) {
   const { t } = useI18n();
   const al = t.autolabel;
-  useNotifyOnce(live?.end, () => {
-    const end = live!.end!;
-    const { written, boxes, stale, errors } = live!.tally;
-    const failed = end.state === "failed" || end.state === "aborted";
+  const end = live?.end;
+  useNotifyOnce(end && !end.stopped ? end : null, () => {
+    const e = live!.end!;
+    const { done, empty, stale, errors } = live!.tally;
+    const finished = done - stale - errors;
     const skipped = al.skipped(stale, errors);
+    const failed = e.state === "failed" || e.state === "aborted";
     const text = failed
-      ? end.code === "out_of_memory"
+      ? e.code === "out_of_memory"
         ? al.oom
-        : end.code === "checkpoint_rejected"
+        : e.code === "checkpoint_rejected"
           ? al.rejected
-          : al.failed
-      : end.stopped
-        ? al.stoppedText(written)
-        : al.doneText;
+          : al.failedText(finished)
+      : al.doneText(finished, empty);
     return {
-      tone: failed ? "err" : end.stopped ? "info" : "ok",
+      tone: failed ? "err" : "ok",
       icon: "sparkles",
-      title: failed
-        ? al.failedTitle
-        : end.stopped
-          ? al.stoppedTitle
-          : al.doneTitle(written, boxes),
+      title: failed ? al.failedTitle : al.doneTitle,
       text: skipped ? `${text} ${skipped}` : text,
       actions:
-        written > 0
-          ? [{ label: al.startReview, primary: true, run: onReview }]
-          : undefined,
+        finished > 0 ? [{ label: al.reviewImages, run: onReview }] : undefined,
     };
   });
 }

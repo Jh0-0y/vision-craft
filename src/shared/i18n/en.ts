@@ -1311,113 +1311,99 @@ export const en = {
     open: "Auto-label",
     openSelected: "Auto-label Selected",
     openMenu: "Auto-label…",
-    openUnlabeled: "Auto-label Unlabeled",
+    openUnlabeled: "Auto-label Not Reviewed",
     title: "Auto-label",
-    desc: "A model adds boxes and the results come in unreviewed. People must review them before training uses them.",
-    target: "Target Images",
+    images: "Images",
+    scope: "Target Images",
+    notReviewed: (n: number) => `Not Reviewed (${n.toLocaleString()})`,
     selected: (n: number) => `Selected (${n.toLocaleString()})`,
-    selectFirst: "Select images in the list first.",
-    unlabeled: (n: number) => `Unlabeled Only (${n.toLocaleString()})`,
     all: (n: number) => `All (${n.toLocaleString()})`,
-    human: (n: number) => `Human Labels (${n.toLocaleString()})`,
-    skipDefault: "Skip (Default)",
-    keepHuman: "Keep Human Labels",
-    add: "Add",
-    addHint:
-      "Adds only boxes that don't overlap, and the image turns unreviewed.",
-    humanNote: (mixed: number) =>
-      `Images a person saved or imported labels for at least once, whatever their review state. Auto-labels a person added boxes to count too${mixed > 0 ? ` (${mixed.toLocaleString()})` : ""}. Boxes people drew are never overwritten.`,
-    autoUnrev: (n: number) => `Auto-label, Unreviewed (${n.toLocaleString()})`,
-    autoUnrevNote:
-      "These get new auto-labels (a new revision, so it can be undone). The results are unreviewed.",
-    autoRev: (n: number) => `Auto-label, Reviewed (${n.toLocaleString()})`,
-    keepReviewed: "Keep Reviewed Labels",
-    redo: "Redo Reviewed",
-    redoHint: "Replaces them with new auto-labels, unreviewed.",
-    revNote:
-      "A person reviewed and confirmed these. Redone images must be reviewed again before training uses them.",
-    models: (n: number) => `Models (${n})`,
-    addModel: "+ Add Model",
-    official: "Official",
-    trained: "Trained",
+    skipHuman: "Images with labels a person made are skipped.",
+    redo: "Redo Reviewed too",
+    redoHint: "(a new revision, back to Not Reviewed)",
+    models: "Models",
+    mine: "My Model",
     imported: "Imported",
-    modelOption: (name: string, kind: string) => `${name} (${kind})`,
+    official: "Official",
+    trainedSize: (n: number) => `Trained Size ${n}px`,
     mode: "Inference Mode",
     full: "Full",
-    tile: "Tile",
-    remove: "Remove",
-    tileSize: "Tile Size",
-    overlap: "Overlap",
-    mergeIou: "Merge IoU",
-    tileNote:
-      "Tile finds small objects better but is about 4× slower. Boxes cut at tile edges follow the fixed merge rule (merge-v1).",
-    classesUnmatched: (n: number) =>
-      `${n} of this model's class names aren't in the dataset. They're discarded by default.`,
-    classesMatched: (n: number) => `All ${n} classes match by name.`,
-    discard: "Discard",
-    existing: (name: string) => `Existing '${name}'`,
-    newClass: "New Class",
-    noClasses: "Keep at least one class for each model.",
-    loadingClasses: "Reading the model's classes…",
-    wbfNote: (n: number) =>
-      `Boxes from Models (${n}) are matched by class name and merged with WBF (overlapping boxes' coordinates are averaged).`,
+    tiled: "Tiled",
+    sizeBad: "Enter a multiple of 32 from 320 to 1920.",
+    overlapBad: "Enter 0 to 50.",
+    tileExample: (size: number, overlap: number) =>
+      `Tiled (Tile Size ${size}px · Overlap ${overlap}%), e.g. one 1920×1080px photo →`,
+    tileCount: (x: number, y: number) =>
+      `${x} across × ${y} down = ${x * y} tiles`,
+    addModel: "Add Model",
+    remove: (name: string) => `Remove ${name}`,
+    modelsHelp:
+      "Each model has its own size, starting at its Trained Size. Tiled cuts the photo into pieces, runs each and merges the boxes.",
+    noModels: "No model to use.",
+    noModelsHint: "Get the official weights or train a model.",
+    getWeights: "Get Start Weights",
+    classes: "Classes",
+    modelClass: "Model Class",
+    project: "→ Project",
+    ignore: "Ignore",
+    newClass: (name: string) => `New Class “${name}”`,
+    readingClasses: (model: string) => `Reading the classes of ${model}…`,
+    classesHelp: "Matched by name; classes not in the project are ignored",
+    allIgnored: (model: string) => `${model}: pick at least one class.`,
     advanced: "Advanced",
-    conf: "Min Confidence",
-    confNote: "Boxes below this are discarded. Confidence isn't kept on boxes.",
-    wbfIou: "Model Merge IoU",
-    wbfOnlyMany: "Used only with 2 or more models.",
-    perClass: "Max Boxes per Class",
-    noLimit: "No limit",
-    batch: "Batch",
+    wbfIou: "WBF IoU",
+    mergeIou: "Tiled: Merge IoU",
+    perClass: "Max per Class",
+    noLimit: "—",
+    wbfOnlyMany: "Used with two or more models.",
+    mergeOnlyTiled: "Used when a model is Tiled.",
     batchAuto: "Auto (8)",
-    batchN: (n: number) => `${n} per batch`,
-    batchNote:
-      "Images sent to the GPU at once. Lower it if you get an out-of-memory error. With Tile, tiles are counted.",
-    total: (n: number) => `${n.toLocaleString()} images`,
-    partNone: (n: number) => `unlabeled ${n.toLocaleString()}`,
-    partAuto: (n: number) => `auto-labels replaced ${n.toLocaleString()}`,
-    partRedo: (n: number) => `reviewed redone ${n.toLocaleString()}`,
-    partSkipRev: (n: number) => `${n.toLocaleString()} reviewed skipped`,
-    partAdd: (n: number) => `added to human labels ${n.toLocaleString()}`,
-    partSkipHuman: (n: number) =>
-      `Human Labels (${n.toLocaleString()}) skipped`,
-    eta: (m: number) => `about ${m} min`,
+    batchN: (n: number) => `${n} at a time`,
+    addHuman: "Add boxes to images with human labels too",
+    footer: (n: number) =>
+      `${n.toLocaleString()} images · results Not Reviewed`,
+    training: "You can start once training ends",
+    busy: "Another job is running. Start once it ends.",
     cancel: "Cancel",
-    start: (n: number) => `Auto-label ${n.toLocaleString()}`,
-    busy: "Another job is running. Only one job runs at a time, so start this when it ends.",
+    start: "Start",
+    engineTitle: "The Training Engine is needed",
+    engineText: (size: string) =>
+      `Auto-label runs on the training engine. It starts as soon as the engine is in${size ? ` (${size})` : ""}.`,
+    viewComponents: "View Components",
+    getNow: "Get Now",
+    engineGetting:
+      "Getting the Training Engine. Auto-label starts once it is in.",
     running: "Auto-labeling",
     progress: (d: number, total: number) =>
-      `${d.toLocaleString()}/${total.toLocaleString()} images`,
-    bannerText: (models: string) =>
-      `${models} · finished images turn unreviewed right away`,
-    tileSuffix: " Tile",
+      `${d.toLocaleString()} / ${total.toLocaleString()} images`,
+    left: (sec: number) =>
+      sec < 60
+        ? `About ${sec} s left`
+        : `About ${Math.round(sec / 60)} min left`,
     stop: "Stop",
-    stopTitle: "Stop Auto-label?",
-    stopText: (done: number, rest: number) =>
-      `The boxes of the ${done.toLocaleString()} images done so far stay. The other ${rest.toLocaleString()} stay as they were.`,
+    stopTitle: "Stop auto-labeling?",
+    stopText: (done: number) =>
+      `The ${done.toLocaleString()} finished images stay.`,
     continue: "Continue",
-    stoppedTitle: "Auto-label stopped",
-    stoppedText: (n: number) =>
-      `Added boxes to ${n.toLocaleString()} images. They came in unreviewed.`,
-    doneTitle: (n: number, boxes: number) =>
-      `Added ${boxes.toLocaleString()} boxes to ${n.toLocaleString()} images`,
-    doneText:
-      "All are unreviewed. Review them to add them to the training data.",
-    startReview: "Start Review",
+    doneTitle: "Auto-label finished",
+    doneText: (n: number, empty: number) =>
+      `Boxes put in ${n.toLocaleString()} images${empty > 0 ? ` (${empty.toLocaleString()} with no box)` : ""}. All are Not Reviewed.`,
     skipped: (stale: number, errors: number) =>
-      [
-        stale > 0 &&
-          `${stale.toLocaleString()} images changed during the run and were left alone.`,
-        errors > 0 && `${errors.toLocaleString()} images couldn't be read.`,
-      ]
-        .filter(Boolean)
-        .join(" "),
-    failedTitle: "Auto-label failed",
+      stale + errors > 0
+        ? `${(stale + errors).toLocaleString()} skipped (${[
+            stale > 0 && `${stale.toLocaleString()} changed during the run`,
+            errors > 0 && `${errors.toLocaleString()} unreadable`,
+          ]
+            .filter(Boolean)
+            .join(", ")}).`
+        : "",
+    reviewImages: "Review Images",
+    failedTitle: "Auto-label stopped",
+    failedText: (n: number) =>
+      `The ${n.toLocaleString()} finished images stay.`,
     oom: "Out of GPU memory. Use fewer models or a smaller Batch.",
-    rejected: "A model didn't pass the safety check, so nothing was labeled.",
-    failed:
-      "Auto-label stopped with an error. Boxes of finished images are kept.",
-    close: "Close",
+    rejected:
+      "The model didn't pass the safety check, so no image was labeled.",
   },
   notify: {
     title: "Notifications",

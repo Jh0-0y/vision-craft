@@ -64,11 +64,20 @@ export interface AutolabelLive {
   /** Model names for the banner. */
   label: string;
   total: number;
+  /** Date.now() at the start, for the time left. */
+  startedAt: number;
   tally: Tally;
   end: { state: string; code?: string; stopped: boolean } | null;
 }
 
-const ZERO: Tally = { done: 0, written: 0, boxes: 0, stale: 0, errors: 0 };
+const ZERO: Tally = {
+  done: 0,
+  written: 0,
+  boxes: 0,
+  empty: 0,
+  stale: 0,
+  errors: 0,
+};
 
 /**
  * Starts autolabel runs and follows their events (`autolabelId`). Results land in the list as
@@ -121,6 +130,7 @@ export function useAutolabel(session: string) {
         datasetId: n.datasetId,
         label,
         total: s.total,
+        startedAt: Date.now(),
         tally: ZERO,
         end: null,
       });

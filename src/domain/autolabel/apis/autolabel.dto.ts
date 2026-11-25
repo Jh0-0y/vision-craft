@@ -1,7 +1,7 @@
 /** Mirrors `autolabel` (src-tauri/src/domain/autolabel/). */
 import type { ClassTarget } from "@/domain/dataset/apis/dataset.dto";
 
-export type Scope = "selected" | "unlabeled" | "all";
+export type Scope = "selected" | "unlabeled" | "notReviewed" | "all";
 
 export type ModelRef =
   { kind: "pretrained"; file: string } | { kind: "model"; id: string };
@@ -16,6 +16,8 @@ export interface TileOpts {
 export interface PickedModel {
   weights: ModelRef;
   tile: TileOpts | null;
+  /** Full mode's Image Size; null = the model's trained size. */
+  imgsz: number | null;
   /** One per model class; null drops it. */
   classes: (ClassTarget | null)[];
 }
@@ -47,6 +49,8 @@ export interface Tally {
   done: number;
   written: number;
   boxes: number;
+  /** Finished images the models found no box in. */
+  empty: number;
   stale: number;
   errors: number;
 }

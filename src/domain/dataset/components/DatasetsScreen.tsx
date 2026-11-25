@@ -10,6 +10,11 @@ import {
 import { useIsMutating } from "@tanstack/react-query";
 
 import styles from "@/domain/dataset/components/Datasets.module.css";
+import type { NewAutolabel } from "@/domain/autolabel/apis/autolabel.dto";
+import {
+  AutolabelBanner,
+  useAutolabelEnd,
+} from "@/domain/autolabel/components/AutolabelRun";
 import { useAutolabel } from "@/domain/autolabel/queries/autolabel";
 import ImageGrid, { type ListAsk } from "@/domain/dataset/components/ImageGrid";
 import ImportImagesSheet from "@/domain/dataset/components/ImportImagesSheet";
@@ -83,6 +88,7 @@ import { jobFailKey } from "@/utils/modelReject";
 import { navSection, type Section } from "@/utils/sections";
 import { setupNeeded } from "@/utils/setup";
 import call from "@/shared/api";
+import { formatBytes } from "@/utils/bytes";
 import { errorMessage } from "@/utils/errorMessage";
 
 import { Menu } from "@tauri-apps/api/menu";
@@ -134,11 +140,22 @@ export default function DatasetsScreen({
   const [yolo, setYolo] = useState<{ n: number; preview: YoloPreview } | null>(
     null,
   );
-  const showList = (state: ListAsk["state"], ids?: string[]) => {
+  const showList = (
+    state: ListAsk["state"],
+    ids?: string[],
+    review?: boolean,
+  ) => {
     setPage("datasets");
     setTab("images");
-    setListAsk((a) => ({ state, ids, n: (a?.n ?? 0) + 1 }));
+    setListAsk((a) => ({ state, ids, review, n: (a?.n ?? 0) + 1 }));
   };
+  // UI-18 Review Images: that dataset's Not Reviewed list, opened at its first image.
+  useAutolabelEnd(autolabel.live, () => {
+    const id = autolabel.live?.datasetId;
+    autolabel.clear();
+    if (id) setSelectedId(id);
+    showList("nr", undefined, true);
+  });
 
   // queries
   const { datasets } = useDatasets(session);
@@ -222,21 +239,42 @@ export default function DatasetsScreen({
       [t, notify],
     ),
   );
+  /** UI-16 Get Now: the run that starts once the engine is in. */
+  const afterEngine = useRef<{ n: NewAutolabel; label: string } | null>(null);
   const engineInstall = useEngineInstall(
     useCallback(
-      (e: { error: AppError | null }) =>
-        e.error
-          ? e.error.code !== "CANCELLED" &&
-            notify({
-              tone: "err",
-              icon: "cpu",
-              title: errorMessage(e.error, t.errors),
-            })
-          : notify({ tone: "ok", icon: "cpu", title: t.install.doneEngine }),
+      (e: { error: AppError | null }) => {
+        // A failed install drops the waiting run (the failure is in the inbox).
+        if (e.error) afterEngine.current = null;
+        if (!e.error) {
+          notify({ tone: "ok", icon: "cpu", title: t.install.doneEngine });
+        } else if (e.error.code !== "CANCELLED") {
+          notify({
+            tone: "err",
+            icon: "cpu",
+            title: errorMessage(e.error, t.errors),
+          });
+        }
+      },
       [t, notify],
     ),
   );
   const engineReady = !!engine?.installed && !engine.updateNeeded;
+  const startAfterEngine = useEffectEvent(() => {
+    const next = afterEngine.current;
+    afterEngine.current = null;
+    if (!next) return;
+    autolabel.start(next.n, next.label).catch((e: AppError) =>
+      notify({
+        tone: "err",
+        icon: "sparkles",
+        title: errorMessage(e, t.errors),
+      }),
+    );
+  });
+  useEffect(() => {
+    if (engineReady) startAfterEngine();
+  }, [engineReady]);
   const copyStatus = () =>
     void copyEngineStatus().then(
       // A click's own result: a toast only, not kept in the inbox.
@@ -494,6 +532,12 @@ export default function DatasetsScreen({
             onShowImages={() => showList("nr")}
             onAutolabel={askAutolabel}
           />
+          {autolabel.live && !autolabel.live.end && (
+            <AutolabelBanner
+              live={autolabel.live}
+              onStop={() => void autolabel.stop()}
+            />
+          )}
           {!(
             page === "datasets" &&
             selected &&
@@ -594,6 +638,17 @@ export default function DatasetsScreen({
               overlay={dropOverlay}
               autolabel={autolabel}
               busy={busy !== null}
+              training={runs.some((r) => r.state === "running")}
+              engineReady={engineReady}
+              engineSize={
+                engine?.downloadBytes ? formatBytes(engine.downloadBytes) : ""
+              }
+              onGetEngine={(n, label) => {
+                afterEngine.current = { n, label };
+                engineInstall.install(engine?.installed?.variant);
+                toast({ tone: "info", title: t.autolabel.engineGetting });
+              }}
+              onViewComponents={() => setPage("install")}
               onImportVideo={() => video.pick(selected.id)}
               onImportImages={() => askImages(false)}
               onImportLabeled={() => pickYolo()}
