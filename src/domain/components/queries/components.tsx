@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
@@ -16,6 +16,7 @@ import {
   PROGRESS_EVENT,
 } from "@/domain/components/apis/components.dto";
 import type { AppError } from "@/shared/api/common.dto";
+import { type Start, secondsLeft } from "@/utils/progress";
 
 import { listen } from "@tauri-apps/api/event";
 
@@ -33,17 +34,24 @@ export function useComponents() {
 /** Live downloads by name, and the last failure per name. Refreshes the list when one ends. */
 export function useDownloads(onFinished?: (e: ComponentFinished) => void) {
   const queryClient = useQueryClient();
-  const [progress, setProgress] = useState<Record<string, ComponentProgress>>(
-    {},
-  );
+  const [progress, setProgress] = useState<
+    Record<string, ComponentProgress & { left?: number | null }>
+  >({});
   const [failed, setFailed] = useState<Record<string, AppError>>({});
+  // When each download started and from how many bytes (a resume starts past 0), for time left.
+  const starts = useRef<Record<string, Start>>({});
 
   useEffect(() => {
-    const unProgress = listen<ComponentProgress>(PROGRESS_EVENT, (e) =>
-      setProgress((p) => ({ ...p, [e.payload.name]: e.payload })),
-    );
+    const unProgress = listen<ComponentProgress>(PROGRESS_EVENT, (e) => {
+      const { name, done, total } = e.payload;
+      const now = Date.now();
+      starts.current[name] ??= { ms: now, done };
+      const left = secondsLeft(starts.current[name], now, done, total);
+      setProgress((p) => ({ ...p, [name]: { ...e.payload, left } }));
+    });
     const unFinished = listen<ComponentFinished>(FINISHED_EVENT, (e) => {
       const { name, error } = e.payload;
+      delete starts.current[name];
       setProgress((m) => without(m, name));
       // A cancel is the user's choice, not a failure.
       setFailed((m) =>

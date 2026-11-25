@@ -35,6 +35,9 @@ export default function PickDataset({
       onClose={() => {}}
       footer={
         <>
+          <span className={`${styles.grow} ${styles.muted}`}>
+            {p.pickLater}
+          </span>
           <Button onClick={() => pick()}>{p.openProject}</Button>
           <Button
             variant="primary"

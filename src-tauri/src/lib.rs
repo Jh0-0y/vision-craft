@@ -73,6 +73,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             app::window::open_settings,
+            app::window::fit_settings,
             app::quit::quit_after_stop,
             app::menu::set_menu_context,
             app::autostart::get_autostart,
@@ -88,6 +89,8 @@ pub fn run() {
             settings::commands::set_locale,
             settings::commands::get_auto_update,
             settings::commands::set_auto_update,
+            settings::commands::get_flag,
+            settings::commands::set_flag,
             workspace::commands::get_workspace,
             workspace::commands::create_default_workspace,
             workspace::commands::pick_workspace,
@@ -95,6 +98,10 @@ pub fn run() {
             workspace::commands::new_project,
             workspace::commands::project_location,
             workspace::commands::pick_project_location,
+            workspace::commands::change_project_location,
+            workspace::commands::list_hidden_datasets,
+            workspace::commands::switch_dataset,
+            workspace::commands::project_disk,
             workspace::commands::list_recent_projects,
             workspace::commands::forget_recent_project,
             workspace::commands::reveal_project,

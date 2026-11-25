@@ -2,18 +2,24 @@ import { useEffect } from "react";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
+import type { Dataset } from "@/domain/dataset/apis/dataset.dto";
 import {
+  changeProjectLocation,
   createDefaultWorkspace,
   forgetRecentProject,
   getWorkspace,
+  listHiddenDatasets,
   listRecentProjects,
   newProject,
   openProject,
   pickProjectLocation,
   pickWorkspace,
+  projectDisk,
   projectLocation,
+  switchDataset,
 } from "@/domain/workspace/apis/workspace";
 import type {
+  ProjectDisk,
   RecentProject,
   WorkspaceStatus,
 } from "@/domain/workspace/apis/workspace.dto";
@@ -23,6 +29,7 @@ import { listen } from "@tauri-apps/api/event";
 
 const WORKSPACE_QUERY_KEY = ["workspace", "status"];
 const RECENT_QUERY_KEY = ["workspace", "recent"];
+const LOCATION_QUERY_KEY = ["workspace", "location"];
 
 /** Current workspace, kept live by `workspace://changed` (a switch from the settings window). */
 export function useWorkspace() {
@@ -100,10 +107,11 @@ export function useNewProject() {
 }
 
 export function useProjectLocation() {
+  // Read again on each open: Settings › Project may have changed it in the other window.
   const { data } = useQuery<string>({
-    queryKey: ["workspace", "location"],
+    queryKey: LOCATION_QUERY_KEY,
     queryFn: projectLocation,
-    staleTime: Infinity,
+    staleTime: 0,
   });
 
   return data;
@@ -138,4 +146,44 @@ export function useForgetRecent() {
   });
 
   return mutate;
+}
+
+export function useChangeProjectLocation() {
+  const queryClient = useQueryClient();
+  const { mutate, isPending } = useMutation<string | null, AppError>({
+    mutationKey: ["workspace", "changeLocation"],
+    mutationFn: changeProjectLocation,
+    onSuccess: (path) => {
+      if (path) queryClient.setQueryData(LOCATION_QUERY_KEY, path);
+    },
+  });
+
+  return { change: () => mutate(), isLoading: isPending };
+}
+
+/** Settings › Project: the hidden datasets and the disk use, read again each time the tab shows. */
+export function useProjectFacts(open: boolean) {
+  const hidden = useQuery<Dataset[]>({
+    queryKey: ["workspace", "hidden"],
+    queryFn: listHiddenDatasets,
+    enabled: open,
+    staleTime: 0,
+  });
+  const disk = useQuery<ProjectDisk>({
+    queryKey: ["workspace", "disk"],
+    queryFn: projectDisk,
+    enabled: open,
+    staleTime: 0,
+  });
+
+  return { hidden: hidden.data, disk: disk.data };
+}
+
+export function useSwitchDataset() {
+  const { mutate, isPending, error } = useSwitch<string>(
+    "switchDataset",
+    switchDataset,
+  );
+
+  return { switchTo: mutate, isLoading: isPending, error };
 }

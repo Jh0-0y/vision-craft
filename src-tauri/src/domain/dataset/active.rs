@@ -60,6 +60,23 @@ pub fn choose(conn: &Connection, id: &str) -> AppResult<Dataset> {
             "the project already uses a dataset".into(),
         ));
     }
+    switch(conn, id)
+}
+
+/// Datasets with data the project keeps hidden (Settings › Project "Hidden Data", UI-62).
+pub fn hidden(conn: &Connection) -> AppResult<Vec<Dataset>> {
+    let current = stored(conn)?;
+    let mut out = Vec::new();
+    for d in super::list(conn)? {
+        if current.as_deref() != Some(d.id.as_str()) && has_data(conn, &d.id)? {
+            out.push(d);
+        }
+    }
+    Ok(out)
+}
+
+/// Switch Data…: use another of the project's datasets from now on. The old one stays hidden.
+pub fn switch(conn: &Connection, id: &str) -> AppResult<Dataset> {
     let Some(d) = super::list(conn)?.into_iter().find(|d| d.id == id) else {
         return Err(AppError::InvalidInput(format!("unknown dataset: {id}")));
     };
@@ -206,6 +223,25 @@ mod tests {
             .query_row("SELECT COUNT(*) FROM images", [], |r| r.get(0))
             .unwrap();
         assert_eq!(images, 2);
+    }
+
+    #[test]
+    fn switch_data_swaps_the_hidden_one_in() {
+        let conn = ws_db();
+        let a = super::super::create(&conn, "a").unwrap();
+        let b = super::super::create(&conn, "b").unwrap();
+        super::super::create(&conn, "empty").unwrap();
+        add_image(&conn, "1", &a.id, false);
+        add_image(&conn, "2", &b.id, false);
+        choose(&conn, &a.id).unwrap();
+        // Only datasets with data count as hidden data; the one in use is not hidden.
+        let ids = |v: Vec<Dataset>| v.into_iter().map(|d| d.id).collect::<Vec<_>>();
+        assert_eq!(ids(hidden(&conn).unwrap()), [b.id.as_str()]);
+        assert!(switch(&conn, "nope").is_err());
+        switch(&conn, &b.id).unwrap();
+        assert_eq!(ready(resolve(&conn, "ws").unwrap()).id, b.id);
+        assert_eq!(ids(hidden(&conn).unwrap()), [a.id.as_str()]);
+        assert_eq!(count(&conn), 3);
     }
 
     /// `VC_WS_COPY=<copy of a real workspace> cargo test real_workspace_copy -- --ignored`:

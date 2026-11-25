@@ -18,7 +18,7 @@ export type ComponentRow = {
   name: string;
   meta: string;
   state: "ok" | "run" | "err" | "off" | "get";
-  /** 0~1 for a download, null for the engine (uv gives lines, not a share). */
+  /** 0~1; null for the engine when the app has no size for it. */
   share: number | null;
   line: string;
   error: string;
@@ -59,8 +59,15 @@ export function useComponentRows(
               : engine.choice.variant === null
                 ? "off"
                 : "get",
-      share: null,
-      line: engineInstall.line || t.install.installing,
+      // uv names only large files, so the share is a floor; it stays under 100% until the
+      // install and the engine check end.
+      share: engine.downloadBytes
+        ? Math.min(0.99, engineInstall.done / engine.downloadBytes)
+        : null,
+      line:
+        engine.downloadBytes && engineInstall.left !== null
+          ? `${t.install.progress(formatBytes(engineInstall.done), formatBytes(engine.downloadBytes))} · ${t.install.left(engineInstall.left)}`
+          : engineInstall.line || t.install.installing,
       error: engineInstall.error
         ? errorMessage(engineInstall.error, t.errors)
         : "",
@@ -107,7 +114,8 @@ export function useComponentRows(
       share: prog && total > 0 ? prog.done / total : 0,
       line:
         prog && total > 0
-          ? t.install.progress(formatBytes(prog.done), formatBytes(total))
+          ? t.install.progress(formatBytes(prog.done), formatBytes(total)) +
+            (prog.left ? ` · ${t.install.left(prog.left)}` : "")
           : "",
       error: failed ? errorMessage(failed, t.errors) : "",
       resume: c.installed === "partial",

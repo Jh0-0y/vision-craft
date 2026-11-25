@@ -15,6 +15,7 @@ import type {
   LocalePref,
   ThemePref,
 } from "@/domain/settings/apis/settings.dto";
+import { type Flag, getFlag, setFlag } from "@/domain/settings/apis/settings";
 import type { AppError } from "@/shared/api/common.dto";
 import type { QueryMutationHandle } from "@/shared/queries";
 
@@ -152,4 +153,21 @@ export function useAutostartUpdate({
   });
 
   return { updateAutostart: mutate, isLoading: isPending };
+}
+
+/** An on/off preference (UI-61) and its setter. */
+export function useFlag(flag: Flag) {
+  const queryClient = useQueryClient();
+  const key = ["settings", "flag", flag];
+  const { data } = useQuery<boolean>({
+    queryKey: key,
+    queryFn: () => getFlag(flag),
+  });
+  const { mutate, isPending } = useMutation<boolean, AppError, boolean>({
+    mutationKey: [...key, "update"],
+    mutationFn: (on) => setFlag({ flag, on }),
+    onSuccess: (on) => queryClient.setQueryData(key, on),
+  });
+
+  return { on: data ?? true, set: mutate, isSaving: isPending };
 }

@@ -11,3 +11,10 @@ export interface RecentProject {
   /** The folder or its DB is gone. */
   missing: boolean;
 }
+
+/** Mirrors `Disk` (workspace/mod.rs): bytes on disk by kind (UI-62). */
+export interface ProjectDisk {
+  images: number;
+  trainingSets: number;
+  runs: number;
+}

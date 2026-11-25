@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 
+import appIcon from "@/assets/appicon/inapp-128.png";
 import styles from "@/domain/settings/components/SettingsScreen.module.css";
 import {
   useAutoUpdate,
@@ -12,16 +13,17 @@ import {
   useUpdateStatus,
 } from "@/domain/updater/queries/updater";
 import Button from "@/shared/components/ui/Button";
-import { Checkbox } from "@/shared/components/ui/Field";
+import { Switch } from "@/shared/components/ui/Field";
+import Icon from "@/shared/components/ui/Icon";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
-import { describeUpdateStatus } from "@/utils/updateStatus";
 
+/** UI-65 (check) and UI-65a (downloaded, Restart to Update). */
 export default function UpdatesTab() {
   // hooks
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
 
   // queries
-  const { data: version } = useQuery<string>({
+  const { data: version = "" } = useQuery<string>({
     queryKey: ["updater", "version"],
     queryFn: getAppVersion,
     staleTime: Infinity,
@@ -32,43 +34,88 @@ export default function UpdatesTab() {
   const { autoUpdate } = useAutoUpdate();
   const { updateAutoUpdate, isLoading: isSavingAuto } = useAutoUpdateUpdate();
 
-  const u = t.updates;
+  const s = t.settings;
+  const icon = <img src={appIcon} alt="" width={40} height={40} />;
+  const at = (ms: number) =>
+    new Date(ms).toLocaleTimeString(locale, {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
 
   return (
     <>
-      <div className={styles.row}>
-        <span>{u.auto}</span>
-        <div className={styles.value}>
-          <Checkbox
-            label={u.autoNote}
-            checked={autoUpdate}
-            disabled={isSavingAuto}
-            onChange={(e) => updateAutoUpdate(e.target.checked)}
-          />
-        </div>
-      </div>
-      <div className={styles.row}>
-        <span>{u.currentVersion}</span>
-        <div className={styles.value}>
-          <span data-selectable>{version ?? " "}</span>
-          <div className={styles.card}>
-            <span role="status">{describeUpdateStatus(status, u)}</span>
-            {status.status === "ready" && (
+      {status.status === "ready" ? (
+        <div className={`${styles.upd} ${styles.upd2}`}>
+          {icon}
+          <div className={styles.us2} role="status">
+            <span>
+              {s.readyText(status.version)}{" "}
+              <span className={styles.muted}>{s.nowVersion(version)}</span>
+            </span>
+            <div className={styles.ua}>
               <Button
                 variant="primary"
-                icon="download"
-                disabled={isInstalling}
+                icon="refresh"
+                busy={isInstalling}
                 onClick={installUpdate}
               >
-                {u.restart}
+                {t.updates.restart}
               </Button>
-            )}
+            </div>
           </div>
-          <Button disabled={status.status === "checking"} onClick={checkUpdate}>
-            {u.check}
+        </div>
+      ) : (
+        <div className={styles.upd}>
+          {icon}
+          <span className={styles.us} role="status">
+            {status.status === "checking" && (
+              <>
+                <i className={styles.spinner} aria-hidden="true" />
+                {`VisionCraft ${version}`}
+              </>
+            )}
+            {status.status === "upToDate" && (
+              <>
+                <span className={styles.ok}>
+                  <Icon name="check-circle" size="md" />
+                </span>
+                {s.upToDate(version)}
+                <span className={styles.muted}>
+                  {s.checkedAt(at(status.checkedAt))}
+                </span>
+              </>
+            )}
+            {status.status === "failed" && (
+              <>
+                <span className={styles.ei}>
+                  <Icon name="alert-circle" size="md" />
+                </span>
+                {s.checkFailed}
+              </>
+            )}
+            {status.status === "idle" && (
+              <>
+                {`VisionCraft ${version}`}
+                <span className={styles.muted}>{t.updates.idle}</span>
+              </>
+            )}
+          </span>
+          <Button
+            variant="primary"
+            disabled={status.status === "checking"}
+            onClick={checkUpdate}
+          >
+            {status.status === "failed" ? t.install.retry : s.checkNow}
           </Button>
         </div>
-      </div>
+      )}
+      <hr className={styles.hr} />
+      <Switch
+        label={s.autoCheck}
+        checked={autoUpdate}
+        disabled={isSavingAuto}
+        onChange={updateAutoUpdate}
+      />
     </>
   );
 }

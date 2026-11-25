@@ -291,6 +291,7 @@ export default function DatasetsScreen({
       },
       [t, notify],
     ),
+    engine?.downloadBytes,
   );
   const engineReady = !!engine?.installed && !engine.updateNeeded;
   /** UI-49·50 Run: the engine first, then another job on the GPU. */

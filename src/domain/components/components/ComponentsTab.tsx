@@ -1,0 +1,349 @@
+import { useState } from "react";
+
+import type { ComponentState } from "@/domain/components/apis/components.dto";
+import {
+  type ComponentRow,
+  type Downloads,
+  useComponentRows,
+} from "@/domain/components/queries/componentRows";
+import {
+  useDeleteComponent,
+  useDownloads,
+} from "@/domain/components/queries/components";
+import type { EngineStatus } from "@/domain/engine/apis/engine.dto";
+import {
+  useDeleteEngine,
+  useEngineInstall,
+  useEngineStatus,
+} from "@/domain/engine/queries/engine";
+import styles from "@/domain/settings/components/SettingsScreen.module.css";
+import Button from "@/shared/components/ui/Button";
+import { Badge } from "@/shared/components/ui/Chip";
+import Dialog from "@/shared/components/ui/Dialog";
+import { ProgressBar } from "@/shared/components/ui/Feedback";
+import Icon from "@/shared/components/ui/Icon";
+import { useI18n } from "@/shared/providers/i18n/I18nProvider";
+import { formatBytes } from "@/utils/bytes";
+import { errorMessage } from "@/utils/errorMessage";
+import { byFamily } from "@/utils/weights";
+
+const SIZES = ["n", "s", "m", "l", "x"] as const;
+
+/** UI-64 (and 64a on Windows with NVIDIA): the engine, FFmpeg and the start weights. */
+export default function ComponentsTab() {
+  const { t } = useI18n();
+  const { engine } = useEngineStatus();
+
+  if (!engine) {
+    return (
+      <span className={styles.load} aria-label={t.install.installing}>
+        <i className={styles.spinner} />
+      </span>
+    );
+  }
+  return <Cards engine={engine} />;
+}
+
+type Confirm = { kind: "remove"; row: ComponentRow; meta: string } | "gpu";
+
+function Cards({ engine }: Readonly<{ engine: EngineStatus }>) {
+  // hooks
+  const { t } = useI18n();
+  const s = t.settings;
+
+  // state
+  const [confirm, setConfirm] = useState<Confirm | null>(null);
+
+  // queries: install and download events reach every window, so this one follows the main
+  // window's too; it sends no notifications (the main window does).
+  const engineInstall = useEngineInstall(undefined, engine.downloadBytes);
+  const downloads = useDownloads();
+  const { rows, components } = useComponentRows(
+    engine,
+    engineInstall,
+    downloads,
+  );
+  const { remove: removeEngine } = useDeleteEngine();
+  const { remove: removeComponent } = useDeleteComponent();
+
+  const { choice, installed } = engine;
+  const variant = installed?.variant ?? choice.variant;
+  const build =
+    variant === "mac-arm64"
+      ? s.macBuild
+      : variant === "win-cuda"
+        ? s.gpuBuild
+        : s.cpuBuild;
+  const busy = engine.installing || engineInstall.line !== null;
+  const canSwitch =
+    !busy && choice.variant === "win-cuda" && installed?.variant === "win-cpu";
+  const oldDriver =
+    choice.reason === "old-driver" && installed?.variant === "win-cpu";
+  const gpuSize = engine.downloadBytes ? formatBytes(engine.downloadBytes) : "";
+  const engineSize = installed ? formatBytes(engine.diskBytes) : gpuSize;
+
+  const cards = rows.filter((r) => r.key === "engine" || r.name === "FFmpeg");
+  const ffmpeg = components.find((c) => c.kind === "ffmpeg");
+  const weights = components.filter((c) => c.kind === "weight");
+
+  return (
+    <>
+      <ul className={styles.comps}>
+        {cards.map((r) => {
+          const isEngine = r.key === "engine";
+          const meta = isEngine
+            ? [build, engineSize].filter(Boolean).join(" · ")
+            : ffmpeg && ffmpeg.bytes > 0
+              ? formatBytes(ffmpeg.bytes)
+              : "";
+          return (
+            <li key={r.key} className={styles.comp}>
+              <span className={r.state === "err" ? styles.err : undefined}>
+                <Icon name={r.state === "err" ? "alert-circle" : r.icon} />
+              </span>
+              <span className={styles.name}>
+                <b>{r.name}</b>
+                <span className={styles.meta}>
+                  {meta}
+                  {isEngine && canSwitch && (
+                    <>
+                      {" · "}
+                      <span className={styles.acc}>{s.gpuAvailable}</span>
+                    </>
+                  )}
+                </span>
+              </span>
+              <span className={styles.side}>
+                {r.state === "ok" && (
+                  <>
+                    <Badge tone="ok">
+                      <Icon name="check" size="sm" />
+                      {s.installed}
+                    </Badge>
+                    {isEngine && (canSwitch || oldDriver) && (
+                      <Button
+                        variant="primary"
+                        disabled={!canSwitch}
+                        onClick={() => setConfirm("gpu")}
+                      >
+                        {s.switchGpu}
+                      </Button>
+                    )}
+                    <Button
+                      variant="plain"
+                      onClick={() =>
+                        setConfirm({ kind: "remove", row: r, meta })
+                      }
+                    >
+                      {s.remove}
+                    </Button>
+                  </>
+                )}
+                {r.state === "get" && (
+                  <>
+                    <Badge tone="warn">
+                      {isEngine && engine.updateNeeded
+                        ? t.install.updateNeededChip
+                        : s.needed}
+                    </Badge>
+                    <Button variant="primary" icon="download" onClick={r.get}>
+                      {r.resume ? t.install.resume : s.get}
+                    </Button>
+                  </>
+                )}
+                {r.state === "run" && (
+                  <Button onClick={r.cancel}>{t.install.cancel}</Button>
+                )}
+                {r.state === "err" && (
+                  <Button icon="refresh" onClick={r.get}>
+                    {t.install.retry}
+                  </Button>
+                )}
+                {r.state === "off" && (
+                  <span className={styles.muted}>{t.install.comingSoon}</span>
+                )}
+              </span>
+              {r.state === "run" && (
+                <div className={styles.prog}>
+                  {r.share === null ? (
+                    <i className={styles.spinner} aria-label={r.name} />
+                  ) : (
+                    <ProgressBar value={r.share} max={1} label={r.name} />
+                  )}
+                  <span className={styles.n}>
+                    {r.share === null ? "" : `${Math.round(r.share * 100)}%`}
+                  </span>
+                  <span className={styles.meta}>{r.line}</span>
+                </div>
+              )}
+              {r.state === "err" && (
+                <div className={styles.errl} role="alert">
+                  <Icon name="alert-circle" size="sm" />
+                  {r.error}
+                </div>
+              )}
+              {isEngine && r.state === "ok" && oldDriver && (
+                <div className={styles.warnl}>
+                  <Icon name="alert-triangle" size="sm" />
+                  {s.oldDriver}
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {weights.length > 0 && (
+        <>
+          <h4 className={styles.h}>{s.startWeights}</h4>
+          <Weights weights={weights} downloads={downloads} />
+        </>
+      )}
+      {confirm === "gpu" && (
+        <Dialog
+          kind="alert"
+          title={s.switchGpuTitle}
+          description={s.switchGpuBody(gpuSize)}
+          onClose={() => setConfirm(null)}
+          footer={
+            <>
+              <Button onClick={() => setConfirm(null)}>
+                {t.install.cancel}
+              </Button>
+              <Button
+                variant="primary"
+                onClick={() => {
+                  engineInstall.install("win-cuda");
+                  setConfirm(null);
+                }}
+              >
+                {gpuSize ? s.switchGpuConfirm(gpuSize) : s.switchGpu}
+              </Button>
+            </>
+          }
+        />
+      )}
+      {confirm && confirm !== "gpu" && (
+        <Dialog
+          kind="alert"
+          title={
+            confirm.row.key === "engine"
+              ? s.removeEngineTitle
+              : s.removeFfmpegTitle
+          }
+          description={[confirm.row.name, confirm.meta]
+            .filter(Boolean)
+            .join(" · ")}
+          onClose={() => setConfirm(null)}
+          footer={
+            <>
+              <Button onClick={() => setConfirm(null)}>
+                {t.install.cancel}
+              </Button>
+              <Button
+                variant="destructive"
+                onClick={() => {
+                  if (confirm.row.key === "engine") removeEngine();
+                  else removeComponent(confirm.row.key);
+                  setConfirm(null);
+                }}
+              >
+                {s.removeConfirm}
+              </Button>
+            </>
+          }
+        />
+      )}
+    </>
+  );
+}
+
+/** Start weights: a family per row, n s m l x across; a cell is ✓, a download or Get. */
+function Weights({
+  weights,
+  downloads,
+}: Readonly<{ weights: ComponentState[]; downloads: Downloads }>) {
+  const { t } = useI18n();
+  const s = t.settings;
+  const failed = weights.filter((w) => downloads.failed[w.name]);
+
+  return (
+    <>
+      <div className={styles.wg} role="table" aria-label={s.startWeights}>
+        <span role="columnheader" />
+        {SIZES.map((z) => (
+          <span key={z} role="columnheader" className={styles.wh}>
+            {z}
+          </span>
+        ))}
+        {byFamily(weights).map(([family, ws]) => (
+          <div key={family} role="row" style={{ display: "contents" }}>
+            <span role="rowheader" className={styles.wf}>
+              {family}
+            </span>
+            {SIZES.map((z) => {
+              const w = ws.find((x) => x.name.endsWith(z));
+              return (
+                <span key={z} role="cell" className={styles.wc}>
+                  {w && <WeightCell w={w} downloads={downloads} />}
+                </span>
+              );
+            })}
+          </div>
+        ))}
+      </div>
+      {failed.map((w) => (
+        <div key={w.name} className={styles.errl} role="alert">
+          <Icon name="alert-circle" size="sm" />
+          {s.weightFailed(
+            w.name,
+            errorMessage(downloads.failed[w.name], t.errors),
+          )}
+        </div>
+      ))}
+    </>
+  );
+}
+
+function WeightCell({
+  w,
+  downloads,
+}: Readonly<{ w: ComponentState; downloads: Downloads }>) {
+  const { t } = useI18n();
+  const prog = downloads.progress[w.name];
+
+  if (w.installed === "yes") {
+    return (
+      <span
+        className={styles.ok}
+        role="img"
+        aria-label={`${w.name} ${t.settings.installed}`}
+      >
+        <Icon name="check-circle" size="md" />
+      </span>
+    );
+  }
+  if (prog) {
+    const total = prog.total || w.bytes;
+    const share = total > 0 ? prog.done / total : 0;
+    return (
+      <span className={styles.wp}>
+        <ProgressBar value={share} max={1} label={w.name} />
+        {`${Math.round(share * 100)}%`}
+      </span>
+    );
+  }
+  const failed = !!downloads.failed[w.name];
+  return (
+    <Button
+      icon={failed ? "refresh" : undefined}
+      aria-label={`${failed ? t.install.retry : t.settings.get} ${w.name}`}
+      onClick={() => downloads.download(w.name)}
+    >
+      {failed
+        ? t.install.retry
+        : w.installed === "partial"
+          ? t.install.resume
+          : t.settings.get}
+    </Button>
+  );
+}

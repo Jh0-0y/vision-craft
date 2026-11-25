@@ -1,15 +1,85 @@
 /** Base dictionary. Every other locale is typed `Dict`, so a missing key fails `yarn typecheck`. */
 export const en = {
   settings: {
-    languageNote: "Menus and screens switch right away. No restart needed.",
+    languageHelp:
+      "Korean (default) or English. In Korean, confusing technical terms (like mAP50-95, Epoch, YOLO) stay in English. Choose English to see everything in English.",
     title: "Settings",
-    tabs: { general: "General", workspace: "Workspace", updates: "Updates" },
-    theme: "Theme",
+    tabs: {
+      general: "General",
+      project: "Project",
+      device: "Device",
+      components: "Components",
+      updates: "Updates",
+      about: "About",
+    },
+    theme: "Appearance",
     language: "Language",
-    launchAtLogin: "Launch at login",
+    defaultTag: "(default)",
+    launchAtLogin: "Launch at Login",
+    notifyFinish: "Notify When Tasks Finish",
+    notifyFinishHelp:
+      "An OS notification when training, auto-label, import, frame extraction or a download ends or fails. Not sent while the app window is in front (the toast is enough).",
+    openLast: "Open the Last Project at Launch",
     system: "System",
     light: "Light",
     dark: "Dark",
+    thisProject: "This Project",
+    reveal: "Reveal in Finder",
+    revealWin: "Show in Explorer",
+    newLocation: "New Projects Location",
+    change: "Change…",
+    locationHelp:
+      "Avoid sync folders (iCloud Drive, Dropbox) and network drives.",
+    hiddenData: "Hidden Data",
+    hiddenNone: "No other data in this folder.",
+    hiddenSome: (n: number, name: string, images: number) =>
+      n === 1
+        ? `1 older set of data hidden in this folder (${name} · ${images} images).`
+        : `${n} older sets of data hidden in this folder.`,
+    switchData: "Switch Data…",
+    switchTitle: "Switch Data",
+    switchBody:
+      "The project uses one set of data. The one you leave stays in the folder, hidden.",
+    current: "(in use)",
+    disk: "Disk",
+    diskImages: "Images",
+    diskSets: "Training Sets",
+    diskRuns: "Training records",
+    device: "Training Device",
+    deviceHelp:
+      "Start Training can also use the CPU. With an NVIDIA GPU, Components offers the switch to the CUDA build.",
+    noEngine: "Without the Training Engine the device can't be read.",
+    toComponents: "Components",
+    oldMacos: "The training engine runs on macOS 15 or later.",
+    cpuOnly: "This GPU can't be used, so training runs on the CPU.",
+    installed: "Installed",
+    needed: "Needed",
+    get: "Get",
+    remove: "Remove…",
+    removeConfirm: "Remove",
+    removeEngineTitle: "Training won't work after removing it",
+    removeFfmpegTitle: "Videos can't be imported after removing it",
+    startWeights: "Start Weights",
+    cpuBuild: "CPU build",
+    gpuBuild: "GPU build",
+    macBuild: "Mac build",
+    gpuAvailable: "The GPU can be used",
+    switchGpu: "Switch to GPU Build…",
+    switchGpuTitle: "Switch to the GPU build?",
+    switchGpuBody: (size: string) =>
+      `An NVIDIA driver (580 or later) was found. This downloads PyTorch for the GPU (${size}) and removes the CPU build when done. Training can't run while it downloads.`,
+    switchGpuConfirm: (size: string) => `Switch · ${size}`,
+    oldDriver: "Needs NVIDIA driver 580 or later · continuing on the CPU build",
+    weightFailed: (name: string, why: string) => `${name} · ${why}`,
+    checkNow: "Check Now",
+    upToDate: (v: string) => `VisionCraft ${v} · Up to date`,
+    checkedAt: (time: string) => `(checked ${time})`,
+    checkFailed: "Couldn't check. Check your internet connection.",
+    readyText: (v: string) =>
+      `VisionCraft ${v} is downloaded. It takes effect after a restart.`,
+    nowVersion: (v: string) => `(now ${v})`,
+    autoCheck: "Check for Updates Automatically",
+    version: (v: string) => `Version ${v}`,
   },
   updates: {
     currentVersion: "Current version",
@@ -75,6 +145,7 @@ export const en = {
       "With YOLO Folder, Import Labeled Data opens after the project is made.",
     cancel: "Cancel",
     create: "Create Project",
+    pickLater: "To change it later: Settings › Project",
     pickTitle: (n: number) => `This folder has ${n} sets of data`,
     pickBody:
       "A project now uses one set of data. Choose the one to use. The others are hidden, not deleted.",
@@ -766,6 +837,8 @@ export const en = {
     updateSize: (download: string, used: string) =>
       `${download} to download · ${used} used now`,
     progress: (done: string, total: string) => `${done} of ${total}`,
+    left: (s: number) =>
+      s < 60 ? `about ${s} s left` : `about ${Math.round(s / 60)} min left`,
     resumeNote: (done: string, total: string) =>
       `Resumes from where it stopped (${done} of ${total}).`,
     fitsMac: "Build for this Mac",

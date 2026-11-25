@@ -159,7 +159,12 @@ fn is_empty_dir(dir: &Path) -> AppResult<bool> {
     Ok(true)
 }
 
+/// The project to open at launch: none while "Open the Last Project at Launch" is off (UI-61).
 pub fn last_path(app_db: &Connection) -> AppResult<Option<PathBuf>> {
+    use crate::domain::settings::{Flag, flag};
+    if !flag(app_db, Flag::OpenLastProject)? {
+        return Ok(None);
+    }
     Ok(app_settings::get(app_db, LAST_PATH_KEY)?.map(PathBuf::from))
 }
 
@@ -209,6 +214,38 @@ fn recent_paths(app_db: &Connection) -> AppResult<Vec<String>> {
     Ok(app_settings::get(app_db, RECENT_KEY)?
         .and_then(|v| serde_json::from_str(&v).ok())
         .unwrap_or_default())
+}
+
+/// Bytes on disk by kind (UI-62 Disk).
+#[derive(Debug, serde::Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Disk {
+    pub images: u64,
+    pub training_sets: u64,
+    pub runs: u64,
+}
+
+pub fn disk(root: &Path) -> Disk {
+    Disk {
+        images: tree_bytes(&root.join(MEDIA_DIR)),
+        training_sets: tree_bytes(&root.join("training-sets")),
+        runs: tree_bytes(&root.join("runs")),
+    }
+}
+
+/// Sum of file sizes under `dir`; symlinks are not followed, unreadable parts count as 0.
+fn tree_bytes(dir: &Path) -> u64 {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    entries
+        .flatten()
+        .map(|e| match e.file_type() {
+            Ok(t) if t.is_dir() => tree_bytes(&e.path()),
+            Ok(t) if t.is_file() => e.metadata().map_or(0, |m| m.len()),
+            _ => 0,
+        })
+        .sum()
 }
 
 /// Status for the screen. With no workspace open, retries the remembered path so a
@@ -302,6 +339,44 @@ mod tests {
 
     fn app_db() -> Connection {
         db::open_in_memory().unwrap()
+    }
+
+    #[test]
+    fn disk_sums_each_kind() {
+        let dir = tempfile::tempdir().unwrap();
+        let r = dir.path();
+        std::fs::create_dir_all(r.join("media/d/sub")).unwrap();
+        std::fs::write(r.join("media/d/a.png"), [0u8; 10]).unwrap();
+        std::fs::write(r.join("media/d/sub/b.png"), [0u8; 5]).unwrap();
+        std::fs::create_dir_all(r.join("runs/x")).unwrap();
+        std::fs::write(r.join("runs/x/best.pt"), [0u8; 7]).unwrap();
+        assert_eq!(
+            disk(r),
+            Disk {
+                images: 15,
+                training_sets: 0,
+                runs: 7
+            }
+        );
+    }
+
+    #[test]
+    fn launch_skips_the_last_project_when_turned_off() {
+        let db = app_db();
+        let dir = tempfile::tempdir().unwrap();
+        activate(&db, &RwLock::new(None), open_or_create(dir.path()).unwrap()).unwrap();
+        assert!(last_path(&db).unwrap().is_some());
+        crate::domain::settings::set_flag(
+            &db,
+            crate::domain::settings::Flag::OpenLastProject,
+            false,
+        )
+        .unwrap();
+        assert!(last_path(&db).unwrap().is_none());
+        assert!(matches!(
+            status(&db, &RwLock::new(None)).unwrap(),
+            WorkspaceStatus::None
+        ));
     }
 
     #[test]

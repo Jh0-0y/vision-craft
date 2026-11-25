@@ -54,6 +54,34 @@ pub fn set_auto_update(conn: &Connection, enabled: bool) -> AppResult<bool> {
     Ok(enabled)
 }
 
+/// On/off preferences the settings window shows as switches (UI-61). A missing row means on.
+#[derive(Debug, Clone, Copy, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Flag {
+    /// OS notification when a long task ends (UI-61 "Notify When Tasks Finish").
+    NotifyFinish,
+    /// Reopen the last project at launch (UI-61 "Open the Last Project at Launch").
+    OpenLastProject,
+}
+
+impl Flag {
+    fn key(self) -> &'static str {
+        match self {
+            Flag::NotifyFinish => "notify_finish",
+            Flag::OpenLastProject => "open_last_project",
+        }
+    }
+}
+
+pub fn flag(conn: &Connection, f: Flag) -> AppResult<bool> {
+    Ok(repository::get(conn, f.key())?.is_none_or(|v| v != "false"))
+}
+
+pub fn set_flag(conn: &Connection, f: Flag, on: bool) -> AppResult<bool> {
+    repository::set(conn, f.key(), if on { "true" } else { "false" })?;
+    Ok(on)
+}
+
 /// True only the first time it is asked: the main window closed to the tray once (W5).
 pub fn take_first_close(conn: &Connection) -> AppResult<bool> {
     if repository::get(conn, "closed_to_tray")?.is_some() {
@@ -67,6 +95,15 @@ pub fn take_first_close(conn: &Connection) -> AppResult<bool> {
 mod tests {
     use super::*;
     use crate::shared::{db, error::AppError};
+
+    #[test]
+    fn flags_default_on_and_keep_what_was_set() {
+        let conn = db::open_in_memory().unwrap();
+        assert!(flag(&conn, Flag::NotifyFinish).unwrap());
+        set_flag(&conn, Flag::NotifyFinish, false).unwrap();
+        assert!(!flag(&conn, Flag::NotifyFinish).unwrap());
+        assert!(flag(&conn, Flag::OpenLastProject).unwrap());
+    }
 
     #[test]
     fn first_close_is_told_once() {

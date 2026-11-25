@@ -2,6 +2,8 @@
 
 use super::{Recent, WorkspaceStatus};
 use crate::app::state::AppState;
+use crate::domain::dataset::{Dataset, active};
+use crate::domain::settings::repository as app_settings;
 use crate::shared::error::{AppError, AppResult};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -72,14 +74,58 @@ pub fn new_project(app: AppHandle, location: String, name: String) -> AppResult<
     switch(&app, super::create_project(Path::new(&location), &name)?)
 }
 
-/// New Project's default Location: `~/VisionCraft`.
+/// App DB key: Settings › Project "New Projects Location" (UI-62).
+const LOCATION_KEY: &str = "project_location";
+
+/// New Project's default Location: the one set in Settings, else `~/VisionCraft`.
 #[tauri::command]
-pub fn project_location(app: AppHandle) -> AppResult<String> {
+pub fn project_location(app: AppHandle, state: State<AppState>) -> AppResult<String> {
+    if let Some(p) = app_settings::get(&state.db.lock().unwrap(), LOCATION_KEY)? {
+        return Ok(p);
+    }
     let home = app
         .path()
         .home_dir()
         .map_err(|e| AppError::InvalidInput(e.to_string()))?;
     Ok(home.join("VisionCraft").to_string_lossy().into_owned())
+}
+
+/// Settings › Project "Change…": picks and keeps the New Projects Location. `None` when cancelled.
+#[tauri::command]
+pub async fn change_project_location(app: AppHandle) -> AppResult<Option<String>> {
+    let Some(dir) = pick_folder(&app) else {
+        return Ok(None);
+    };
+    let path = dir.to_string_lossy().into_owned();
+    let state = app.state::<AppState>();
+    app_settings::set(&state.db.lock().unwrap(), LOCATION_KEY, &path)?;
+    Ok(Some(path))
+}
+
+/// Settings › Project "Hidden Data": the project's other datasets that hold data (ADR-012).
+#[tauri::command]
+pub fn list_hidden_datasets(state: State<AppState>) -> AppResult<Vec<Dataset>> {
+    super::with_conn(&state.workspace, |_, c| active::hidden(c))
+}
+
+/// Switch Data…: use another dataset, then reopen the project so every window starts fresh
+/// (a new session, like opening a project). Refused while a job or an import runs.
+#[tauri::command]
+pub fn switch_dataset(app: AppHandle, id: String) -> AppResult<WorkspaceStatus> {
+    refuse_busy(&app)?;
+    let state = app.state::<AppState>();
+    let root = super::with_conn(&state.workspace, |ws, c| {
+        active::switch(c, &id)?;
+        Ok(ws.root.clone())
+    })?;
+    switch(&app, super::open_existing(&root)?)
+}
+
+/// Settings › Project "Disk": bytes under the project's images, training sets and runs.
+#[tauri::command]
+pub fn project_disk(state: State<AppState>) -> AppResult<super::Disk> {
+    let root = super::with_conn(&state.workspace, |ws, _| Ok(ws.root.clone()))?;
+    Ok(super::disk(&root))
 }
 
 /// New Project's Choose…: a folder to make the project in. `None` when cancelled.

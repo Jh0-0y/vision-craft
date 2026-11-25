@@ -1,6 +1,6 @@
 //! Thin Tauri adapters over the settings domain API.
 
-use super::{LocalePref, Theme};
+use super::{Flag, LocalePref, Theme};
 use crate::app::state::AppState;
 use crate::shared::error::AppResult;
 use tauri::{AppHandle, Emitter, State};
@@ -50,4 +50,14 @@ pub fn set_locale(app: AppHandle, state: State<AppState>, locale: String) -> App
     crate::app::window::refresh_titles(&app);
     let _ = app.emit(LOCALE_CHANGED, locale);
     Ok(locale)
+}
+
+#[tauri::command]
+pub fn get_flag(state: State<AppState>, flag: Flag) -> AppResult<bool> {
+    super::flag(&state.db.lock().unwrap(), flag)
+}
+
+#[tauri::command]
+pub fn set_flag(state: State<AppState>, flag: Flag, on: bool) -> AppResult<bool> {
+    super::set_flag(&state.db.lock().unwrap(), flag, on)
 }

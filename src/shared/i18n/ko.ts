@@ -2,16 +2,85 @@ import type { Dict } from "@/shared/i18n/en";
 
 export const ko: Dict = {
   settings: {
-    languageNote:
-      "바꾸면 메뉴와 화면 글이 모두 바뀝니다. 다시 시작하지 않아도 됩니다.",
+    languageHelp:
+      "고를 것: 한국어(기본) · English. 한국어에서도 헷갈리는 기술 용어(예: mAP50-95, Epoch, YOLO)는 영어로 둡니다. 전부 영어로 보려면 English",
     title: "설정",
-    tabs: { general: "일반", workspace: "작업 폴더", updates: "업데이트" },
-    theme: "테마",
+    tabs: {
+      general: "일반",
+      project: "프로젝트",
+      device: "장치",
+      components: "구성 요소",
+      updates: "업데이트",
+      about: "정보",
+    },
+    theme: "모양",
     language: "언어",
+    defaultTag: "(기본)",
     launchAtLogin: "로그인 시 자동 실행",
+    notifyFinish: "작업이 끝나면 알림",
+    notifyFinishHelp:
+      "학습·오토라벨·가져오기·프레임 추출·받기가 끝나거나 실패하면 OS 알림. 앱 창이 앞에 있으면 보내지 않음(토스트로 충분)",
+    openLast: "켤 때 마지막 프로젝트 열기",
     system: "시스템",
     light: "밝게",
     dark: "어둡게",
+    thisProject: "이 프로젝트",
+    reveal: "Finder에서 보기",
+    revealWin: "탐색기에서 보기",
+    newLocation: "새 프로젝트 위치",
+    change: "바꾸기…",
+    locationHelp:
+      "동기화 폴더(iCloud Drive·Dropbox)나 네트워크 드라이브는 피하세요.",
+    hiddenData: "숨긴 데이터",
+    hiddenNone: "이 폴더에 다른 데이터가 없습니다.",
+    hiddenSome: (n: number, name: string, images: number) =>
+      n === 1
+        ? `이 폴더에 숨긴 옛 데이터 1개(${name} · ${images}장).`
+        : `이 폴더에 숨긴 옛 데이터 ${n}개.`,
+    switchData: "데이터 바꾸기…",
+    switchTitle: "데이터 바꾸기",
+    switchBody:
+      "프로젝트는 데이터 하나를 씁니다. 지금 데이터는 지우지 않고 폴더에 숨겨 둡니다.",
+    current: "(쓰는 중)",
+    disk: "디스크",
+    diskImages: "이미지",
+    diskSets: "학습 데이터",
+    diskRuns: "학습 기록",
+    device: "학습 장치",
+    deviceHelp:
+      "학습을 시작할 때 CPU를 고를 수도 있습니다. NVIDIA GPU가 있으면 구성 요소에서 GPU 빌드로 바꿀 수 있습니다.",
+    noEngine: "학습 엔진이 없으면 장치를 읽을 수 없습니다",
+    toComponents: "구성 요소",
+    oldMacos: "학습 엔진은 macOS 15 이상에서 돕니다",
+    cpuOnly: "이 GPU는 쓸 수 없어 CPU로 돕니다",
+    installed: "설치됨",
+    needed: "필요",
+    get: "받기",
+    remove: "지우기…",
+    removeConfirm: "지우기",
+    removeEngineTitle: "지우면 학습할 수 없습니다",
+    removeFfmpegTitle: "지우면 동영상을 넣을 수 없습니다",
+    startWeights: "시작 가중치",
+    cpuBuild: "CPU 빌드",
+    gpuBuild: "GPU 빌드",
+    macBuild: "Mac 빌드",
+    gpuAvailable: "GPU를 쓸 수 있습니다",
+    switchGpu: "GPU 빌드로 바꾸기…",
+    switchGpuTitle: "GPU 빌드로 바꿀까요?",
+    switchGpuBody: (size: string) =>
+      `NVIDIA 드라이버(580 이상)를 찾았습니다. GPU용 PyTorch(${size})를 받고, 끝나면 CPU 빌드를 지웁니다. 받는 동안 학습은 할 수 없습니다.`,
+    switchGpuConfirm: (size: string) => `바꾸기 · ${size}`,
+    oldDriver: "NVIDIA 드라이버 580 이상이 필요합니다 · CPU 빌드로 계속",
+    weightFailed: (name: string, why: string) => `${name} · ${why}`,
+    checkNow: "지금 확인",
+    upToDate: (v: string) => `VisionCraft ${v} · 최신입니다`,
+    checkedAt: (time: string) => `(${time} 확인)`,
+    checkFailed: "확인하지 못했습니다. 인터넷 연결을 확인하세요",
+    readyText: (v: string) =>
+      `VisionCraft ${v}을 받아 두었습니다. 다시 시작하면 바뀝니다.`,
+    nowVersion: (v: string) => `(지금 ${v})`,
+    autoCheck: "자동으로 업데이트 확인",
+    version: (v: string) => `버전 ${v}`,
   },
   updates: {
     currentVersion: "지금 버전",
@@ -74,6 +143,7 @@ export const ko: Dict = {
     yoloHelp: "YOLO 폴더를 고르면 만든 뒤 라벨링된 데이터 넣기가 열립니다.",
     cancel: "취소",
     create: "프로젝트 만들기",
+    pickLater: "나중에 바꾸려면 설정 › 프로젝트",
     pickTitle: (n: number) => `이 폴더에는 데이터가 ${n}개 있습니다`,
     pickBody:
       "이제 프로젝트 하나에 데이터 하나를 씁니다. 쓸 것을 고르세요. 나머지는 지우지 않고 숨깁니다.",
@@ -745,6 +815,8 @@ export const ko: Dict = {
     updateSize: (download: string, used: string) =>
       `받기 ${download} · 지금 ${used} 사용`,
     progress: (done: string, total: string) => `${total} 중 ${done}`,
+    left: (s: number) =>
+      s < 60 ? `약 ${s}초 남음` : `약 ${Math.round(s / 60)}분 남음`,
     resumeNote: (done: string, total: string) =>
       `받은 곳부터 이어서 받습니다(${total} 중 ${done}).`,
     fitsMac: "이 Mac에 맞는 종류",

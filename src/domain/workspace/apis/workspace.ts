@@ -1,4 +1,6 @@
+import type { Dataset } from "@/domain/dataset/apis/dataset.dto";
 import type {
+  ProjectDisk,
   RecentProject,
   WorkspaceStatus,
 } from "@/domain/workspace/apis/workspace.dto";
@@ -31,7 +33,7 @@ export async function newProject({
   return call<WorkspaceStatus>("new_project", { location, name });
 }
 
-/** New Project's default Location (`~/VisionCraft`). */
+/** New Project's default Location: the one set in Settings, else `~/VisionCraft`. */
 export async function projectLocation() {
   return call<string>("project_location");
 }
@@ -51,4 +53,23 @@ export async function forgetRecentProject(path: string) {
 
 export async function revealProject() {
   return call<null>("reveal_project");
+}
+
+/** Settings › Project "Change…": picks and keeps the New Projects Location. `null` when cancelled. */
+export async function changeProjectLocation() {
+  return call<string | null>("change_project_location");
+}
+
+/** The project's other datasets that hold data (hidden, ADR-012). */
+export async function listHiddenDatasets() {
+  return call<Dataset[]>("list_hidden_datasets");
+}
+
+/** Use another dataset; the project reopens (a new session) in every window. */
+export async function switchDataset(id: string) {
+  return call<WorkspaceStatus>("switch_dataset", { id });
+}
+
+export async function projectDisk() {
+  return call<ProjectDisk>("project_disk");
 }
