@@ -125,6 +125,9 @@
   flex: 1;
   min-height: 0;
   grid-template-columns: repeat(auto-fill, minmax(var(--thumb-min), 1fr));
+  /* Cells clip (overflow: hidden), so `auto` rows may shrink to 0 once rows outgrow the
+     height: WebKit drew every cell as a 2 px dashed line (H3). */
+  grid-auto-rows: max-content;
   align-content: start;
   gap: var(--space-3);
   padding: var(--space-4);
