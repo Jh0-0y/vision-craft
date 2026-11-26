@@ -13,9 +13,10 @@ pub mod thumbs;
 use crate::app::state::AppState;
 use crate::domain::workspace::{self, MEDIA_DIR, Slot};
 use crate::shared::error::{AppError, AppResult};
+use std::collections::VecDeque;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::sync::{Condvar, Mutex};
+use std::sync::Mutex;
 use tauri::http::{Method, Request, Response, StatusCode, header};
 use tauri::{Manager, Runtime, UriSchemeContext, UriSchemeResponder};
 
@@ -27,7 +28,7 @@ const RANGE_CAP: u64 = 8 << 20;
 /// Image imports refuse bigger files so every stored image shows whole.
 pub const FULL_CAP: u64 = 64 << 20;
 const MAX_ACTIVE: usize = 32;
-/// Requests waiting for one of the `MAX_ACTIVE` slots; past this they get 503.
+/// Requests queued for one of the `MAX_ACTIVE` slots (holding no thread); past this they get 503.
 const MAX_WAITING: usize = 4096;
 
 /// The app's own origin, for canvas pixel reads (`crossOrigin="anonymous"`). Never `*`.
@@ -38,50 +39,60 @@ const APP_ORIGIN: &str = "http://tauri.localhost";
 #[cfg(all(not(debug_assertions), not(windows)))]
 const APP_ORIGIN: &str = "tauri://localhost";
 
-static SLOTS: Slots = Slots::new(MAX_ACTIVE, MAX_ACTIVE + MAX_WAITING);
+static SLOTS: Slots = Slots::new(MAX_ACTIVE, MAX_WAITING);
 
-/// At most `active` requests read files at once; the rest wait (up to `total` in all) instead of
+/// Called with `true` to serve, or `false` when refused.
+type Job = Box<dyn FnOnce(bool) + Send>;
+
+/// At most `active` requests read files at once; the rest queue (up to `waiting`) instead of
 /// failing: a grid asks for hundreds of thumbnails at once, and a refused `<img>` shows as a
-/// missing original (H2).
+/// missing original (H2). Queued requests hold no thread, so the cap is reached, not the
+/// blocking pool's thread limit (H3).
 struct Slots {
-    /// (active, waiting)
-    state: Mutex<(usize, usize)>,
-    freed: Condvar,
+    /// (running, queued)
+    state: Mutex<(usize, VecDeque<Job>)>,
     active: usize,
-    total: usize,
-}
-
-struct SlotGuard(&'static Slots);
-impl Drop for SlotGuard {
-    fn drop(&mut self) {
-        self.0.state.lock().unwrap_or_else(|e| e.into_inner()).0 -= 1;
-        self.0.freed.notify_one();
-    }
+    waiting: usize,
 }
 
 impl Slots {
-    const fn new(active: usize, total: usize) -> Self {
+    const fn new(active: usize, waiting: usize) -> Self {
         Self {
-            state: Mutex::new((0, 0)),
-            freed: Condvar::new(),
+            state: Mutex::new((0, VecDeque::new())),
             active,
-            total,
+            waiting,
         }
     }
 
-    /// Blocks until a slot is free; `None` when `total` requests are already in.
-    fn enter(&'static self) -> Option<SlotGuard> {
+    /// Runs `job` on a blocking thread now or once a slot frees; refuses it when full.
+    fn submit(&'static self, job: Job) {
         let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
-        if st.0 + st.1 >= self.total {
-            return None;
+        if st.0 < self.active {
+            st.0 += 1;
+            drop(st);
+            tauri::async_runtime::spawn_blocking(move || self.run(job));
+        } else if st.1.len() < self.waiting {
+            st.1.push_back(job);
+        } else {
+            drop(st);
+            job(false);
         }
-        st.1 += 1;
-        while st.0 >= self.active {
-            st = self.freed.wait(st).unwrap_or_else(|e| e.into_inner());
+    }
+
+    /// Runs `job`, then queued jobs on the same thread until the queue is empty.
+    fn run(&self, mut job: Job) {
+        loop {
+            // A panicking request drops its responder; the slot still moves on.
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| job(true)));
+            let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+            match st.1.pop_front() {
+                Some(next) => job = next,
+                None => {
+                    st.0 -= 1;
+                    return;
+                }
+            }
         }
-        st.1 -= 1;
-        st.0 += 1;
-        Some(SlotGuard(self))
     }
 }
 
@@ -92,13 +103,13 @@ pub fn protocol<R: Runtime>(
     responder: UriSchemeResponder,
 ) {
     let app = ctx.app_handle().clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let Some(_slot) = SLOTS.enter() else {
-            responder.respond(empty(StatusCode::SERVICE_UNAVAILABLE));
-            return;
-        };
-        responder.respond(respond(&app.state::<AppState>().workspace, &req));
-    });
+    SLOTS.submit(Box::new(move |ok| {
+        responder.respond(if ok {
+            respond(&app.state::<AppState>().workspace, &req)
+        } else {
+            empty(StatusCode::SERVICE_UNAVAILABLE)
+        });
+    }));
 }
 
 pub fn respond(slot: &Slot, req: &Request<Vec<u8>>) -> Response<Vec<u8>> {
@@ -594,18 +605,39 @@ mod tests {
         );
     }
 
-    /// A grid asks for hundreds of thumbnails at once: past the active cap they wait for a
-    /// slot instead of being refused (a refused `<img>` shows as a missing original, H2).
+    /// A grid asks for hundreds of thumbnails at once: past the active cap they queue instead
+    /// of being refused (a refused `<img>` shows as a missing original, H2), every queued one
+    /// runs, and only past the queue cap is one refused.
     #[test]
-    fn requests_past_the_cap_wait_for_a_slot() {
-        static S: Slots = Slots::new(2, 3);
-        let (a, _b) = (S.enter().unwrap(), S.enter().unwrap());
-        let (tx, rx) = std::sync::mpsc::channel();
-        std::thread::spawn(move || tx.send(S.enter().is_some()).unwrap());
-        std::thread::sleep(std::time::Duration::from_millis(50));
-        assert!(rx.try_recv().is_err(), "third waits while two are active");
-        assert!(S.enter().is_none(), "past active + waiting cap is refused");
-        drop(a);
-        assert!(rx.recv_timeout(std::time::Duration::from_secs(2)).unwrap());
+    fn requests_past_the_cap_queue_and_all_run() {
+        static S: Slots = Slots::new(2, 100);
+        let (release, gate) = std::sync::mpsc::channel::<()>();
+        let gate = std::sync::Arc::new(Mutex::new(gate));
+        for _ in 0..2 {
+            let gate = gate.clone();
+            S.submit(Box::new(move |_| gate.lock().unwrap().recv().unwrap()));
+        }
+        let (done, finished) = std::sync::mpsc::channel();
+        for i in 0..100 {
+            let done = done.clone();
+            S.submit(Box::new(move |ok| done.send((i, ok)).unwrap()));
+        }
+        S.submit(Box::new(move |ok| done.send((100, ok)).unwrap()));
+        assert_eq!(finished.try_recv(), Ok((100, false)), "past the queue cap");
+        assert!(
+            finished.try_recv().is_err(),
+            "queued ones wait while both run"
+        );
+        release.send(()).unwrap();
+        release.send(()).unwrap();
+        let mut got: Vec<(i32, bool)> = (0..100)
+            .map(|_| {
+                finished
+                    .recv_timeout(std::time::Duration::from_secs(10))
+                    .unwrap()
+            })
+            .collect();
+        got.sort_unstable();
+        assert_eq!(got, (0..100).map(|i| (i, true)).collect::<Vec<_>>());
     }
 }
