@@ -121,7 +121,7 @@ pub fn run() {
             dataset::commands::cancel_export,
             dataset::commands::reveal_export,
             dataset::commands::cancel_import,
-            dataset::commands::hide_images,
+            dataset::commands::delete_images,
             dataset::commands::list_images,
             dataset::commands::pick_yolo_folder,
             dataset::commands::import_yolo,

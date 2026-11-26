@@ -182,10 +182,10 @@ pub fn list_classes(conn: &Connection, dataset_id: &str) -> AppResult<Vec<Class>
     let mut st = conn.prepare_cached(
         "SELECT c.id, c.name, c.color,
                 (SELECT COUNT(*) FROM image_classes ic JOIN images i ON i.id = ic.image_id
-                 WHERE ic.class_id = c.id AND i.hidden_at IS NULL),
+                 WHERE ic.class_id = c.id),
                 (SELECT COUNT(*) FROM annotations a JOIN images i
                    ON i.id = a.image_id AND a.rev = i.current_rev
-                 WHERE a.class_id = c.id AND i.hidden_at IS NULL)
+                 WHERE a.class_id = c.id)
          FROM classes c WHERE c.dataset_id = ?1 AND c.deleted_at IS NULL
          ORDER BY c.created_at, c.rowid",
     )?;
@@ -250,12 +250,12 @@ pub fn set_reviewed(
 ) -> AppResult<(usize, usize)> {
     let mut set = conn.prepare_cached(
         "UPDATE images SET reviewed = ?3
-         WHERE id = ?2 AND dataset_id = ?1 AND hidden_at IS NULL AND label_state <> 'none'
+         WHERE id = ?2 AND dataset_id = ?1 AND label_state <> 'none'
            AND reviewed <> ?3",
     )?;
     let mut unlabeled = conn.prepare_cached(
         "SELECT COUNT(*) FROM images
-         WHERE id = ?2 AND dataset_id = ?1 AND hidden_at IS NULL AND label_state = 'none'",
+         WHERE id = ?2 AND dataset_id = ?1 AND label_state = 'none'",
     )?;
     let (mut changed, mut skipped) = (0, 0);
     for id in image_ids {

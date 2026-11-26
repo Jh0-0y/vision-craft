@@ -108,7 +108,7 @@ pub fn plan(conn: &Connection, root: &Path, spec: &Spec) -> AppResult<Plan> {
         Scope::Reviewed => (
             rows(
                 conn,
-                "i.dataset_id = ?1 AND i.hidden_at IS NULL AND i.reviewed = 1",
+                "i.dataset_id = ?1 AND i.reviewed = 1",
                 std::slice::from_ref(&spec.dataset_id),
             )?,
             false,
@@ -118,7 +118,7 @@ pub fn plan(conn: &Connection, root: &Path, spec: &Spec) -> AppResult<Plan> {
             let mut args = vec![spec.dataset_id.clone()];
             args.extend(image_ids.iter().cloned());
             let sql = format!(
-                "i.dataset_id = ?1 AND i.hidden_at IS NULL AND i.id IN ({})",
+                "i.dataset_id = ?1 AND i.id IN ({})",
                 if marks.is_empty() { "NULL" } else { &marks }
             );
             (rows(conn, &sql, &args)?, false)

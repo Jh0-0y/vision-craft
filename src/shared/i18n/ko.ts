@@ -229,7 +229,19 @@ export const ko: Dict = {
     markNotReviewed: "미검수로",
     autolabel: "오토라벨…",
     autolabelSelected: "고른 것 오토라벨…",
-    hide: "숨기기",
+    delete: "지우기…",
+    deleteTitle: (n: number) =>
+      n === 1 ? "이 이미지를 지울까요?" : `이미지 ${n}장을 지울까요?`,
+    deleteText: (n: number, labeled: number) =>
+      (labeled === 0
+        ? ""
+        : n === 1
+          ? "라벨이 있는 이미지입니다. "
+          : `${labeled}장에는 라벨이 있습니다. `) +
+      "작업 폴더의 이미지 파일과 라벨을 지우고 학습 데이터에서도 뺍니다. 지운 것은 되살릴 수 없습니다. 가져올 때 고른 원래 파일은 그대로 남습니다.",
+    deleteConfirm: (n: number) => (n === 1 ? "지우기" : `${n}장 지우기`),
+    deleteBusy:
+      "학습·오토라벨·가져오기 같은 작업이 진행 중이라 지금은 지울 수 없습니다. 작업이 끝난 뒤 다시 해 주세요.",
     clearSelection: "선택 해제",
     open: "열기",
     info: {
@@ -335,7 +347,6 @@ export const ko: Dict = {
     importImages: "이미지 넣기…",
     loadingImages: "이미지를 불러오는 중",
     search: "파일 이름 검색",
-    hideSelected: (n: number) => `선택한 ${n}장 숨기기`,
     noImages:
       "아직 이미지가 없습니다. 이미지를 가져오거나 여기에 끌어다 놓으세요.",
     noMatches: "맞는 파일 이름이 없습니다.",
@@ -348,10 +359,9 @@ export const ko: Dict = {
     importStopped: (n: number) => `취소했습니다. ${n}장을 가져왔습니다.`,
     skippedCount: (n: number) => `파일 ${n}개 건너뜀`,
     skipped: (n: number) => `${n}개는 건너뛰었습니다:`,
-    importAgain: (existing: number, hidden: number, duplicates: number) =>
+    importAgain: (existing: number, duplicates: number) =>
       [
         existing > 0 && `이미 있던 ${existing}장`,
-        hidden > 0 && `숨긴 이미지와 같은 ${hidden}장`,
         duplicates > 0 && `폴더 안 중복 ${duplicates}장`,
       ]
         .filter(Boolean)
@@ -412,7 +422,6 @@ export const ko: Dict = {
       sameLabels: (n: number) => `라벨 같음 ${n}장`,
       attachLabels: (n: number) => `라벨 없던 이미지에 라벨 붙임 ${n}장`,
       differLabels: (n: number) => `라벨 다름 ${n}장`,
-      hiddenSame: (n: number) => `숨긴 이미지와 같음 ${n}장 (넣지 않음)`,
       duplicates: (n: number) => `폴더 안 중복 ${n}장 (처음 것만 넣음)`,
       replaceLabels: (n: number) => `라벨이 다른 ${n}장을 가져온 라벨로 바꾸기`,
       countsMayChange: "연결을 바꿔 수가 달라질 수 있습니다.",
@@ -513,7 +522,6 @@ export const ko: Dict = {
     openImage: "열기(라벨링)",
     markNegative: "네거티브로 표시",
     unmarkNegative: "네거티브 표시 풀기",
-    hide: "숨기기",
     negativeRefused: (n: number) => `${n}장은 박스가 있어 표시하지 않았습니다.`,
     rejects: {
       UNSUPPORTED_FORMAT: "JPEG, PNG, BMP, WebP 이미지가 아님",
@@ -635,7 +643,7 @@ export const ko: Dict = {
     saving: "저장 중…",
     saveFailed: "저장하지 못했습니다.",
     saveFailedKept: "저장하지 못했습니다. 고친 것은 이 창에 남아 있습니다.",
-    hideImage: "이미지 숨기기",
+    deleteImage: "이미지 지우기…",
     retry: "다시 시도",
     reload: "다시 불러오기",
     cannotOpen: "이 이미지를 열 수 없습니다.",

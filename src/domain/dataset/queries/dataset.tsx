@@ -10,7 +10,7 @@ import {
   chooseDataset,
   createDataset,
   getProject,
-  hideImages,
+  deleteImages,
   importDropped,
   importYolo,
   listDatasets,
@@ -117,21 +117,28 @@ export function useImages(session: string, datasetId: string, search: string) {
   return { images: data ?? [], isLoading };
 }
 
-export function useHideImages(session: string) {
+/** Deletes images; the dialog that asks shows its own error (`meta.ownError`). */
+export function useDeleteImages(session: string) {
   const queryClient = useQueryClient();
 
-  const { mutate, isPending } = useMutation<
+  const { mutate, isPending, error, reset } = useMutation<
     number,
     AppError,
     { datasetId: string; imageIds: string[] }
   >({
-    mutationKey: ["dataset", "hide"],
-    mutationFn: hideImages,
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: datasetKey(session) }),
+    mutationKey: ["dataset", "delete"],
+    mutationFn: deleteImages,
+    meta: { ownError: true },
+    // Sets and scores lose the images too (their counts change). Not awaited: the deleted
+    // image's own queries fail and retry, and the caller (closing the dialog) must not wait.
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        predicate: (q) => q.queryKey[1] === session,
+      });
+    },
   });
 
-  return { hide: mutate, isLoading: isPending };
+  return { remove: mutate, isDeleting: isPending, error, reset };
 }
 
 /** Picks image files, or counts a drop (`dropped`), for the Import Images sheet. */

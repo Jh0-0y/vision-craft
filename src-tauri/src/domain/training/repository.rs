@@ -27,7 +27,7 @@ pub fn visible_images(conn: &Connection, dataset_id: &str) -> AppResult<Vec<Snap
         "SELECT i.id, i.current_rev, i.label_state, i.width, i.height, i.video_id, i.time_ms,
                 v.duration * 1000.0, i.reviewed, i.imported_at
          FROM images i LEFT JOIN videos v ON v.id = i.video_id
-         WHERE i.dataset_id = ?1 AND i.hidden_at IS NULL ORDER BY i.id",
+         WHERE i.dataset_id = ?1 ORDER BY i.id",
     )?;
     let rows = stmt.query_map([dataset_id], |r| {
         Ok(SnapshotRow {

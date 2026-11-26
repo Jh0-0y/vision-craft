@@ -398,6 +398,11 @@ pub fn held(set_id: &str) -> bool {
     HELD.lock().unwrap().iter().any(|id| id == set_id)
 }
 
+/// Some set is being built or read by a validation now.
+pub fn any_in_use() -> bool {
+    !BUILDING.lock().unwrap().is_empty() || !HELD.lock().unwrap().is_empty()
+}
+
 /// The set's files are being built now.
 pub fn building(set_id: &str) -> bool {
     BUILDING.lock().unwrap().iter().any(|id| id == set_id)

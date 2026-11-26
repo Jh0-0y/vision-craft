@@ -68,7 +68,7 @@ export interface ImagesPreview {
   /** Files found (folders expanded). */
   files: number;
   newImages: number;
-  /** Same content as an image already in the project (visible or hidden). */
+  /** Same content as an image already in the project. */
   existing: number;
   /** Same content as a file before it in this pick. */
   duplicates: number;
@@ -84,10 +84,8 @@ export interface ImportEvent {
   total: number;
   /** New images. */
   imported: number;
-  /** Same content as a visible image: not added again. */
+  /** Same content as an image already here: not added again. */
   existing: number;
-  /** Same content as a hidden image: not added again. */
-  hidden: number;
   /** Same content as a file before it in this import: only the first went in. */
   duplicates: number;
   /** Of `existing`: labels the same or nothing to import. */
@@ -166,7 +164,6 @@ export interface YoloPreview {
 export interface YoloAgainst {
   newImages: number;
   existing: number;
-  hidden: number;
   unchanged: number;
   attach: number;
   differ: number;

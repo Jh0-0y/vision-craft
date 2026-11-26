@@ -12,8 +12,11 @@ import { useStore } from "@/shared/store/rootStore";
 export const queryClient = new QueryClient({
   // Every failed mutation (a setting that didn't save, …) goes to the error slice; `ErrorAlert` shows it.
   mutationCache: new MutationCache({
-    onError: (error) =>
-      useStore.getState().showError(error as unknown as AppError),
+    // `meta.ownError`: the screen that asked shows it itself.
+    onError: (error, _vars, _ctx, mutation) => {
+      if (!mutation.meta?.ownError)
+        useStore.getState().showError(error as unknown as AppError);
+    },
   }),
   defaultOptions: {
     queries: {

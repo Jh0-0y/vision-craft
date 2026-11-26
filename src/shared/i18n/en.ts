@@ -231,7 +231,19 @@ export const en = {
     markNotReviewed: "Mark Not Reviewed",
     autolabel: "Auto-label…",
     autolabelSelected: "Auto-label Selected…",
-    hide: "Hide",
+    delete: "Delete…",
+    deleteTitle: (n: number) =>
+      n === 1 ? "Delete this image?" : `Delete ${n} images?`,
+    deleteText: (n: number, labeled: number) =>
+      (labeled === 0
+        ? ""
+        : n === 1
+          ? "It has labels. "
+          : `${labeled} of them have labels. `) +
+      "Their files and labels in the project folder are deleted, and they leave every training set. This can't be undone. The original files you imported from stay where they are.",
+    deleteConfirm: (n: number) => (n === 1 ? "Delete" : `Delete ${n}`),
+    deleteBusy:
+      "Images can't be deleted while a task runs (training, auto-labeling, importing, …). Try again when it finishes.",
     clearSelection: "Clear Selection",
     open: "Open",
     info: {
@@ -340,7 +352,6 @@ export const en = {
     importImages: "Import Images…",
     loadingImages: "Loading images",
     search: "Search file names",
-    hideSelected: (n: number) => `Hide ${n} Selected`,
     noImages: "No images yet. Import images or drop them here.",
     noMatches: "No file names match.",
     dropHere: "Drop to import into this dataset",
@@ -353,11 +364,10 @@ export const en = {
     skippedCount: (n: number) =>
       n === 1 ? "Skipped 1 file" : `Skipped ${n} files`,
     skipped: (n: number) => `Skipped ${n}:`,
-    importAgain: (existing: number, hidden: number, duplicates: number) =>
+    importAgain: (existing: number, duplicates: number) =>
       "Not imported again: " +
       [
         existing > 0 && `${existing} already here`,
-        hidden > 0 && `${hidden} same as a hidden image`,
         duplicates > 0 && `${duplicates} duplicates in the folder`,
       ]
         .filter(Boolean)
@@ -420,7 +430,6 @@ export const en = {
       sameLabels: (n: number) => `Same labels: ${n}`,
       attachLabels: (n: number) => `Labels added to unlabeled images: ${n}`,
       differLabels: (n: number) => `Different labels: ${n}`,
-      hiddenSame: (n: number) => `Same as a hidden image: ${n} (not imported)`,
       duplicates: (n: number) =>
         `Duplicates in the folder: ${n} (only the first is imported)`,
       replaceLabels: (n: number) =>
@@ -527,7 +536,6 @@ export const en = {
     openImage: "Open for Labeling",
     markNegative: "Mark as Negative",
     unmarkNegative: "Unmark Negative",
-    hide: "Hide",
     negativeRefused: (n: number) =>
       n === 1
         ? "1 image has boxes, so it wasn't marked."
@@ -653,7 +661,7 @@ export const en = {
     saving: "Saving…",
     saveFailed: "Couldn't save.",
     saveFailedKept: "Couldn't save. Your changes are still in this window.",
-    hideImage: "Hide Image",
+    deleteImage: "Delete Image…",
     retry: "Try Again",
     reload: "Reload",
     cannotOpen: "This image can't be opened.",

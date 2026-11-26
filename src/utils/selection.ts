@@ -63,7 +63,7 @@ export function all(order: string[]): Selection {
   return { ids: new Set(order), anchor: order[0] ?? null };
 }
 
-/** Keeps only what is still shown (a filter or a hide can drop selected images). */
+/** Keeps only what is still shown (a filter or a delete can drop selected images). */
 export function within(sel: Selection, order: string[]): string[] {
   return order.filter((id) => sel.ids.has(id));
 }

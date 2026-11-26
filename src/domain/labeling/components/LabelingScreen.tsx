@@ -16,7 +16,7 @@ import {
   useSaveLabels,
   useSetReviewed,
 } from "@/domain/labeling/queries/labeling";
-import { useHideImages } from "@/domain/dataset/queries/dataset";
+import DeleteImagesDialog from "@/domain/dataset/components/DeleteImagesDialog";
 import call from "@/shared/api";
 import Button, { IconButton } from "@/shared/components/ui/Button";
 import { EmptyState, Note } from "@/shared/components/ui/Feedback";
@@ -104,7 +104,7 @@ export default function LabelingScreen({
   });
   const { flush, isSaving, error, reset } = useAutosave(session, reviewedNow);
   const { setReviewed } = useSetReviewed(session);
-  const { hide, isLoading: hiding } = useHideImages(session);
+  const [deleting, setDeleting] = useState(false);
   const { path } = useImageFilePath(session, imageId, broken || isError);
 
   const ready = editor.imageId === imageId;
@@ -523,16 +523,11 @@ export default function LabelingScreen({
                 actions={
                   <>
                     <Button
-                      icon="eye-off"
-                      disabled={hiding || !image}
-                      onClick={() =>
-                        hide(
-                          { datasetId: dataset.id, imageIds: [imageId] },
-                          { onSuccess: () => void close() },
-                        )
-                      }
+                      icon="trash"
+                      disabled={!image}
+                      onClick={() => setDeleting(true)}
                     >
-                      {l.hideImage}
+                      {l.deleteImage}
                     </Button>
                     <Button
                       variant="primary"
@@ -839,6 +834,15 @@ export default function LabelingScreen({
           </button>
         )}
       </div>
+      {deleting && image && (
+        <DeleteImagesDialog
+          session={session}
+          datasetId={dataset.id}
+          images={[image]}
+          onClose={() => setDeleting(false)}
+          onDeleted={() => void close()}
+        />
+      )}
     </div>
   );
 }

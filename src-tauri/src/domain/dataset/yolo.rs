@@ -574,7 +574,6 @@ pub fn import(
 pub struct Against {
     pub new_images: usize,
     pub existing: usize,
-    pub hidden: usize,
     pub unchanged: usize,
     pub attach: usize,
     pub differ: usize,
@@ -632,8 +631,7 @@ pub fn compare(
         }
         match repository::find_by_hash(conn, dataset_id, sha)? {
             None => a.new_images += 1,
-            Some((_, true)) => a.hidden += 1,
-            Some((id, false)) => {
+            Some(id) => {
                 a.existing += 1;
                 let labels = incoming(conn, item, &class_ids, &id, Options::default())?;
                 let new = labels.as_ref().map(|(s, n)| (s.as_slice(), *n));
@@ -942,7 +940,7 @@ mod tests {
     fn counts(w: &Ws) -> (i64, i64, i64, i64) {
         let q = |sql: &str| -> i64 { w.conn.query_row(sql, [&w.ds], |r| r.get(0)).unwrap() };
         (
-            q("SELECT COUNT(*) FROM images WHERE dataset_id = ?1 AND hidden_at IS NULL"),
+            q("SELECT COUNT(*) FROM images WHERE dataset_id = ?1"),
             q("SELECT COUNT(*) FROM annotations a JOIN images i
                ON i.id = a.image_id AND a.rev = i.current_rev WHERE i.dataset_id = ?1"),
             q("SELECT COUNT(*) FROM classes WHERE dataset_id = ?1 AND deleted_at IS NULL"),
@@ -1210,9 +1208,9 @@ mod tests {
         assert_eq!(counts(&w), (3, 3, 2, 2));
     }
 
-    /// A hidden image is not brought back and its labels stay (PM 11:44).
+    /// A deleted image is gone for good: the same file comes in again as a new image.
     #[test]
-    fn hidden_images_stay_hidden() {
+    fn a_deleted_image_comes_in_again_as_new() {
         let mut w = ws();
         sample(&w);
         yolo_in(&mut w, false);
@@ -1224,11 +1222,11 @@ mod tests {
                 |r| r.get(0),
             )
             .unwrap();
-        super::super::hide(&mut w.conn, &w.ds, &[a]).unwrap();
-        put(&w.src, "labels/a.txt", b"1 0.2 0.2 0.1 0.1\n");
-        assert_eq!(against(&mut w).hidden, 1);
-        let p = yolo_in(&mut w, true);
-        assert_eq!((p.imported, p.existing, p.hidden, p.replaced), (0, 2, 1, 0));
+        let root = w.ws.canonicalize().unwrap();
+        super::super::delete::delete(&mut w.conn, &root, &w.ds, &[a]).unwrap();
+        assert_eq!(against(&mut w).new_images, 1);
+        let p = yolo_in(&mut w, false);
+        assert_eq!((p.imported, p.existing), (1, 2));
         let rows: i64 = w
             .conn
             .query_row("SELECT COUNT(*) FROM images", [], |r| r.get(0))

@@ -74,14 +74,15 @@ export async function cancelImport() {
   return call<null>("cancel_import");
 }
 
-export async function hideImages({
+/** Deletes images for good (ADR-014); `JOB_BUSY` while any job runs. Returns how many went. */
+export async function deleteImages({
   datasetId,
   imageIds,
 }: {
   datasetId: string;
   imageIds: string[];
 }) {
-  return call<number>("hide_images", { datasetId, imageIds });
+  return call<number>("delete_images", { datasetId, imageIds });
 }
 
 /**

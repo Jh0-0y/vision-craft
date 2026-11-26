@@ -748,6 +748,12 @@ mod tests {
             .unwrap()
     }
 
+    /// Deletes images (their files are not on disk here, so only rows go).
+    fn gone(e: &mut Env, ids: &[String]) {
+        let root = tempfile::tempdir().unwrap();
+        dataset::delete::delete(&mut e.conn, root.path(), &e.ds, ids).unwrap();
+    }
+
     fn env() -> Env {
         let conn = db::open_in_memory_with(db::WORKSPACE).unwrap();
         let ds = dataset::create(&conn, "d").unwrap().id;
@@ -937,7 +943,7 @@ mod tests {
     }
 
     #[test]
-    fn unlabeled_and_hidden_images_are_left_out_and_counted() {
+    fn unlabeled_and_deleted_images_are_left_out_and_counted() {
         let mut e = env();
         let car = e.car.clone();
         for id in ["a", "b", "c", "d"] {
@@ -946,7 +952,7 @@ mod tests {
         label(&mut e, "a", &[&car]);
         negative(&mut e, "b");
         label(&mut e, "d", &[&car]);
-        dataset::hide(&mut e.conn, &e.ds, &["d".into()]).unwrap();
+        gone(&mut e, &["d".into()]);
         let set = {
             let n = new(&e, 0);
             create(&mut e.conn, &n)
@@ -957,7 +963,7 @@ mod tests {
             .map(|(i, _)| i)
             .collect();
         assert_eq!(ids, ["a", "b"]);
-        assert_eq!(set.excluded_unlabeled, 1); // c; d is hidden, not unlabeled
+        assert_eq!(set.excluded_unlabeled, 1); // c; d is deleted, not unlabeled
         assert_eq!(summary(&e.conn, &set.id).unwrap().excluded_unlabeled, 1);
     }
 
@@ -1167,7 +1173,7 @@ mod tests {
             ]
         );
         // Without a val image.
-        dataset::hide(&mut e.conn, &e.ds, std::slice::from_ref(&va)).unwrap();
+        gone(&mut e, std::slice::from_ref(&va));
         let other = (0..100)
             .map(|i| format!("m{i}"))
             .find(|i| split_of(0, i, 20) == Split::Train)
@@ -1181,7 +1187,7 @@ mod tests {
         let w = summary(&e.conn, &set.id).unwrap().warnings;
         assert!(w.contains(&Warning::ValEmpty), "{w:?}");
         // Only empty images: refused, nothing to learn.
-        dataset::hide(&mut e.conn, &e.ds, &[other]).unwrap();
+        gone(&mut e, &[other]);
         assert!(
             {
                 let n = new(&e, 0);
@@ -1665,8 +1671,8 @@ mod tests {
         };
         assert_eq!(k(&mut e), (5, 5));
         // Only 2 empty left: the other 3 come from bus-only images.
-        let gone: Vec<String> = (2..10).map(|i| format!("e{i}")).collect();
-        dataset::hide(&mut e.conn, &e.ds, &gone).unwrap();
+        let left_out: Vec<String> = (2..10).map(|i| format!("e{i}")).collect();
+        gone(&mut e, &left_out);
         assert_eq!(k(&mut e), (8, 2));
     }
 

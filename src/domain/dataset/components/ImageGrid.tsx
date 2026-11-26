@@ -17,9 +17,10 @@ import { useComponents } from "@/domain/components/queries/components";
 import { useModels } from "@/domain/training/queries/run";
 import { useTrainingSets } from "@/domain/training/queries/training";
 import type { Dataset, ImageItem } from "@/domain/dataset/apis/dataset.dto";
+import DeleteImagesDialog from "@/domain/dataset/components/DeleteImagesDialog";
 import ExportSheet from "@/domain/dataset/components/ExportSheet";
 import styles from "@/domain/dataset/components/Images.module.css";
-import { useHideImages, useImages } from "@/domain/dataset/queries/dataset";
+import { useImages } from "@/domain/dataset/queries/dataset";
 import LabelingScreen, {
   typingIn,
 } from "@/domain/labeling/components/LabelingScreen";
@@ -210,6 +211,7 @@ export default function ImageGrid({
   const searchRef = useRef<HTMLInputElement>(null);
   /** Open Export sheet, with the images picked when it opened. */
   const [exporting, setExporting] = useState<string[] | null>(null);
+  const [deleting, setDeleting] = useState<ImageItem[] | null>(null);
   /** Open autolabel sheet: its first scope, the images picked for "Selected" and the model
    * it starts with (default `firstModel`; V5's model menu passes one). */
   const [labelSheet, setLabelSheet] = useState<{
@@ -229,7 +231,6 @@ export default function ImageGrid({
     useDeferredValue(search),
   );
   const { classes } = useClasses(session, dataset.id);
-  const { hide, isLoading: isHiding } = useHideImages(session);
   const { setNegative } = useSetNegative(session);
   const { setReviewed, isSettingReviewed } = useSetReviewed(session);
   const models = useModels(session);
@@ -253,6 +254,18 @@ export default function ImageGrid({
 
     return () => ro.disconnect();
   }, [grid]);
+  // A resize while no cell was drawn (a new search still loading) measures nothing: measure the
+  // first cells once they are drawn, or only those 100 would ever show.
+  const count = shown.length;
+  useEffect(() => {
+    if (!grid || metrics || count === 0) return;
+    const f = setTimeout(() => {
+      const m = measureGrid(grid);
+      if (m) setMetrics(m);
+    });
+
+    return () => clearTimeout(f);
+  }, [grid, metrics, count]);
   const range = metrics
     ? rowRange(metrics, shown.length, view.top, view.height, OVERSCAN)
     : null;
@@ -376,11 +389,6 @@ export default function ImageGrid({
       );
     }
   };
-  const hideImages = (targets: ImageItem[]) =>
-    hide(
-      { datasetId: dataset.id, imageIds: targets.map((i) => i.id) },
-      { onSuccess: () => setSel(NO_SELECTION) },
-    );
 
   /** Starts a drag box on empty grid space; a press without a drag clears the selection. */
   const startBox = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -472,7 +480,7 @@ export default function ImageGrid({
           action: () => setExporting(targets.map((i) => i.id)),
         },
         { item: "Separator" as const },
-        { id: "hide", text: im.hide, action: () => hideImages(targets) },
+        { id: "delete", text: im.delete, action: () => setDeleting(targets) },
       ],
     });
     await menu.popup();
@@ -968,12 +976,8 @@ export default function ImageGrid({
               >
                 {t.exporting.open}
               </Button>
-              <Button
-                icon="eye-off"
-                disabled={isHiding}
-                onClick={() => hideImages(visibleSelected)}
-              >
-                {im.hide}
+              <Button icon="trash" onClick={() => setDeleting(visibleSelected)}>
+                {im.delete}
               </Button>
               <span className={styles.vs} />
               <IconButton
@@ -991,6 +995,18 @@ export default function ImageGrid({
           </aside>
         )}
       </div>
+      {deleting && (
+        <DeleteImagesDialog
+          session={session}
+          datasetId={dataset.id}
+          images={deleting}
+          onClose={() => setDeleting(null)}
+          onDeleted={() => {
+            setDeleting(null);
+            setSel(NO_SELECTION);
+          }}
+        />
+      )}
       {(exporting ?? exportAsk) && (
         <ExportSheet
           session={session}

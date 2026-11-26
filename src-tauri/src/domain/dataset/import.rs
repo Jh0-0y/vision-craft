@@ -30,8 +30,6 @@ pub struct Progress {
     pub imported: usize,
     /// Same content as a visible image of the dataset: not added again.
     pub existing: usize,
-    /// Same content as a hidden image: not added again, its labels left alone.
-    pub hidden: usize,
     /// Same content as a file before it in this import: skipped, only the first one counts.
     pub duplicates: usize,
     /// Of `existing`: labels the same or nothing to import.
@@ -168,7 +166,6 @@ pub fn run(
                         Applied::Replaced => p.replaced += 1,
                     }
                 }
-                Ok(Stored::Hidden) => p.hidden += 1,
                 Err(code) => p.rejected.push(Rejected { name, code }),
             }
             AppResult::Ok(())
@@ -192,7 +189,6 @@ pub fn run(
 enum Stored {
     New(String),
     Existing(String),
-    Hidden,
 }
 
 /// A source copied into `.part` next to where it will live, not yet in the DB.
@@ -256,13 +252,9 @@ fn store_one(
         inspected,
     } = c;
     match repository::find_by_hash(conn, dataset_id, &sha) {
-        Ok(Some((id, hidden))) => {
+        Ok(Some(id)) => {
             discard(&part);
-            return Ok(if hidden {
-                Stored::Hidden
-            } else {
-                Stored::Existing(id)
-            });
+            return Ok(Stored::Existing(id));
         }
         Ok(None) => {}
         Err(_) => {
@@ -303,7 +295,7 @@ fn store_one(
 pub struct Preview {
     pub files: usize,
     pub new_images: usize,
-    /// Same content as an image of the dataset, visible or hidden: not added again.
+    /// Same content as an image of the dataset: not added again.
     pub existing: usize,
     /// Same content as a file before it in the pick: only the first goes in.
     pub duplicates: usize,

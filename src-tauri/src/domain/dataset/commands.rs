@@ -94,7 +94,6 @@ struct ImportEvent<'a> {
     total: usize,
     imported: usize,
     existing: usize,
-    hidden: usize,
     duplicates: usize,
     unchanged: usize,
     attached: usize,
@@ -131,7 +130,6 @@ impl<'a> ImportEvent<'a> {
             total: p.total,
             imported: p.imported,
             existing: p.existing,
-            hidden: p.hidden,
             duplicates: p.duplicates,
             unchanged: p.unchanged,
             attached: p.attached,
@@ -262,15 +260,20 @@ pub fn cancel_import(imports: State<Imports>) {
 }
 
 #[tauri::command]
-pub fn hide_images(
+pub fn delete_images(
+    app: AppHandle,
     state: State<AppState>,
     dataset_id: String,
     image_ids: Vec<String>,
 ) -> AppResult<usize> {
-    let guard = state.workspace.read().unwrap();
-    let ws = guard.as_ref().ok_or(AppError::NoWorkspace)?;
-    let mut conn = ws.conn.lock().unwrap();
-    super::hide(&mut conn, &dataset_id, &image_ids)
+    // Any job, import or set build may be reading these images (ADR-014 decision 5).
+    workspace::commands::refuse_busy(&app)?;
+    if crate::domain::training::files::any_in_use() {
+        return Err(AppError::JobBusy);
+    }
+    workspace::with_conn_mut(&state.workspace, |ws, conn| {
+        super::delete::delete(conn, &ws.root, &dataset_id, &image_ids)
+    })
 }
 
 /// Window event hook: remembers dropped paths so the page never handles them.

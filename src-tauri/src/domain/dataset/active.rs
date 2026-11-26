@@ -94,7 +94,7 @@ pub fn create_first(conn: &Connection, name: &str) -> AppResult<Dataset> {
     Ok(d)
 }
 
-/// Images count as data even when hidden: hiding is undoable, so the dataset is not empty.
+/// A dataset with any image holds data.
 fn has_data(conn: &Connection, id: &str) -> AppResult<bool> {
     Ok(conn
         .prepare_cached("SELECT 1 FROM images WHERE dataset_id = ?1")?
@@ -137,12 +137,12 @@ mod tests {
         db::open_in_memory_with(db::WORKSPACE).unwrap()
     }
 
-    fn add_image(conn: &Connection, id: &str, ds: &str, hidden: bool) {
+    fn add_image(conn: &Connection, id: &str, ds: &str) {
         conn.execute(
             "INSERT INTO images (id, dataset_id, file, original_name, format, width, height,
-                                 bytes, imported_at, source, hidden_at)
-             VALUES (?1, ?2, 'f', 'n', 'png', 10, 10, 1, 0, 'files', ?3)",
-            rusqlite::params![id, ds, hidden.then_some(1)],
+                                 bytes, imported_at, source)
+             VALUES (?1, ?2, 'f', 'n', 'png', 10, 10, 1, 0, 'files')",
+            rusqlite::params![id, ds],
         )
         .unwrap();
     }
@@ -176,7 +176,7 @@ mod tests {
         let conn = ws_db();
         let empty = super::super::create(&conn, "old").unwrap();
         let full = super::super::create(&conn, "cars").unwrap();
-        add_image(&conn, "a", &full.id, false);
+        add_image(&conn, "a", &full.id);
         assert_eq!(ready(resolve(&conn, "ws").unwrap()).id, full.id);
         // The empty one is hidden from the screen, not deleted.
         assert!(super::super::exists(&conn, &empty.id).unwrap());
@@ -205,9 +205,8 @@ mod tests {
         let conn = ws_db();
         let a = super::super::create(&conn, "a").unwrap();
         let b = super::super::create(&conn, "b").unwrap();
-        add_image(&conn, "1", &a.id, false);
-        // Hidden images still count as data.
-        add_image(&conn, "2", &b.id, true);
+        add_image(&conn, "1", &a.id);
+        add_image(&conn, "2", &b.id);
         let Active::Choose { candidates } = resolve(&conn, "ws").unwrap() else {
             panic!("expected a choice");
         };
@@ -231,8 +230,8 @@ mod tests {
         let a = super::super::create(&conn, "a").unwrap();
         let b = super::super::create(&conn, "b").unwrap();
         super::super::create(&conn, "empty").unwrap();
-        add_image(&conn, "1", &a.id, false);
-        add_image(&conn, "2", &b.id, false);
+        add_image(&conn, "1", &a.id);
+        add_image(&conn, "2", &b.id);
         choose(&conn, &a.id).unwrap();
         // Only datasets with data count as hidden data; the one in use is not hidden.
         let ids = |v: Vec<Dataset>| v.into_iter().map(|d| d.id).collect::<Vec<_>>();

@@ -130,7 +130,7 @@ function endNote(
       title: errorMessage({ code: e.error, message: "" }, t.errors),
     };
   }
-  const skipped = e.existing + e.hidden + e.duplicates;
+  const skipped = e.existing + e.duplicates;
   // UI-15: a labeled-data import says what happened to images already there.
   const text =
     e.kind === "yolo"
@@ -139,7 +139,7 @@ function endNote(
           e.replaced,
           e.attached,
           e.differ,
-          e.unchanged + e.hidden + e.duplicates,
+          e.unchanged + e.duplicates,
           e.newClasses,
         )
       : im.doneText(e.imported, skipped);

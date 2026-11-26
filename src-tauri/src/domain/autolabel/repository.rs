@@ -22,7 +22,7 @@ pub fn pool(conn: &Connection, dataset_id: &str) -> AppResult<Vec<PoolRow>> {
                 EXISTS (SELECT 1 FROM label_revisions WHERE image_id = images.id AND reason <> 'auto'),
                 EXISTS (SELECT 1 FROM label_revisions WHERE image_id = images.id AND reason = 'auto')
          FROM images
-         WHERE dataset_id = ?1 AND hidden_at IS NULL
+         WHERE dataset_id = ?1
          ORDER BY imported_at, rowid",
     )?;
     let rows = st.query_map(params![dataset_id], |r| {

@@ -288,7 +288,7 @@ pub fn delete_class(conn: &mut Connection, class_id: &str) -> AppResult<usize> {
     Ok(n)
 }
 
-/// Deletes a class nothing uses (hidden images too), as [`delete_class`] would; a used class
+/// Deletes a class nothing uses, as [`delete_class`] would; a used class
 /// stays. Returns whether it was deleted.
 pub fn delete_unused_class(conn: &mut Connection, class_id: &str) -> AppResult<bool> {
     let tx = conn.transaction()?;
@@ -577,8 +577,8 @@ mod tests {
         }
     }
 
-    /// V4 review 3: a class nothing uses is marked deleted (row kept, change_no bumped); one a
-    /// hidden image uses stays.
+    /// V4 review 3: a class nothing uses is marked deleted (row kept, change_no bumped); a used
+    /// one stays.
     #[test]
     fn delete_unused_class_keeps_used_ones() {
         let mut e = env();
@@ -590,9 +590,6 @@ mod tests {
             false,
         )
         .unwrap();
-        e.conn
-            .execute("UPDATE images SET hidden_at = 1 WHERE id = 'a'", [])
-            .unwrap();
         let free = create_class(&e.conn, &e.ds, "person").unwrap().id;
         let before = change_no(&e.conn);
         assert!(!delete_unused_class(&mut e.conn, &e.cls).unwrap());
@@ -679,17 +676,6 @@ mod tests {
         let r = set_reviewed(&mut e.conn, &e.ds, &ids, false).unwrap();
         assert_eq!((r.changed, r.unlabeled), (0, 1));
         assert_eq!(change_no(&e.conn), before + 1);
-        // A hidden image is left alone and does not bump change_no (V1 review).
-        e.conn
-            .execute("UPDATE images SET hidden_at = 1 WHERE id = 'a'", [])
-            .unwrap();
-        let r = set_reviewed(&mut e.conn, &e.ds, &["a".into()], true).unwrap();
-        assert_eq!((r.changed, r.unlabeled), (0, 0));
-        assert!(!reviewed(&e.conn, "a"));
-        assert_eq!(change_no(&e.conn), before + 1);
-        e.conn
-            .execute("UPDATE images SET hidden_at = NULL WHERE id = 'a'", [])
-            .unwrap();
         // Another dataset's id is ignored.
         let other = dataset::create(&e.conn, "o").unwrap().id;
         assert_eq!(
@@ -890,7 +876,8 @@ mod tests {
         )
         .unwrap();
         assert_eq!(classes(&e.conn, &e.ds).unwrap()[1].box_count, 1);
-        dataset::hide(&mut e.conn, &e.ds, &["a".into()]).unwrap();
+        let root = tempfile::tempdir().unwrap();
+        dataset::delete::delete(&mut e.conn, root.path(), &e.ds, &["a".into()]).unwrap();
         let person = &classes(&e.conn, &e.ds).unwrap()[1];
         assert_eq!((person.image_count, person.box_count), (0, 0));
     }
@@ -956,8 +943,6 @@ mod tests {
             false,
         )
         .unwrap();
-        dataset::hide(&mut e.conn, &e.ds, &["b".into()]).unwrap();
-
         assert_eq!(delete_class(&mut e.conn, &car).unwrap(), 2);
         assert_eq!(revs(&e.conn, "a"), ["edit", "class_delete"]);
         assert_eq!(revs(&e.conn, "c"), ["edit"]);
@@ -965,7 +950,7 @@ mod tests {
             get(&e.conn, "a").unwrap().shapes,
             [bx(&person, 1.0, 1.0, 5.0, 5.0)]
         );
-        // Hidden images follow too; losing every box means "not labeled", not negative.
+        // Losing every box means "not labeled", not negative.
         assert_eq!(state(&e.conn, "b"), "none");
         assert!(image_classes(&e.conn, "b").is_empty());
         let names: Vec<_> = classes(&e.conn, &e.ds)

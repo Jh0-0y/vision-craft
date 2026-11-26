@@ -2,6 +2,7 @@
 
 pub mod active;
 pub mod commands;
+pub mod delete;
 pub mod export;
 pub mod import;
 pub mod inspect;
@@ -81,21 +82,6 @@ pub fn images(conn: &Connection, dataset_id: &str, search: &str) -> AppResult<Ve
     repository::list_images(conn, dataset_id, (!search.is_empty()).then_some(search))
 }
 
-/// Hides images from lists and training. Files and labels stay so it can be undone later.
-pub fn hide(conn: &mut Connection, dataset_id: &str, image_ids: &[String]) -> AppResult<usize> {
-    let tx = conn.transaction()?;
-    let now = now_ms();
-    let mut n = 0;
-    for id in image_ids {
-        n += repository::hide_image(&tx, dataset_id, id, now)?;
-    }
-    if n > 0 {
-        repository::bump_change_no(&tx, dataset_id)?;
-    }
-    tx.commit()?;
-    Ok(n)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -125,32 +111,8 @@ mod tests {
     }
 
     #[test]
-    fn hide_counts_once_and_bumps_change_no() {
-        let mut conn = ws_db();
-        let ds = create(&conn, "d").unwrap().id;
-        for id in ["a", "b"] {
-            conn.execute(
-                "INSERT INTO images (id, dataset_id, file, original_name, format, width, height,
-                                     bytes, imported_at, source)
-                 VALUES (?1, ?2, 'f', 'n', 'png', 10, 10, 1, 0, 'files')",
-                [id, &ds],
-            )
-            .unwrap();
-        }
-        let ids = ["a".to_string(), "zzz".to_string()];
-        assert_eq!(hide(&mut conn, &ds, &ids).unwrap(), 1);
-        assert_eq!(hide(&mut conn, &ds, &ids).unwrap(), 0);
-        assert_eq!(hide(&mut conn, "other", &["b".to_string()]).unwrap(), 0);
-        assert_eq!(list(&conn).unwrap()[0].image_count, 1);
-        let change_no: i64 = conn
-            .query_row("SELECT change_no FROM datasets", [], |r| r.get(0))
-            .unwrap();
-        assert_eq!(change_no, 1);
-    }
-
-    #[test]
-    fn images_lists_visible_in_order_with_search() {
-        let mut conn = ws_db();
+    fn images_lists_in_order_with_search() {
+        let conn = ws_db();
         let ds = create(&conn, "d").unwrap().id;
         let other = create(&conn, "o").unwrap().id;
         for (id, d, name, at) in [
@@ -179,7 +141,5 @@ mod tests {
         // `%` and `_` are plain characters, not patterns.
         assert_eq!(ids("%", &conn), ["c"]);
         assert_eq!(ids("t_1", &conn), ["a"]);
-        hide(&mut conn, &ds, &["a".to_string()]).unwrap();
-        assert_eq!(ids("cat", &conn), ["b"]);
     }
 }

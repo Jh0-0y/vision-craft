@@ -27,7 +27,7 @@ pub fn list_datasets(conn: &Connection) -> AppResult<Vec<Dataset>> {
                 COUNT(i.id) FILTER (WHERE i.label_state = 'labeled'),
                 COUNT(i.id) FILTER (WHERE i.label_state = 'negative'),
                 COUNT(i.id) FILTER (WHERE i.reviewed = 1)
-         FROM datasets d LEFT JOIN images i ON i.dataset_id = d.id AND i.hidden_at IS NULL
+         FROM datasets d LEFT JOIN images i ON i.dataset_id = d.id
          GROUP BY d.id ORDER BY d.created_at, d.rowid",
     )?;
     let rows = st.query_map([], |r| {
@@ -92,18 +92,18 @@ pub fn insert_image(
     Ok(())
 }
 
-/// An image of `dataset_id` with this content: `(id, hidden)`, a visible one first.
+/// The first image of `dataset_id` with this content.
 pub fn find_by_hash(
     conn: &Connection,
     dataset_id: &str,
     sha256: &str,
-) -> AppResult<Option<(String, bool)>> {
+) -> AppResult<Option<String>> {
     Ok(conn
         .prepare_cached(
-            "SELECT id, hidden_at IS NOT NULL FROM images WHERE dataset_id = ?1 AND sha256 = ?2
-             ORDER BY hidden_at IS NOT NULL, imported_at, rowid LIMIT 1",
+            "SELECT id FROM images WHERE dataset_id = ?1 AND sha256 = ?2
+             ORDER BY imported_at, rowid LIMIT 1",
         )?
-        .query_row(params![dataset_id, sha256], |r| Ok((r.get(0)?, r.get(1)?)))
+        .query_row(params![dataset_id, sha256], |r| r.get(0))
         .optional()?)
 }
 
@@ -167,21 +167,7 @@ pub fn delete_empty_dataset(conn: &mut Connection, id: &str) -> AppResult<()> {
 }
 
 /// Returns how many images were newly hidden.
-pub fn hide_image(
-    conn: &Connection,
-    dataset_id: &str,
-    image_id: &str,
-    now: i64,
-) -> AppResult<usize> {
-    Ok(conn
-        .prepare_cached(
-            "UPDATE images SET hidden_at = ?3
-             WHERE id = ?2 AND dataset_id = ?1 AND hidden_at IS NULL",
-        )?
-        .execute(params![dataset_id, image_id, now])?)
-}
-
-/// Visible images in import order. `search` matches part of the original name (ASCII case
+/// Images in import order. `search` matches part of the original name (ASCII case
 /// ignored).
 pub fn list_images(
     conn: &Connection,
@@ -199,7 +185,7 @@ pub fn list_images(
                          (SELECT folder FROM imports WHERE id = images.import_id)),
                 frame_no, time_ms
          FROM images
-         WHERE dataset_id = ?1 AND hidden_at IS NULL
+         WHERE dataset_id = ?1
            AND (?2 IS NULL OR instr(lower(original_name), lower(?2)) > 0)
          ORDER BY imported_at, rowid",
     )?;

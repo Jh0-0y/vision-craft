@@ -358,7 +358,6 @@ export default function YoloImport({
                 <li>{y.differLabels(a.differ)}</li>
               </>
             )}
-            {a.hidden > 0 && <li>{y.hiddenSame(a.hidden)}</li>}
           </ul>
           {countsMayChange && <Note tone="info">{y.countsMayChange}</Note>}
           {a.differ > 0 && (

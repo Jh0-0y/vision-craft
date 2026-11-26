@@ -27,6 +27,7 @@ pub const WORKSPACE: &[&str] = &[
     include_str!("migrations/workspace/0012_run_advanced.sql"),
     include_str!("migrations/workspace/0013_model_name.sql"),
     include_str!("migrations/workspace/0014_val_detail.sql"),
+    include_str!("migrations/workspace/0015_delete_images.sql"),
 ];
 
 pub fn open(path: &Path, migrations: &[&str]) -> AppResult<Connection> {
@@ -187,6 +188,39 @@ mod tests {
             .map(|(id, r, i)| (id.as_str(), *r, i.as_deref()))
             .collect();
         assert_eq!(got, want);
+    }
+
+    /// ADR-014 decision 4: images hidden before 0015 show again, nothing is deleted.
+    #[test]
+    fn delete_migration_shows_hidden_images_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("visioncraft.db");
+        let conn = open(&path, &WORKSPACE[..14]).unwrap();
+        conn.execute_batch(
+            "INSERT INTO datasets (id, name, created_at) VALUES ('d', 'd', 0);
+             INSERT INTO images (id, dataset_id, file, original_name, format, width, height,
+                                 bytes, imported_at, source, hidden_at)
+             VALUES ('shown', 'd', 'f', 'n', 'png', 1, 1, 1, 0, 'files', NULL),
+                    ('hidden', 'd', 'f', 'n', 'png', 1, 1, 1, 1, 'files', 5);",
+        )
+        .unwrap();
+        drop(conn);
+
+        let conn = open(&path, WORKSPACE).unwrap();
+        let listed: Vec<String> = crate::domain::dataset::images(&conn, "d", "")
+            .unwrap()
+            .into_iter()
+            .map(|i| i.id)
+            .collect();
+        assert_eq!(listed, ["shown", "hidden"]);
+        let col: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM pragma_table_info('images') WHERE name = 'hidden_at'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(col, 0);
     }
 
     /// 0010 only adds columns: a workspace with a video from before extraction options opens,
