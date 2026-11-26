@@ -2,7 +2,7 @@
 export const en = {
   settings: {
     languageHelp:
-      "Choose Korean (default), English or System. In Korean, confusing technical terms (like mAP50-95, Epoch, YOLO) stay in English. Choose English to see everything in English.",
+      "Choose Korean (default), English or System. In Korean, confusing technical terms (like mAP50-95, Epoch) stay in English. Choose English to see everything in English.",
     title: "Settings",
     licenses: "Open Source Licenses",
     tabs: {
@@ -121,7 +121,7 @@ export const en = {
     stepsLabel: "Setup steps",
     newProject: "New Project…",
     openProject: "Open Project…",
-    fromYolo: "Start from YOLO Folder…",
+    fromYolo: "Start from Labeled Data…",
     recent: "Recent",
     missing: (path: string) => `Folder not found · ${path}`,
     remove: "Remove",
@@ -144,9 +144,9 @@ export const en = {
       "Avoid sync folders like iCloud Drive or Dropbox and network drives. The project database can break there.",
     startWith: "Start With",
     startEmpty: "Empty",
-    startYolo: "YOLO Folder",
+    startYolo: "Labeled Data",
     yoloHelp:
-      "With YOLO Folder, Import Labeled Data opens after the project is made.",
+      "With Labeled Data, Import Labeled Data opens after the project is made.",
     cancel: "Cancel",
     create: "Create Project",
     pickLater: "To change it later: Settings › Project",
@@ -171,10 +171,10 @@ export const en = {
     skip: "Skip for Now",
     firstTitle: "Add your first data",
     firstBody:
-      "Pull frames from a video, or add photos or YOLO data you already labeled. You can also drop files on the window.",
+      "Pull frames from a video, or add photos or data you already labeled. You can also drop files on the window.",
     emptyTitle: "No images",
     emptyBody:
-      "Add videos, photos or YOLO data you already labeled. You can also drop files on the window.",
+      "Add videos, photos or data you already labeled. You can also drop files on the window.",
     importVideo: "Import Video…",
     importImages: "Import Images…",
     importLabeled: "Import Labeled Data…",
@@ -186,18 +186,20 @@ export const en = {
       all: "All",
       objects: "Objects",
       empty: "Empty",
+      reviewed: "Reviewed",
       nr: "Not Reviewed",
     },
     chipHints: {
       all: "",
       objects: "Reviewed, with boxes",
       empty: "Reviewed, no boxes",
+      reviewed: "Checked by a person (Objects + Empty)",
       nr: "Not checked by a person yet",
     },
     source: (v: string) => `Source: ${v}`,
     all: "All",
     sourceFiles: "Added Images",
-    sourceYolo: (name: string) => `YOLO: ${name}`,
+    sourceYolo: (name: string) => `Labeled data: ${name}`,
     klass: (v: string) => `Class: ${v}`,
     classes: (n: number) => `${n} classes`,
     sort: (v: string) => `Sort: ${v}`,
@@ -208,7 +210,7 @@ export const en = {
     importItems: {
       video: ["Video…", "Extract frames as images"],
       images: ["Images…", "Photo files and folders"],
-      labeled: ["Labeled Data…", "YOLO folder (images + .txt)"],
+      labeled: ["Labeled Data…", "Folder of images and .txt labels"],
       labeledMenu: "Labeled Data",
       labeledFolder: "Folder…",
       labeledZip: "Zip File…",
@@ -383,7 +385,7 @@ export const en = {
         .join(", "),
     /** Keyed by `Reject` (src-tauri/src/domain/dataset/inspect.rs). */
     yolo: {
-      open: "Import YOLO Dataset…",
+      open: "Import Labeled Data…",
       sheetTitle: "Import Labeled Data",
       folder: "Folder or Zip",
       chooseFolder: "Folder…",
@@ -411,7 +413,7 @@ export const en = {
       footer: (n: number) => `${n.toLocaleString("en-US")} images`,
       importButton: "Import",
       reading: "Reading the folder…",
-      title: (folder: string) => `Import YOLO dataset “${folder}”`,
+      title: (folder: string) => `Import labeled data “${folder}”`,
       problems: {
         NO_DATA_YAML:
           "No class names were found in this folder. Choose a folder with data.yaml or classes.txt.",
@@ -422,7 +424,7 @@ export const en = {
         BAD_ZIP:
           "This zip can't be opened. It is damaged or compressed in a way the app can't read.",
       },
-      fromFolder: "New from YOLO Folder…",
+      fromFolder: "New from Labeled Data…",
       datasetName: "Dataset name",
       againstHeading: "Compared with this dataset",
       newImages: (n: number) => `New images: ${n}`,
@@ -496,7 +498,7 @@ export const en = {
       label: "Source",
       video: (name: string, time: string, frame: number) =>
         `${name} · ${time} · frame ${frame}`,
-      yolo: (name: string) => `YOLO folder ${name}`,
+      yolo: (name: string) => `Labeled data ${name}`,
       files: "Added directly",
     },
     info: {
@@ -712,8 +714,8 @@ export const en = {
     classesHelp: "Boxes of classes you don't pick are left out.",
     noClass: "Pick at least one class.",
     format: "Format",
-    zip: "YOLO Zip",
-    folder: "YOLO Folder",
+    zip: "Zip",
+    folder: "Folder",
     split: "Keep the train/val split",
     splitHelp: "You can turn this on when you pick a training set.",
     count: (n: number, size: string) =>
@@ -840,7 +842,7 @@ export const en = {
     needed: (n: number) => `${n} needed`,
     cardCount: (n: number) => (n === 1 ? "1 component" : `${n} components`),
     intro:
-      "Download only what you need. Importing images and YOLO datasets and labeling work without setup.",
+      "Download only what you need. Importing images and labeled data and labeling work without setup.",
     engine: "Training engine",
     engineDesc:
       "Python · PyTorch · Ultralytics. Needed for importing videos (frame extraction), making training data (tiles), training, scoring and test inference.",
@@ -1127,7 +1129,7 @@ export const en = {
     deleteSet: "Delete…",
     deleteFilesTitle: (name: string) => `Delete only the files of ${name}?`,
     deleteFilesText: (size: string) =>
-      `This deletes the tile PNGs and YOLO folder (${size}). The record (split, tile settings, class numbers) stays, and the same files can be built again.`,
+      `This deletes the tile PNGs and training files (${size}). The record (split, tile settings, class numbers) stays, and the same files can be built again.`,
     deleteFilesConfirm: (size: string) => `Delete ${size}`,
     deleteSetTitle: (name: string) => `Delete ${name}?`,
     deleteSetText: (size: string) =>
@@ -1193,7 +1195,7 @@ export const en = {
     stepSnapshot: "Snapshot kept",
     stepSplit: (train: number, val: number) =>
       `train / val split · ${train.toLocaleString()} / ${val.toLocaleString()}`,
-    stepFiles: "Writing the YOLO folder",
+    stepFiles: "Writing the training files",
     stepTiles: "Cutting tiles",
     stepStopped: "Stopped",
     toList: "Training Data List",
@@ -2069,7 +2071,7 @@ export const en = {
     NO_WORKSPACE: "Open a workspace folder first.",
     WORKSPACE_NOT_FOUND: "The workspace folder can't be found.",
     NOT_A_WORKSPACE:
-      "This is not a VisionCraft project. For labeled data, use Start from YOLO Folder….",
+      "This is not a VisionCraft project. For labeled data, use Start from Labeled Data….",
     STALE_LABELS: "These labels changed elsewhere. Reload to see the latest.",
     JOB_BUSY: "Another task is running. Try again when it finishes.",
     NETWORK:

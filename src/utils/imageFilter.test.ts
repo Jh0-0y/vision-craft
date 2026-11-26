@@ -53,10 +53,12 @@ void test("Objects, Empty and Not Reviewed (ADR-012 decision 7)", () => {
   assert.deepEqual(ids(pickState(NO_FILTER, "objects")), ["a", "c", "g"]);
   assert.deepEqual(ids(pickState(NO_FILTER, "empty")), ["f"]);
   assert.deepEqual(ids(pickState(NO_FILTER, "nr")), ["b", "d", "e"]);
+  assert.deepEqual(ids(pickState(NO_FILTER, "reviewed")), ["a", "c", "f", "g"]);
   assert.deepEqual(countStates(images), {
     all: 7,
     objects: 3,
     empty: 1,
+    reviewed: 4,
     nr: 3,
   });
 });
@@ -69,6 +71,8 @@ void test("classes match any and leave Empty", () => {
   assert.deepEqual(ids(f), ["b", "c"]);
   assert.ok(stateDisabled(f, "empty"));
   assert.ok(!stateDisabled(f, "objects"));
+  assert.ok(!stateDisabled(f, "reviewed"));
+  assert.deepEqual(ids(pickState(f, "reviewed")), ["c"]);
   assert.equal(pickState(f, "empty"), f);
   assert.deepEqual(ids(pickState(f, "objects")), ["c"]);
   f = toggleClass(toggleClass(f, "person"), "bike");
@@ -84,6 +88,7 @@ void test("source filter, and chips count what the other filters leave", () => {
     all: 1,
     objects: 1,
     empty: 0,
+    reviewed: 1,
     nr: 0,
   });
   assert.deepEqual(ids({ ...NO_FILTER, source: "files", classIds: ["car"] }), [

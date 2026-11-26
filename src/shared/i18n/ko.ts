@@ -3,7 +3,7 @@ import type { Dict } from "@/shared/i18n/en";
 export const ko: Dict = {
   settings: {
     languageHelp:
-      "고를 것: 한국어(기본) · English · 시스템. 한국어에서도 헷갈리는 기술 용어(예: mAP50-95, Epoch, YOLO)는 영어로 둡니다. 전부 영어로 보려면 English",
+      "고를 것: 한국어(기본) · English · 시스템. 한국어에서도 헷갈리는 기술 용어(예: mAP50-95, Epoch)는 영어로 둡니다. 전부 영어로 보려면 English",
     title: "설정",
     licenses: "오픈 소스 라이선스",
     tabs: {
@@ -120,7 +120,7 @@ export const ko: Dict = {
     stepsLabel: "시작 단계",
     newProject: "새 프로젝트…",
     openProject: "프로젝트 열기…",
-    fromYolo: "YOLO 폴더로 시작…",
+    fromYolo: "라벨링된 데이터로 시작…",
     recent: "최근",
     missing: (path: string) => `폴더를 찾을 수 없음 · ${path}`,
     remove: "목록에서 빼기",
@@ -143,8 +143,9 @@ export const ko: Dict = {
       "iCloud Drive·Dropbox 같은 동기화 폴더나 네트워크 드라이브는 피하세요. 프로젝트 DB가 깨질 수 있습니다.",
     startWith: "시작",
     startEmpty: "빈 프로젝트",
-    startYolo: "YOLO 폴더",
-    yoloHelp: "YOLO 폴더를 고르면 만든 뒤 라벨링된 데이터 넣기가 열립니다.",
+    startYolo: "라벨링된 데이터",
+    yoloHelp:
+      "라벨링된 데이터로 시작하면 만든 뒤 라벨링된 데이터 넣기가 열립니다.",
     cancel: "취소",
     create: "프로젝트 만들기",
     pickLater: "나중에 바꾸려면 설정 › 프로젝트",
@@ -169,10 +170,10 @@ export const ko: Dict = {
     skip: "나중에 받기",
     firstTitle: "첫 데이터를 넣으세요",
     firstBody:
-      "동영상에서 프레임을 뽑거나, 사진이나 이미 라벨링한 YOLO 데이터를 넣을 수 있습니다. 창에 끌어 놓아도 됩니다.",
+      "동영상에서 프레임을 뽑거나, 사진이나 이미 라벨링한 데이터를 넣을 수 있습니다. 창에 끌어 놓아도 됩니다.",
     emptyTitle: "이미지가 없습니다",
     emptyBody:
-      "동영상, 사진, 이미 라벨링한 YOLO 데이터를 넣으세요. 창에 끌어 놓아도 됩니다.",
+      "동영상, 사진, 이미 라벨링한 데이터를 넣으세요. 창에 끌어 놓아도 됩니다.",
     importVideo: "동영상 넣기…",
     importImages: "이미지 넣기…",
     importLabeled: "라벨링된 데이터 넣기…",
@@ -184,18 +185,20 @@ export const ko: Dict = {
       all: "전체",
       objects: "객체 있음",
       empty: "비어 있음",
+      reviewed: "검수함",
       nr: "미검수",
     },
     chipHints: {
       all: "",
       objects: "검수했고 박스가 있음",
       empty: "검수했고 박스가 없음",
+      reviewed: "사람이 확인함(객체 있음 + 비어 있음)",
       nr: "아직 사람이 확인하지 않음",
     },
     source: (v: string) => `출처: ${v}`,
     all: "전체",
     sourceFiles: "직접 넣은 이미지",
-    sourceYolo: (name: string) => `YOLO: ${name}`,
+    sourceYolo: (name: string) => `라벨링된 데이터: ${name}`,
     klass: (v: string) => `클래스: ${v}`,
     classes: (n: number) => `${n}개`,
     sort: (v: string) => `정렬: ${v}`,
@@ -206,7 +209,7 @@ export const ko: Dict = {
     importItems: {
       video: ["동영상…", "프레임을 뽑아 이미지로 넣기"],
       images: ["사진…", "사진 파일·폴더"],
-      labeled: ["라벨링된 데이터…", "YOLO 폴더(이미지 + .txt)"],
+      labeled: ["라벨링된 데이터…", "이미지와 .txt 라벨 폴더"],
       labeledMenu: "라벨링된 데이터",
       labeledFolder: "폴더…",
       labeledZip: "Zip 파일…",
@@ -375,7 +378,7 @@ export const ko: Dict = {
         .filter(Boolean)
         .join(", "),
     yolo: {
-      open: "YOLO 데이터셋 넣기…",
+      open: "라벨링된 데이터 넣기…",
       sheetTitle: "라벨링된 데이터 넣기",
       folder: "폴더 또는 Zip",
       chooseFolder: "폴더…",
@@ -403,7 +406,7 @@ export const ko: Dict = {
       footer: (n: number) => `${n.toLocaleString("ko-KR")}장`,
       importButton: "넣기",
       reading: "폴더를 읽는 중…",
-      title: (folder: string) => `YOLO 데이터셋 “${folder}” 넣기`,
+      title: (folder: string) => `라벨링된 데이터 “${folder}” 넣기`,
       problems: {
         NO_DATA_YAML:
           "이 폴더에서 클래스 이름을 찾지 못했습니다. data.yaml이나 classes.txt가 있는 폴더를 고르세요.",
@@ -414,7 +417,7 @@ export const ko: Dict = {
         BAD_ZIP:
           "이 zip을 열 수 없습니다. 깨졌거나 읽을 수 없는 방식으로 압축되어 있습니다.",
       },
-      fromFolder: "YOLO 폴더로 만들기…",
+      fromFolder: "라벨링된 데이터로 만들기…",
       datasetName: "데이터셋 이름",
       againstHeading: "이 데이터셋과 비교",
       newImages: (n: number) => `새 이미지 ${n}장`,
@@ -483,7 +486,7 @@ export const ko: Dict = {
       label: "출처",
       video: (name: string, time: string, frame: number) =>
         `${name} · ${time} · 프레임 ${frame}`,
-      yolo: (name: string) => `YOLO 폴더 ${name}`,
+      yolo: (name: string) => `라벨링된 데이터 ${name}`,
       files: "직접 넣음",
     },
     info: {
@@ -689,8 +692,8 @@ export const ko: Dict = {
     classesHelp: "고르지 않은 클래스의 박스는 빼고 씁니다.",
     noClass: "클래스를 하나 이상 고르세요.",
     format: "형식",
-    zip: "YOLO Zip",
-    folder: "YOLO 폴더",
+    zip: "Zip",
+    folder: "폴더",
     split: "train/val 나눔 함께",
     splitHelp: "학습 데이터를 고르면 켤 수 있습니다.",
     count: (n: number, size: string) =>
@@ -818,7 +821,7 @@ export const ko: Dict = {
     needed: (n: number) => `${n}개 필요`,
     cardCount: (n: number) => `구성 요소 ${n}개`,
     intro:
-      "필요한 것만 골라 받습니다. 이미지 넣기, YOLO 데이터셋 넣기, 라벨링은 설치 없이 쓸 수 있습니다.",
+      "필요한 것만 골라 받습니다. 이미지 넣기, 라벨링된 데이터 넣기, 라벨링은 설치 없이 쓸 수 있습니다.",
     engine: "학습 엔진",
     engineDesc:
       "Python · PyTorch · Ultralytics. 동영상 넣기(프레임 뽑기), 학습 데이터 만들기(타일), 학습, 점수 계산, 추론 테스트에 필요합니다.",
@@ -1101,7 +1104,7 @@ export const ko: Dict = {
     deleteSet: "지우기…",
     deleteFilesTitle: (name: string) => `${name}의 파일만 지울까요?`,
     deleteFilesText: (size: string) =>
-      `타일 PNG와 YOLO 폴더 ${size}를 지웁니다. 기록(나누기, 타일 설정, 번호표)은 남고, 필요할 때 같은 파일을 다시 만듭니다.`,
+      `타일 PNG와 학습용 파일 ${size}를 지웁니다. 기록(나누기, 타일 설정, 번호표)은 남고, 필요할 때 같은 파일을 다시 만듭니다.`,
     deleteFilesConfirm: (size: string) => `${size} 지우기`,
     deleteSetTitle: (name: string) => `${name}을(를) 지울까요?`,
     deleteSetText: (size: string) =>
@@ -1165,7 +1168,7 @@ export const ko: Dict = {
     stepSnapshot: "스냅샷 남김",
     stepSplit: (train: number, val: number) =>
       `train / val 나눔 · ${train.toLocaleString()} / ${val.toLocaleString()}`,
-    stepFiles: "YOLO 폴더 쓰는 중",
+    stepFiles: "학습용 파일 쓰는 중",
     stepTiles: "타일 자르는 중",
     stepStopped: "멈춤",
     toList: "학습 데이터 목록",
@@ -2005,7 +2008,7 @@ export const ko: Dict = {
     NO_WORKSPACE: "먼저 작업 폴더를 열어 주세요.",
     WORKSPACE_NOT_FOUND: "작업 폴더를 찾을 수 없습니다.",
     NOT_A_WORKSPACE:
-      "VisionCraft 프로젝트가 아닙니다. 라벨링한 데이터라면 YOLO 폴더로 시작…으로 시작하세요.",
+      "VisionCraft 프로젝트가 아닙니다. 라벨링한 데이터라면 라벨링된 데이터로 시작…으로 시작하세요.",
     STALE_LABELS:
       "다른 곳에서 라벨이 바뀌었습니다. 다시 불러와 최신 라벨을 보세요.",
     JOB_BUSY: "다른 작업이 진행 중입니다. 끝난 뒤 다시 해 주세요.",

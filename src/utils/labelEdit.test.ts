@@ -4,6 +4,7 @@ import { test } from "node:test";
 import {
   MAX_ZOOM,
   addShape,
+  clampPan,
   duplicateShape,
   moveRect,
   rectFrom,
@@ -106,4 +107,22 @@ void test("duplicateShape", () => {
   assert.equal(doc.shapes.length, 2);
   // 3% right and down, pushed back inside the 100-wide image.
   assert.deepEqual(doc.shapes[1], { ...box, x: 90, y: 1.5 });
+});
+
+void test("clampPan keeps a small image inside and a large one covering", () => {
+  const stage = { w: 800, h: 600 };
+  // 400×300 inside 800×600: the center moves at most 200 / 150 each way.
+  const small = { w: 400, h: 300 };
+  assert.deepEqual(clampPan({ x: 5000, y: -5000 }, small, stage), {
+    x: 200,
+    y: -150,
+  });
+  assert.deepEqual(clampPan({ x: 10, y: 20 }, small, stage), { x: 10, y: 20 });
+  // 1600×400: wider than the stage (edges stay outside), shorter (stays inside).
+  const wide = { w: 1600, h: 400 };
+  assert.deepEqual(clampPan({ x: -9999, y: 9999 }, wide, stage), {
+    x: -400,
+    y: 100,
+  });
+  assert.deepEqual(clampPan({ x: 3, y: 4 }, stage, stage), { x: 0, y: 0 });
 });

@@ -5,10 +5,17 @@ import type { ImageItem } from "@/domain/dataset/apis/dataset.dto";
 export type ReviewState = "none" | "unreviewed" | "reviewed";
 /** Images list state (ADR-012 decision 7): Not Reviewed, else Objects (boxes) or Empty (none). */
 export type ImageState = "nr" | "objects" | "empty";
-export type StateFilter = "all" | ImageState;
+/** `reviewed` gathers Objects and Empty (H8: one chip for every reviewed image). */
+export type StateFilter = "all" | "reviewed" | ImageState;
 export type SortKey = "imported" | "newest" | "name" | "boxes";
 
-export const STATES: StateFilter[] = ["all", "objects", "empty", "nr"];
+export const STATES: StateFilter[] = [
+  "all",
+  "objects",
+  "empty",
+  "reviewed",
+  "nr",
+];
 export const SORT_KEYS: SortKey[] = ["imported", "newest", "name", "boxes"];
 
 /** Image list filter (UI-08). Classes match when an image has any of them; `source` is a
@@ -89,15 +96,18 @@ function others(images: ImageItem[], f: ImageFilter): ImageItem[] {
 
 export function applyFilter(images: ImageItem[], f: ImageFilter): ImageItem[] {
   return others(images, f).filter(
-    (img) => f.state === "all" || imageState(img) === f.state,
+    (img) =>
+      f.state === "all" ||
+      (f.state === "reviewed" ? img.reviewed : imageState(img) === f.state),
   );
 }
 
 export function countStates(images: ImageItem[]): Record<StateFilter, number> {
-  const n = { all: images.length, objects: 0, empty: 0, nr: 0 };
+  const n = { all: images.length, objects: 0, empty: 0, reviewed: 0, nr: 0 };
   for (const img of images) {
     n[imageState(img)] += 1;
   }
+  n.reviewed = n.objects + n.empty;
 
   return n;
 }

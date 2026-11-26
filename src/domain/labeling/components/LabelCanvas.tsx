@@ -13,6 +13,7 @@ import {
   MAX_ZOOM,
   MIN_ZOOM,
   type Point,
+  clampPan,
   type Rect,
   moveRect,
   rectFrom,
@@ -90,7 +91,7 @@ export default function LabelCanvas({
   const stageRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
-  const fit = useFitScale(stageRef, width, height, onFit);
+  const { fit, stage } = useFitScale(stageRef, width, height, onFit);
 
   // Esc drops a box being drawn (native.md Esc order).
   const drawing = drag?.kind === "draw";
@@ -105,6 +106,15 @@ export default function LabelCanvas({
 
   const scale = view.scale ?? fit;
   const unit = 1 / scale;
+  const limit = (p: Point, s = scale) =>
+    clampPan(p, { w: width * s, h: height * s }, stage);
+  // Every pan shown is kept in bounds, and a zoom from the toolbar or keys is saved back clamped.
+  const pan = limit(view.pan);
+  useEffect(() => {
+    if (pan.x !== view.pan.x || pan.y !== view.pan.y) {
+      onView({ ...view, pan });
+    }
+  });
 
   const toImage = (e: React.PointerEvent): Point => {
     const m = svgRef.current?.getScreenCTM();
@@ -170,7 +180,7 @@ export default function LabelCanvas({
   const box: CSSProperties = {
     width: width * scale,
     height: height * scale,
-    transform: `translate(-50%, -50%) translate(${view.pan.x}px, ${view.pan.y}px)`,
+    transform: `translate(-50%, -50%) translate(${pan.x}px, ${pan.y}px)`,
   };
 
   return (
@@ -187,12 +197,12 @@ export default function LabelCanvas({
           const k = next / scale;
           onView({
             scale: next,
-            pan: { x: view.pan.x * k, y: view.pan.y * k },
+            pan: limit({ x: pan.x * k, y: pan.y * k }, next),
           });
         } else {
           onView({
             ...view,
-            pan: { x: view.pan.x - e.deltaX, y: view.pan.y - e.deltaY },
+            pan: limit({ x: pan.x - e.deltaX, y: pan.y - e.deltaY }),
           });
         }
       }}
@@ -210,7 +220,7 @@ export default function LabelCanvas({
               begin(e, {
                 kind: "pan",
                 from: { x: e.clientX, y: e.clientY },
-                pan: view.pan,
+                pan,
               });
             } else if (tool === "box") {
               const p = toImage(e);
@@ -223,10 +233,10 @@ export default function LabelCanvas({
             if (drag?.kind === "pan") {
               onView({
                 ...view,
-                pan: {
+                pan: limit({
                   x: drag.pan.x + e.clientX - drag.from.x,
                   y: drag.pan.y + e.clientY - drag.from.y,
-                },
+                }),
               });
             } else if (drag) {
               setDrag({ ...drag, cur: toImage(e) });
@@ -340,6 +350,7 @@ function useFitScale(
   onFit: (scale: number) => void,
 ) {
   const [fit, setFit] = useState(1);
+  const [stage, setStage] = useState({ w: 0, h: 0 });
   const report = useRef(onFit);
 
   useLayoutEffect(() => {
@@ -353,6 +364,7 @@ function useFitScale(
     }
     const measure = () => {
       const r = el.getBoundingClientRect();
+      setStage({ w: r.width, h: r.height });
       const s = Math.min(
         (r.width - FIT_MARGIN * 2) / width,
         (r.height - FIT_MARGIN * 2) / height,
@@ -369,5 +381,5 @@ function useFitScale(
     return () => ro.disconnect();
   }, [ref, width, height]);
 
-  return fit;
+  return { fit, stage };
 }

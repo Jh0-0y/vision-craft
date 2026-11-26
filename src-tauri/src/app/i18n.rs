@@ -38,8 +38,8 @@ pub(crate) const TEXTS: &[(&str, &str, &str)] = &[
     ("open_project", "Open Project…", "프로젝트 열기…"),
     (
         "start_from_yolo",
-        "Start from YOLO Folder…",
-        "YOLO 폴더로 시작…",
+        "Start from Labeled Data…",
+        "라벨링된 데이터로 시작…",
     ),
     ("import_images", "Import Images…", "이미지 넣기…"),
     ("import_video", "Import Video…", "동영상 넣기…"),

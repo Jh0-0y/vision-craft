@@ -108,6 +108,19 @@ export function stepIndex(
 export const MIN_ZOOM = 0.05;
 export const MAX_ZOOM = 8;
 
+/** Pan (image center from stage center, screen px) kept so the image can't be dragged away
+ * (H8): an image smaller than the stage stays inside it, a larger one keeps covering it. */
+export function clampPan(
+  pan: Point,
+  image: { w: number; h: number },
+  stage: { w: number; h: number },
+): Point {
+  const lx = Math.abs(stage.w - image.w) / 2;
+  const ly = Math.abs(stage.h - image.h) / 2;
+
+  return { x: clamp(pan.x, -lx, lx), y: clamp(pan.y, -ly, ly) };
+}
+
 /** One ⌘+ (`dir` 1) or ⌘− (-1) step from `scale`, 1.25× at a time, kept within the limits. */
 export function zoomStep(scale: number, dir: 1 | -1): number {
   return clamp(dir > 0 ? scale * 1.25 : scale / 1.25, MIN_ZOOM, MAX_ZOOM);
