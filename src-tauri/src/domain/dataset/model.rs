@@ -5,12 +5,12 @@ use serde::Serialize;
 pub struct Dataset {
     pub id: String,
     pub name: String,
-    /// Visible (not hidden) images.
+    /// Images in the dataset.
     pub image_count: i64,
-    /// Visible images by label state; the rest are not labeled yet.
+    /// Images by label state; the rest are not labeled yet.
     pub labeled_count: i64,
     pub negative_count: i64,
-    /// Visible labeled or negative images marked reviewed (ADR-011 decision 1).
+    /// Labeled or negative images marked reviewed (ADR-011 decision 1).
     pub reviewed_count: i64,
     pub created_at: i64,
 }

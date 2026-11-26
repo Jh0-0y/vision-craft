@@ -233,7 +233,7 @@ pub fn mark_class_deleted(conn: &Connection, class_id: &str, now: i64) -> AppRes
     Ok(())
 }
 
-/// Images (hidden too) whose current revision uses the class.
+/// Images whose current revision uses the class.
 pub fn images_with_class(conn: &Connection, class_id: &str) -> AppResult<Vec<String>> {
     let mut st =
         conn.prepare_cached("SELECT image_id FROM image_classes WHERE class_id = ?1 ORDER BY 1")?;

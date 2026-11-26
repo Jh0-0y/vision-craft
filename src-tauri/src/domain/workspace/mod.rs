@@ -131,7 +131,11 @@ fn connect(root: PathBuf) -> AppResult<Workspace> {
     crate::domain::model_import::recover(&conn, &root)?;
     crate::domain::inference::recover(&conn, &root)?;
     crate::domain::video::recover(&conn, &root)?;
-    crate::shared::copy_in::sweep(&root.join("jobs"), |name| name.starts_with("tiles-"));
+    // A delete that died between moving files and committing gets its files back first.
+    crate::domain::dataset::delete::recover(&conn, &root);
+    crate::shared::copy_in::sweep(&root.join("jobs"), |name| {
+        name.starts_with("tiles-") || name.starts_with(crate::domain::dataset::delete::TRASH_PREFIX)
+    });
     // Images imported before content hashes existed (0008), on their own thread and connection so
     // opening never waits on hashing. Imports fill their dataset first anyway.
     let bg = root.clone();

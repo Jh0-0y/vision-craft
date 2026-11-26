@@ -1,18 +1,22 @@
 //! ADR-014: deleting images for good. Their rows, labels, files inside the workspace, thumbnails
 //! and their part of every training set go; files outside the workspace are never touched.
 //!
-//! Files are first moved into `jobs/delete-<id>/` (same disk, so a rename), then the rows go in
-//! one transaction. Either step failing puts the files back, so the DB and the files agree. The
-//! folder is removed last; one left by a crash is swept when the workspace opens.
+//! Files are first moved into `jobs/delete-<n>/<image id>/<path in the workspace>` (same disk, so
+//! a rename), then the rows go in one transaction. Either step failing puts the files back, so the
+//! DB and the files agree; a file that can't be put back keeps the folder. The folder is removed
+//! last. One left by a crash is settled by [`recover`] when the workspace opens.
 
 use super::repository;
 use crate::domain::training::files;
-use crate::domain::workspace::{self, THUMBS_DIR};
+use crate::domain::workspace::{self, MEDIA_DIR, THUMBS_DIR};
 use crate::shared::error::AppResult;
-use rusqlite::{Connection, Transaction, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde_json::Value;
 use std::collections::HashSet;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
+
+/// Folders under `jobs/` that hold a delete's files; the workspace sweep leaves them to [`recover`].
+pub const TRASH_PREFIX: &str = "delete-";
 
 /// Deletes `image_ids` of `dataset_id` (others are ignored) and returns how many went. The caller
 /// refuses this while any job runs (ADR-014 decision 5).
@@ -28,7 +32,7 @@ pub fn delete(
         let file: Option<String> = tx
             .prepare_cached("SELECT file FROM images WHERE id = ?1 AND dataset_id = ?2")?
             .query_row(params![id, dataset_id], |r| r.get(0))
-            .ok();
+            .optional()?;
         if let Some(file) = file {
             rows.push((id.clone(), file));
         }
@@ -38,19 +42,22 @@ pub fn delete(
     }
     let trash = root
         .join("jobs")
-        .join(format!("delete-{}", super::new_id()));
+        .join(format!("{TRASH_PREFIX}{}", super::new_id()));
     std::fs::create_dir_all(&trash)?;
     let mut moved = Vec::new();
-    let out = move_files(&tx, root, &trash, &rows, &mut moved)
+    let out = move_files(&tx, root, dataset_id, &trash, &rows, &mut moved)
         .and_then(|()| delete_rows(&tx, dataset_id, &rows))
         .and_then(|()| Ok(tx.commit()?));
     if let Err(e) = out {
-        for (from, to) in moved.iter().rev() {
-            if let Err(err) = std::fs::rename(to, from) {
-                log::warn!("put back {}: {err}", from.display());
-            }
+        #[cfg(test)]
+        if tests::CRASH.with(|c| c.get()) {
+            return Err(e);
         }
-        let _ = std::fs::remove_dir_all(&trash);
+        if put_back(&moved) {
+            let _ = std::fs::remove_dir_all(&trash);
+        } else {
+            log::error!("kept {}: some files could not be put back", trash.display());
+        }
         return Err(e);
     }
     if let Err(err) = std::fs::remove_dir_all(&trash) {
@@ -59,25 +66,72 @@ pub fn delete(
     Ok(rows.len())
 }
 
-/// Moves each image's files into `trash`, recording `(from, to)` so they can be put back.
+/// Renames each moved file back, newest first; false if any stayed in the trash.
+fn put_back(moved: &[(PathBuf, PathBuf)]) -> bool {
+    let mut all = true;
+    for (from, to) in moved.iter().rev() {
+        #[cfg(test)]
+        let r = if tests::FAIL_PUT_BACK.with(|f| f.get()) {
+            Err(std::io::Error::other("test"))
+        } else {
+            std::fs::rename(to, from)
+        };
+        #[cfg(not(test))]
+        let r = std::fs::rename(to, from);
+        if let Err(err) = r {
+            log::warn!("put back {}: {err}", from.display());
+            all = false;
+        }
+    }
+    all
+}
+
+/// One plain path part, safe to use as a folder name: no `/`, `..` or empty.
+fn one_part(s: &str) -> bool {
+    let mut c = Path::new(s).components();
+    matches!((c.next(), c.next()), (Some(Component::Normal(_)), None))
+}
+
+/// A regular file itself, not a folder or a symlink.
+fn plain_file(p: &Path) -> bool {
+    std::fs::symlink_metadata(p).is_ok_and(|m| m.is_file())
+}
+
+/// Moves each image's files into `trash/<id>/`, recording `(from, to)` so they can be put back.
+/// Only regular files where the app keeps them: the image under `media/<dataset>/`, its thumbnail,
+/// and its files in built set folders. A stored path is never trusted (ADR-004).
 fn move_files(
     tx: &Transaction,
     root: &Path,
+    dataset_id: &str,
     trash: &Path,
     rows: &[(String, String)],
     moved: &mut Vec<(PathBuf, PathBuf)>,
 ) -> AppResult<()> {
-    let mut mv = |from: PathBuf| -> AppResult<()> {
-        let to = trash.join(moved.len().to_string());
-        std::fs::rename(&from, &to)?;
-        moved.push((from, to));
-        Ok(())
-    };
+    let media = Path::new(MEDIA_DIR).join(dataset_id);
     for (id, file) in rows {
-        // Only a plain file inside the workspace: no escape, no symlink (ADR-004). A missing one
-        // has nothing to move.
-        for rel in [file.clone(), format!("{THUMBS_DIR}/{id}.jpg")] {
-            if let Ok(p) = workspace::resolve_inside(root, &rel) {
+        if !one_part(id) {
+            continue;
+        }
+        let mut mv = |from: PathBuf| -> AppResult<()> {
+            let Ok(rel) = from.strip_prefix(root) else {
+                return Ok(());
+            };
+            let to = trash.join(id).join(rel);
+            std::fs::create_dir_all(to.parent().unwrap_or(trash))?;
+            std::fs::rename(&from, &to)?;
+            moved.push((from, to));
+            Ok(())
+        };
+        // Missing, outside, behind a symlink or not a file: nothing to move.
+        let mut own = vec![format!("{THUMBS_DIR}/{id}.jpg")];
+        if one_part(dataset_id) && Path::new(file).starts_with(&media) {
+            own.push(file.clone());
+        }
+        for rel in own {
+            if let Ok(p) = workspace::resolve_inside(root, &rel)
+                && plain_file(&p)
+            {
                 mv(p)?;
             }
         }
@@ -94,9 +148,87 @@ fn move_files(
     Ok(())
 }
 
+/// Settles every `jobs/delete-*` a crash left. An image whose row is still there never had its
+/// transaction commit, so its files go back where they were; the rest are deleted. A folder with
+/// anything that can't be settled (a file whose place is taken, an older layout) is kept.
+pub fn recover(conn: &Connection, root: &Path) {
+    let Ok(rd) = std::fs::read_dir(root.join("jobs")) else {
+        return;
+    };
+    for e in rd.flatten() {
+        let name = e.file_name();
+        if !name.to_string_lossy().starts_with(TRASH_PREFIX)
+            || !e.file_type().is_ok_and(|t| t.is_dir())
+        {
+            continue;
+        }
+        let trash = e.path();
+        let mut settled = true;
+        for img in std::fs::read_dir(&trash).into_iter().flatten().flatten() {
+            let id = img.file_name().to_string_lossy().into_owned();
+            let row: Result<Option<i64>, _> = conn
+                .query_row("SELECT 1 FROM images WHERE id = ?1", [&id], |r| r.get(0))
+                .optional();
+            let is_dir = img.file_type().is_ok_and(|t| t.is_dir());
+            settled &= match row {
+                Ok(None) => is_dir,
+                Ok(Some(_)) => is_dir && restore(root, &img.path()),
+                Err(_) => false,
+            };
+        }
+        if !settled {
+            log::error!("kept {}: some files could not be put back", trash.display());
+        } else if let Err(err) = std::fs::remove_dir_all(&trash) {
+            log::warn!("delete {}: {err}", trash.display());
+        }
+    }
+}
+
+/// Moves every file under `dir` (one image's trash) back to the same path in the workspace. Only
+/// into a folder that exists inside it, never over a file; false if anything stayed.
+fn restore(root: &Path, dir: &Path) -> bool {
+    let mut all = true;
+    let mut todo = vec![dir.to_path_buf()];
+    while let Some(d) = todo.pop() {
+        for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+            let p = e.path();
+            if e.file_type().is_ok_and(|t| t.is_dir()) {
+                todo.push(p);
+                continue;
+            }
+            let Some(rel) = p.strip_prefix(dir).ok().and_then(Path::to_str) else {
+                all = false;
+                continue;
+            };
+            let home = [MEDIA_DIR, THUMBS_DIR, files::DIR]
+                .iter()
+                .any(|top| Path::new(rel).starts_with(top));
+            let back = Path::new(rel)
+                .parent()
+                .and_then(Path::to_str)
+                .and_then(|parent| workspace::resolve_inside(root, parent).ok())
+                .map(|parent| parent.join(p.file_name().unwrap_or_default()));
+            let ok = match back {
+                Some(to) if home && plain_file(&p) && !to.exists() => {
+                    std::fs::rename(&p, &to).is_ok()
+                }
+                _ => false,
+            };
+            if !ok {
+                log::warn!("put back {}: not possible", rel);
+            }
+            all &= ok;
+        }
+    }
+    all
+}
+
 /// The image's files in a built set folder: `<split>/<id>.<ext>` and `<split>/<id>_<tile>.<ext>`
 /// under `images/` and `labels/`.
 fn set_files(root: &Path, set_id: &str, image_id: &str) -> Vec<PathBuf> {
+    if !one_part(set_id) {
+        return Vec::new();
+    }
     let Ok(dir) = workspace::resolve_inside(root, &format!("{}/{set_id}", files::DIR)) else {
         return Vec::new();
     };
@@ -113,7 +245,10 @@ fn set_files(root: &Path, set_id: &str, image_id: &str) -> Vec<PathBuf> {
             let Ok(entries) = std::fs::read_dir(split.path()) else {
                 continue;
             };
-            for e in entries.flatten() {
+            for e in entries
+                .flatten()
+                .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+            {
                 let name = e.file_name();
                 let stem = name
                     .to_str()
@@ -199,6 +334,14 @@ mod tests {
     use crate::domain::labeling;
     use crate::domain::training::files::tests::{Env, add, bx, env, fake_tiler, set, tiled_env};
     use crate::domain::training::{files, manage};
+    use std::cell::Cell;
+
+    thread_local! {
+        /// Put-back renames fail.
+        pub static FAIL_PUT_BACK: Cell<bool> = const { Cell::new(false) };
+        /// A failure returns at once, leaving the trash as an app that died would.
+        pub static CRASH: Cell<bool> = const { Cell::new(false) };
+    }
 
     fn count(e: &Env, sql: &str) -> i64 {
         e.db.lock()
@@ -408,5 +551,233 @@ mod tests {
         want.push(format!("media/{}/locked/b.png", e.ds));
         want.sort();
         assert_eq!(tree(&root), want);
+    }
+
+    /// b's file sits in a folder that can't be written, so moving it fails after a's moved.
+    fn lock_b(e: &Env) -> PathBuf {
+        let bdir = e.root().join("media").join(&e.ds).join("locked");
+        std::fs::create_dir_all(&bdir).unwrap();
+        std::fs::write(bdir.join("b.png"), "b").unwrap();
+        e.db.lock()
+            .unwrap()
+            .execute(
+                "UPDATE images SET file = ?1 WHERE id = 'b'",
+                [format!("media/{}/locked/b.png", e.ds)],
+            )
+            .unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&bdir, std::fs::Permissions::from_mode(0o555)).unwrap();
+        bdir
+    }
+
+    fn unlock(dir: &Path) {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    /// A file that can't be put back stays in the trash folder instead of being deleted with it,
+    /// and the next open brings it home.
+    #[test]
+    fn a_file_that_cant_be_put_back_is_kept() {
+        let e = env();
+        add(&e, "a");
+        add(&e, "b");
+        let bdir = lock_b(&e);
+        FAIL_PUT_BACK.with(|f| f.set(true));
+        let out = del(&e, &["a", "b"]);
+        FAIL_PUT_BACK.with(|f| f.set(false));
+        unlock(&bdir);
+        assert!(out.is_err());
+        assert_eq!(count(&e, "SELECT COUNT(*) FROM images"), 2);
+        let root = e.root();
+        let a = format!("media/{}/a.png", e.ds);
+        let left = tree(&root);
+        assert!(
+            left.iter()
+                .any(|f| f.starts_with("jobs/delete-") && f.ends_with(&a)),
+            "{left:?}"
+        );
+        recover(&e.db.lock().unwrap(), &root);
+        assert_eq!(
+            std::fs::read_to_string(root.join(&a)).unwrap(),
+            "png bytes of a"
+        );
+        assert!(!tree(&root).iter().any(|f| f.starts_with("jobs")));
+    }
+
+    /// The app dies between moving files and committing: opening the workspace again puts every
+    /// file (image, thumbnail, set files) back, because the rows are still there.
+    #[test]
+    fn opening_after_a_crash_puts_files_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let ws = workspace::open_or_create(&dir.path().join("w")).unwrap();
+        let root = ws.root.clone();
+        let ds;
+        {
+            let c = ws.conn.lock().unwrap();
+            ds = super::super::create(&c, "d").unwrap().id;
+            for id in ["a", "b"] {
+                let rel = format!("media/{ds}/{id}.png");
+                std::fs::create_dir_all(root.join(&rel).parent().unwrap()).unwrap();
+                std::fs::write(root.join(&rel), id).unwrap();
+                c.execute(
+                    "INSERT INTO images (id, dataset_id, file, original_name, format, width, height, bytes, imported_at, source)
+                     VALUES (?1, ?2, ?3, 'n', 'png', 200, 100, 1, 0, 'files')",
+                    [id, &ds, &rel],
+                )
+                .unwrap();
+            }
+            std::fs::write(root.join(THUMBS_DIR).join("a.jpg"), "t").unwrap();
+        }
+        let before = tree(&root);
+        let bdir = root.join("media").join(&ds).join("locked");
+        std::fs::create_dir_all(&bdir).unwrap();
+        std::fs::write(bdir.join("b.png"), "b").unwrap();
+        ws.conn
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE images SET file = ?1 WHERE id = 'b'",
+                [format!("media/{ds}/locked/b.png")],
+            )
+            .unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&bdir, std::fs::Permissions::from_mode(0o555)).unwrap();
+        CRASH.with(|c| c.set(true));
+        let ids = ["a".to_string(), "b".to_string()];
+        let out = delete(&mut ws.conn.lock().unwrap(), &root, &ds, &ids);
+        CRASH.with(|c| c.set(false));
+        unlock(&bdir);
+        assert!(out.is_err());
+        assert!(!root.join(format!("media/{ds}/a.png")).exists());
+        assert!(!root.join(THUMBS_DIR).join("a.jpg").exists());
+        drop(ws);
+
+        let ws = workspace::open_existing(&root).unwrap();
+        let mut want = before;
+        want.push(format!("media/{ds}/locked/b.png"));
+        want.sort();
+        let now: Vec<_> = tree(&root)
+            .into_iter()
+            .filter(|f| !f.starts_with("visioncraft.db"))
+            .collect();
+        let want: Vec<_> = want
+            .into_iter()
+            .filter(|f| !f.starts_with("visioncraft.db"))
+            .collect();
+        assert_eq!(now, want);
+        let n: i64 = ws
+            .conn
+            .lock()
+            .unwrap()
+            .query_row("SELECT COUNT(*) FROM images", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(n, 2);
+    }
+
+    /// A trash folder whose rows are gone (the commit happened) is deleted on open; one in the old
+    /// numbered layout can't be matched to its images, so it is kept.
+    #[test]
+    fn recover_deletes_committed_trash_and_keeps_unknown() {
+        let e = env();
+        add(&e, "a");
+        let root = e.root();
+        let done = root.join("jobs/delete-1/gone/media/x");
+        std::fs::create_dir_all(&done).unwrap();
+        std::fs::write(done.join("gone.png"), "g").unwrap();
+        let old = root.join("jobs/delete-2");
+        std::fs::create_dir_all(&old).unwrap();
+        std::fs::write(old.join("0"), "?").unwrap();
+        // A row is there but its place is outside the app's folders: not put back, kept.
+        let odd = root.join("jobs/delete-3/a/elsewhere");
+        std::fs::create_dir_all(&odd).unwrap();
+        std::fs::write(odd.join("x"), "x").unwrap();
+        recover(&e.db.lock().unwrap(), &root);
+        assert!(!root.join("jobs/delete-1").exists());
+        assert!(old.join("0").exists());
+        assert!(odd.join("x").exists());
+        assert!(!root.join("elsewhere").exists());
+    }
+
+    /// A stored `file` naming a folder, the DB, another dataset's or any place the app doesn't
+    /// keep images is never moved: the row goes, the file stays.
+    #[test]
+    fn moves_only_image_files_where_the_app_keeps_them() {
+        let e = env();
+        let root = e.root();
+        std::fs::write(root.join("visioncraft.db"), "db").unwrap();
+        std::fs::create_dir_all(root.join("media/other")).unwrap();
+        std::fs::write(root.join("media/other/o.png"), "o").unwrap();
+        std::fs::create_dir_all(root.join("cache/thumbs")).unwrap();
+        std::fs::write(root.join("cache/thumbs/keep.jpg"), "k").unwrap();
+        let ids = ["f", "g", "h", "i", "j"];
+        for id in ids {
+            add(&e, id);
+        }
+        let files = [
+            "media".to_string(),
+            format!("media/{}", e.ds),
+            "visioncraft.db".to_string(),
+            "media/other/o.png".to_string(),
+            "cache/thumbs/keep.jpg".to_string(),
+        ];
+        let before = tree(&root);
+        {
+            let c = e.db.lock().unwrap();
+            for (id, f) in ids.iter().zip(&files) {
+                c.execute("UPDATE images SET file = ?2 WHERE id = ?1", params![id, f])
+                    .unwrap();
+            }
+        }
+        assert_eq!(del(&e, &ids).unwrap(), 5);
+        assert_eq!(count(&e, "SELECT COUNT(*) FROM images"), 0);
+        // The rows' own files (media/<ds>/<id>.png) are no longer named by any row, so they stay too.
+        assert_eq!(tree(&root), before);
+    }
+
+    /// Another dataset's id only deletes nothing.
+    #[test]
+    fn another_datasets_images_are_left() {
+        let e = env();
+        add(&e, "a");
+        let other = super::super::create(&e.db.lock().unwrap(), "o").unwrap().id;
+        let ids = vec!["a".to_string()];
+        assert_eq!(
+            delete(&mut e.db.lock().unwrap(), &e.root(), &other, &ids).unwrap(),
+            0
+        );
+        assert_eq!(count(&e, "SELECT COUNT(*) FROM images"), 1);
+        assert!(e.root().join(format!("media/{}/a.png", e.ds)).exists());
+    }
+
+    /// A row that can't be read is reported, not taken for an unknown id.
+    #[test]
+    fn a_db_error_is_not_an_unknown_id() {
+        let e = env();
+        add(&e, "a");
+        e.db.lock()
+            .unwrap()
+            .execute_batch("UPDATE images SET file = X'FF'")
+            .unwrap();
+        assert!(del(&e, &["a"]).is_err());
+    }
+
+    /// The rows fail to go (a table refuses deletes): every moved file comes back.
+    #[test]
+    fn a_failed_row_delete_puts_files_back() {
+        let e = env();
+        add(&e, "a");
+        labeled(&e, "a");
+        let root = e.root();
+        let before = tree(&root);
+        e.db.lock()
+            .unwrap()
+            .execute_batch(
+                "CREATE TRIGGER no_del BEFORE DELETE ON images BEGIN SELECT RAISE(ABORT, 'no'); END",
+            )
+            .unwrap();
+        assert!(del(&e, &["a"]).is_err());
+        assert_eq!(tree(&root), before);
+        assert_eq!(count(&e, "SELECT COUNT(*) FROM images"), 1);
     }
 }

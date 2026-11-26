@@ -166,7 +166,6 @@ pub fn delete_empty_dataset(conn: &mut Connection, id: &str) -> AppResult<()> {
     Ok(())
 }
 
-/// Returns how many images were newly hidden.
 /// Images in import order. `search` matches part of the original name (ASCII case
 /// ignored).
 pub fn list_images(
