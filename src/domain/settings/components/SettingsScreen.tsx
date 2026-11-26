@@ -1,4 +1,5 @@
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 
 import ComponentsTab from "@/domain/components/components/ComponentsTab";
@@ -13,6 +14,7 @@ import ProjectTab from "@/domain/workspace/components/ProjectTab";
 import ErrorAlert from "@/shared/components/error/ErrorAlert";
 import Icon, { type IconName } from "@/shared/components/ui/Icon";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
+import { isCloseKey } from "@/utils/shortcut";
 
 export type Tab =
   "general" | "project" | "device" | "components" | "updates" | "about";
@@ -50,6 +52,18 @@ export default function SettingsScreen() {
       setTab(e.payload),
     );
     return () => void unlisten.then((fn) => fn());
+  }, []);
+
+  // ⌘. (macOS) and Ctrl+W (Windows) close the window; Rust hides it instead (hide_on_close).
+  useEffect(() => {
+    const mac = navigator.userAgent.includes("Mac");
+    const onClose = (e: globalThis.KeyboardEvent) => {
+      if (!isCloseKey(e, mac)) return;
+      e.preventDefault();
+      void getCurrentWindow().close();
+    };
+    document.addEventListener("keydown", onClose);
+    return () => document.removeEventListener("keydown", onClose);
   }, []);
 
   // The window is as tall as the tab, and follows it when the tab grows (a progress line, a note).

@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "settings",
+  "description": "Settings window only: close itself with ⌘. or Ctrl+W (hide_on_close hides it).",
+  "windows": ["settings"],
+  "permissions": ["core:window:allow-close"]
+}

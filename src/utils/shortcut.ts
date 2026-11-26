@@ -3,3 +3,17 @@ export function splitKey(label: string): [string, string] {
   const m = /^(.*) \(([^()]+)\)$/.exec(label);
   return m ? [m[1], m[2]] : [label, ""];
 }
+
+type Keys = Pick<
+  KeyboardEvent,
+  "key" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey"
+>;
+
+/** The settings window's close keys: ⌘. on macOS (⌘W comes from the menu), Ctrl+W on Windows,
+ *  where the settings window has no menu bar. */
+export function isCloseKey(e: Keys, mac: boolean): boolean {
+  if (e.altKey || e.shiftKey) return false;
+  return mac
+    ? e.metaKey && !e.ctrlKey && e.key === "."
+    : e.ctrlKey && !e.metaKey && e.key.toLowerCase() === "w";
+}
