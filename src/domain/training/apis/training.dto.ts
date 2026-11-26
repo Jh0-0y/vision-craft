@@ -2,7 +2,7 @@
 
 export type Split = "train" | "val";
 
-/** A set's tiles. `overlapPct` is null on sets made before ADR-012. */
+/** A set's tiles. `overlapPct` is the Overlap % of sets made between ADR-012 and H7, else null. */
 export interface TileSettings {
   size: number;
   stride: number;
@@ -11,10 +11,10 @@ export interface TileSettings {
   overlapPct: number | null;
 }
 
-/** Tiling as the user gives it (ADR-012 decision 11-2). */
+/** Tiling as the user gives it: Tile Size and stride in px (H7 replaces ADR-012 11-2's Overlap %). */
 export interface TileInput {
   size: number;
-  overlapPct: number;
+  stride: number;
 }
 
 /** Add Background: picked by hand, then optionally filled up to `autoPct` % of the training images (tiles). */

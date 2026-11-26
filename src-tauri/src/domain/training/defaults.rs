@@ -33,11 +33,6 @@ pub fn stride_for(tile: u32) -> u32 {
     (tile * 8 / 10 / 32 * 32).max(32)
 }
 
-/// Stride from the Overlap % the user gives: the overlap in pixels is rounded down.
-pub fn stride_from(tile: u32, overlap_pct: u32) -> u32 {
-    tile - tile * overlap_pct / 100
-}
-
 pub fn defaults() -> Defaults {
     Defaults {
         val_pct: 20,
@@ -66,20 +61,5 @@ mod tests {
         assert_eq!(stride_for(1280), 1024);
         assert_eq!(stride_for(352), 256);
         assert_eq!(defaults().tile_stride, 512);
-    }
-
-    #[test]
-    fn stride_from_overlap() {
-        assert_eq!(stride_from(640, 20), 512);
-        assert_eq!(stride_from(640, 0), 640);
-        assert_eq!(stride_from(320, 20), 256);
-        assert_eq!(stride_from(1280, 25), 960);
-        assert_eq!(
-            stride_from(352, 33),
-            236,
-            "overlap 116.16 px rounds down to 116"
-        );
-        let d = defaults();
-        assert_eq!(stride_from(d.tile_size, d.tile_overlap_pct), d.tile_stride);
     }
 }

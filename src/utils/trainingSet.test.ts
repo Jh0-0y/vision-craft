@@ -107,7 +107,7 @@ const form: SetForm = {
   reviewedOnly: true,
   tile: true,
   tileSize: 640,
-  overlapPct: 20,
+  stride: 512,
   bg: true,
   picked: ["e0"],
   autoFill: true,
@@ -123,11 +123,20 @@ test("form checks stay inside training::create", () => {
       classIds: [],
       trainPct: 97,
       tileSize: 600,
-      overlapPct: 51,
+      stride: 0,
       autoPct: 31,
     }),
-    ["name", "classes", "trainPct", "tileSize", "overlapPct", "autoPct"],
+    ["name", "classes", "trainPct", "tileSize", "stride", "autoPct"],
   );
+  // Stride is 1 … Tile Size px: 0, negative, above the tile and fractions are refused.
+  for (const stride of [0, -32, 641, 100.5])
+    assert.deepEqual(
+      formProblems({ ...form, stride }),
+      ["stride"],
+      `${stride}`,
+    );
+  for (const stride of [1, 100, 640])
+    assert.deepEqual(formProblems({ ...form, stride }), [], `${stride}`);
   // Values of an off part are ignored.
   assert.deepEqual(
     formProblems({ ...form, tile: false, tileSize: 1, bg: false, autoPct: 0 }),
@@ -141,7 +150,7 @@ test("form checks stay inside training::create", () => {
     valPct: 20,
     classIds: ["car"],
     background: { picked: ["e0"], autoFill: true, autoPct: 10 },
-    tile: { size: 640, overlapPct: 20 },
+    tile: { size: 640, stride: 512 },
     bgWarnPct: 50,
     reviewedOnly: true,
   });
@@ -155,12 +164,13 @@ test("sheet numbers", () => {
   );
   assert.equal(autoName("d", ["a", "b"], 2, "all", false), "d · all");
   assert.equal(autoName("d", ["a"], 1, "all", false), "d · a");
-  // The Rust tile_count table (training::tests): 1920×1080 at 640/20 % → 4 × 2.
+  // The Rust tile_count table (training::tests): 1920×1080 at 640 / stride 512 → 4 × 2.
   assert.equal(strideOf(640, 20), 512);
-  assert.deepEqual(tileAxes(1920, 1080, 640, 20), { x: 4, y: 2 });
-  assert.deepEqual(tileAxes(1920, 1080, 1280, 20), { x: 2, y: 1 });
-  assert.deepEqual(tileAxes(1280, 720, 640, 50), { x: 3, y: 2 });
-  assert.deepEqual(tileAxes(1000, 500, 320, 20), { x: 4, y: 2 });
+  assert.deepEqual(tileAxes(1920, 1080, 640, 512), { x: 4, y: 2 });
+  assert.deepEqual(tileAxes(1920, 1080, 1280, 1024), { x: 2, y: 1 });
+  assert.deepEqual(tileAxes(1280, 720, 640, 320), { x: 3, y: 2 });
+  assert.deepEqual(tileAxes(1000, 500, 320, 256), { x: 4, y: 2 });
+  assert.deepEqual(tileAxes(1920, 1080, 640, 100), { x: 14, y: 6 });
   assert.equal(bgTarget(860, 10), 86);
   assert.equal(bgTarget(40, 10), 4);
   assert.deepEqual(splitOf(946, 80), { train: 757, val: 189 });

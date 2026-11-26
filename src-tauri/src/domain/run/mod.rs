@@ -1249,7 +1249,7 @@ mod tests {
             &t.e,
             Some(TileInput {
                 size: 320,
-                overlap_pct: 20,
+                stride: 256,
             }),
         );
         // The only image with boxes went to val (a set can't be made without one at all).
@@ -1294,16 +1294,19 @@ mod tests {
             false,
         )
         .unwrap();
-        let seed = (0..1000)
-            .find(|&s| {
-                training::split_of(s, "big", 50) == training::model::Split::Val
-                    && training::split_of(s, "c", 50) == training::model::Split::Train
-            })
-            .unwrap();
-        let new_set = training::like_before(&t.e.db.lock().unwrap(), &t.e.ds, "b", seed, 50, None);
+        let new_set = training::like_before(&t.e.db.lock().unwrap(), &t.e.ds, "b", 0, 50, None);
         let b = training::create(&mut t.e.db.lock().unwrap(), &new_set)
             .unwrap()
             .id;
+        t.e.db
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE training_set_images SET split = CASE image_id WHEN 'big' THEN 'val' ELSE 'train' END
+                 WHERE set_id = ?1",
+                [&b],
+            )
+            .unwrap();
         files::build(&t.e.root(), &t.e.db, &b, false, &ft::fake_tiler).unwrap();
         let n = NewRun {
             set_id: b,
@@ -2204,15 +2207,15 @@ mod tests {
                 assert!(!shapes.is_empty(), "{name}");
                 labeling::save(&mut c, name, None, &shapes, false).unwrap();
             }
-            let seed = (0..)
-                .find(|&s| {
-                    ["bus", "zidane"]
-                        .iter()
-                        .all(|i| training::split_of(s, i, 50).as_str() == "val")
-                })
-                .unwrap();
-            let new = training::like_before(&c, &ds, "coco", seed, 50, None);
-            training::create(&mut c, &new).unwrap().id
+            let new = training::like_before(&c, &ds, "coco", 0, 50, None);
+            let id = training::create(&mut c, &new).unwrap().id;
+            // Both in val: the split always keeps one group in train (ADR-015), so set it here.
+            c.execute(
+                "UPDATE training_set_images SET split = 'val' WHERE set_id = ?1",
+                [&id],
+            )
+            .unwrap();
+            id
         };
         files::build(&root, &t.e.db, &coco, false, &ft::fake_tiler).unwrap();
 

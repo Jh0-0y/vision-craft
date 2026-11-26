@@ -32,7 +32,6 @@ import {
   autoName,
   bgTarget,
   formProblems,
-  strideOf,
   tileAxes,
   toNewSet,
 } from "@/utils/trainingSet";
@@ -98,7 +97,8 @@ export default function NewSetSheet({
       reviewedOnly: from?.reviewedOnly ?? true,
       tile: !!from?.tile,
       tileSize: from?.tile?.size ?? defaults.tileSize,
-      overlapPct: from?.tile?.overlapPct ?? defaults.tileOverlapPct,
+      // Sets made with Overlap % kept the stride it gave, so Duplicate carries it over as is.
+      stride: from?.tile?.stride ?? defaults.tileStride,
       bg: !!from?.background,
       picked: from?.background?.picked ?? [],
       autoFill: from?.background?.autoFill ?? true,
@@ -207,9 +207,8 @@ export default function NewSetSheet({
     );
   }
 
-  const axes = tileAxes(1920, 1080, f.tileSize, f.overlapPct);
-  const tileOk =
-    !problems.includes("tileSize") && !problems.includes("overlapPct");
+  const axes = tileAxes(1920, 1080, f.tileSize, f.stride);
+  const tileOk = !problems.includes("tileSize") && !problems.includes("stride");
   const advSummary = [
     `Seed ${Number.isNaN(f.seed) ? "" : f.seed}`,
     f.reviewedOnly ? ns.reviewedOnly : ns.withNotReviewed,
@@ -238,6 +237,9 @@ export default function NewSetSheet({
                     {" "}
                     {ns.summaryBg(fmt(bgCount), unit)}
                   </span>
+                )}
+                {split.val === 0 && split.train > 0 && (
+                  <span className={styles.problem}> {ns.valEmptyWhy}</span>
                 )}
               </>
             ) : null}
@@ -337,23 +339,18 @@ export default function NewSetSheet({
               onClear={() => set({ tileSize: NaN })}
             />
             <span className={styles.muted}>px</span>
-            <Term id="overlap" />
+            <Term id="stride" />
             <NumberInput
-              label={t.terms.overlap.name}
-              value={Number.isNaN(f.overlapPct) ? null : f.overlapPct}
-              min={0}
-              max={50}
-              step={5}
-              invalid={problems.includes("overlapPct")}
-              onChange={(v) => set({ overlapPct: v })}
-              onClear={() => set({ overlapPct: NaN })}
+              label={t.terms.stride.name}
+              value={Number.isNaN(f.stride) ? null : f.stride}
+              min={1}
+              max={Number.isNaN(f.tileSize) ? undefined : f.tileSize}
+              step={32}
+              invalid={problems.includes("stride")}
+              onChange={(v) => set({ stride: v })}
+              onClear={() => set({ stride: NaN })}
             />
-            <span className={styles.muted}>%</span>
-            {tileOk && (
-              <span className={styles.muted}>
-                = Stride {strideOf(f.tileSize, f.overlapPct)}px
-              </span>
-            )}
+            <span className={styles.muted}>px</span>
           </span>
           {tileOk ? (
             <div className={styles.tex}>
@@ -366,7 +363,9 @@ export default function NewSetSheet({
             </div>
           ) : (
             <span className={styles.problem} role="alert">
-              {ns.tileBad}
+              {problems.includes("tileSize")
+                ? ns.tileBad
+                : ns.strideBad(f.tileSize)}
             </span>
           )}
           {p && base.preview && (

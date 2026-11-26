@@ -392,6 +392,12 @@ export default function TrainingSetsPage({
                 return (
                   <tr
                     key={set.id}
+                    // The whole row opens; its buttons (name, Build Again, ⋯) do their own job.
+                    // Keyboard users reach the same through the name button.
+                    onClick={(e) => {
+                      if (!(e.target as Element).closest("button"))
+                        open(set.id);
+                    }}
                     onContextMenu={(e) => {
                       e.preventDefault();
                       void rowMenu(item);
@@ -480,7 +486,7 @@ export default function TrainingSetsPage({
                     </td>
                     <td className={`${styles.num} ${styles.wideOnly}`}>
                       {set.tile
-                        ? `${set.tile.size}px · ${set.tile.overlapPct ?? "—"}%`
+                        ? `${set.tile.size}px · stride ${set.tile.stride}px`
                         : "—"}
                     </td>
                     <td className={styles.muted}>{created(set.createdAt)}</td>

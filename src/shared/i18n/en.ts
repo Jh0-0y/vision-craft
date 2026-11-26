@@ -966,9 +966,9 @@ export const en = {
       original: "Original",
       originalAll: "Original: All",
       originalOf: (name: string) => `Original: ${name}`,
-      tileWhere: (name: string, overlap: number | null): string =>
+      tileWhere: (name: string, overlapPx: number | null): string =>
         `Where it sits in ${name} (bold).` +
-        (overlap ? ` Overlaps its neighbors by ${overlap}%` : ""),
+        (overlapPx ? ` Overlaps its neighbors by ${overlapPx}px` : ""),
     },
     built: "Training data made",
     buildFailed: (name: string) => `Couldn't make ${name}`,
@@ -1013,8 +1013,9 @@ export const en = {
       tileAxes: (x: number, y: number, n: number) =>
         `${x} across × ${y} down = ${n} tiles.`,
       tileEdge: "The last tile is pulled inward to fit the edge.",
-      tileBad:
-        "Tile Size is a multiple of 32 from 320 to 1280; Overlap is 0 to 50.",
+      tileBad: "Tile Size is a multiple of 32 from 320 to 1280.",
+      strideBad: (size: number) =>
+        `Stride is 1 to ${size} px. At 0 or less tiles don't move; above the tile size, gaps are left between tiles.`,
       tileCount: (images: string, tiles: string) =>
         `${images} images → ${tiles} tiles. Every number below counts tiles.`,
       bgHelp:
@@ -1042,6 +1043,8 @@ export const en = {
       summary: (train: string, val: string, total: string, unit: string) =>
         `train ${train} · val ${val} · total ${total}${unit}`,
       summaryBg: (n: string, unit: string) => `(with ${n}${unit} Background)`,
+      valEmptyWhy:
+        "val is empty: there is only one group to split (one image or one very short video). Add more images.",
       imagesUnit: "",
       tilesUnit: " tiles",
       waitEngine: "Makes it once the engine is in",
@@ -2112,6 +2115,10 @@ export const en = {
     tileSize: {
       name: "Tile Size",
       tip: "Large images are cut into square tiles of this many pixels.",
+    },
+    stride: {
+      name: "Stride",
+      tip: "How many px to the right (or down) the next tile starts. Below the tile size, neighbouring tiles overlap by the difference.",
     },
     overlap: {
       name: "Overlap",

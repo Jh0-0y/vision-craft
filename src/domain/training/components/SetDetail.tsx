@@ -166,8 +166,6 @@ export default function SetDetail({
   const [kind, setKind] = useState<Kind>("all");
   const [classId, setClassId] = useState("");
   const [picked, setPicked] = useState<string | null>(null);
-  /** Tiled sets: the original whose tiles are shown ("" = all). */
-  const [original, setOriginal] = useState("");
   const ready = set.files === "ready";
 
   const head = (
@@ -249,13 +247,9 @@ export default function SetDetail({
   );
   const sideCount = (s: Split) =>
     entries.filter((e) => e.item.split === s).length;
-  const originals = tiled
-    ? items.filter((i) => i.split === split && (i.tileList?.length ?? 0) > 0)
-    : [];
   const shown = entries.filter(
     (e) =>
       e.item.split === split &&
-      (original === "" || e.item.imageId === original) &&
       (kind === "all" || (kind === "objects") !== e.background) &&
       (classId === "" || e.boxes.some((b) => b.classId === classId)),
   );
@@ -284,7 +278,7 @@ export default function SetDetail({
     set.reviewedOnly ? ts.sheet.reviewedOnly : ts.sheet.withNotReviewed,
     `train ${100 - set.valPct} : val ${set.valPct}`,
     set.tile
-      ? `Tile ${set.tile.size}px · Overlap ${set.tile.overlapPct ?? "—"}%`
+      ? `Tile ${set.tile.size}px · Stride ${set.tile.stride}px`
       : dt.tileOff,
     `Seed ${set.seed}`,
     !bg
@@ -390,10 +384,7 @@ export default function SetDetail({
           <Segmented<Split>
             label={dt.split}
             value={split}
-            onChange={(s) => {
-              setSplit(s);
-              setOriginal("");
-            }}
+            onChange={setSplit}
             options={[
               { value: "train", label: `train ${fmt(sideCount("train"))}` },
               { value: "val", label: `val ${fmt(sideCount("val"))}` },
@@ -418,21 +409,6 @@ export default function SetDetail({
               </option>
             ))}
           </Select>
-          {tiled && (
-            <Select
-              aria-label={dt.original}
-              className={original ? styles.on : undefined}
-              value={original}
-              onChange={(e) => setOriginal(e.target.value)}
-            >
-              <option value="">{dt.originalAll}</option>
-              {originals.map((i) => (
-                <option key={i.imageId} value={i.imageId}>
-                  {dt.originalOf(nameOf.get(i.imageId) ?? i.imageId)}
-                </option>
-              ))}
-            </Select>
-          )}
         </div>
         <div className={styles.rmain}>
           {shown.length === 0 ? (
@@ -539,7 +515,7 @@ export default function SetDetail({
                   <span className={styles.help}>
                     {dt.tileWhere(
                       nameOf.get(current.item.imageId) ?? "",
-                      set.tile?.overlapPct ?? null,
+                      set.tile ? set.tile.size - set.tile.stride : null,
                     )}
                   </span>
                 </>

@@ -18,8 +18,8 @@ impl Split {
     }
 }
 
-/// Tile settings of a set. `overlap_pct` is what the user gave (None on sets made before it);
-/// `stride` is what rule `tiling-v1` uses.
+/// Tile settings of a set. `stride` is what rule `tiling-v1` uses; `overlap_pct` is the Overlap %
+/// sets made between ADR-012 and H7 were given (None before and after: stride is given in px).
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct TileSettings {
@@ -29,12 +29,13 @@ pub struct TileSettings {
     pub overlap_pct: Option<u32>,
 }
 
-/// Tiling as the user gives it (ADR-012 decision 11-2).
+/// Tiling as the user gives it: Tile Size and stride, both in px (H7, 2026-11-26 replaces
+/// ADR-012 decision 11-2's Overlap %).
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct TileInput {
     pub size: u32,
-    pub overlap_pct: u32,
+    pub stride: u32,
 }
 
 /// Add Background (ADR-012 decision 11): images picked by hand, then optionally the rest filled

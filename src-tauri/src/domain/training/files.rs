@@ -834,9 +834,18 @@ pub(crate) mod tests {
             &e,
             Some(TileInput {
                 size: 320,
-                overlap_pct: 20,
+                stride: 256,
             }),
         );
+        // big (the only boxes) in train, small in val, whichever way ADR-015's rank order falls.
+        e.db.lock()
+            .unwrap()
+            .execute(
+                "UPDATE training_set_images SET split = CASE image_id WHEN 'small' THEN 'val' ELSE 'train' END
+                 WHERE set_id = ?1",
+                [&id],
+            )
+            .unwrap();
         (e, id)
     }
 
@@ -940,7 +949,7 @@ pub(crate) mod tests {
             &e,
             Some(TileInput {
                 size: 320,
-                overlap_pct: 20,
+                stride: 256,
             }),
         );
         // Sets made before ADR-012 could hold another keep ratio.
@@ -971,7 +980,7 @@ pub(crate) mod tests {
             &e,
             Some(TileInput {
                 size: 320,
-                overlap_pct: 20,
+                stride: 256,
             }),
         );
         let old = e

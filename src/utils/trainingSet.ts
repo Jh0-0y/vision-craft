@@ -58,7 +58,8 @@ export interface SetForm {
   reviewedOnly: boolean;
   tile: boolean;
   tileSize: number;
-  overlapPct: number;
+  /** px the next tile starts after the last (1 … tileSize). */
+  stride: number;
   /** Add Background. */
   bg: boolean;
   picked: string[];
@@ -67,13 +68,7 @@ export interface SetForm {
 }
 
 export type FormProblem =
-  | "name"
-  | "classes"
-  | "trainPct"
-  | "seed"
-  | "tileSize"
-  | "overlapPct"
-  | "autoPct";
+  "name" | "classes" | "trainPct" | "seed" | "tileSize" | "stride" | "autoPct";
 
 const inRange = (v: number, lo: number, hi: number, step = 1) =>
   Number.isInteger(v) && v >= lo && v <= hi && v % step === 0;
@@ -87,7 +82,7 @@ export function formProblems(f: SetForm): FormProblem[] {
   if (!inRange(f.seed, 0, 4294967295)) out.push("seed");
   if (f.tile) {
     if (!inRange(f.tileSize, 320, 1280, 32)) out.push("tileSize");
-    if (!inRange(f.overlapPct, 0, 50)) out.push("overlapPct");
+    if (!inRange(f.stride, 1, f.tileSize)) out.push("stride");
   }
   if (f.bg && f.autoFill && !inRange(f.autoPct, 1, 30)) out.push("autoPct");
   return out;
@@ -95,7 +90,7 @@ export function formProblems(f: SetForm): FormProblem[] {
 
 export function tileInput(f: SetForm): TileInput | null {
   if (!f.tile) return null;
-  return { size: f.tileSize, overlapPct: f.overlapPct };
+  return { size: f.tileSize, stride: f.stride };
 }
 
 /** What Rust gets; the Background warning line keeps its suggested value (not in the sheet). */
@@ -140,14 +135,8 @@ const along = (side: number, size: number, stride: number) =>
   side <= size ? 1 : Math.ceil((side - size) / stride) + 1;
 
 /** UI-32 example: tiles across and down a `w`×`h` image. */
-export function tileAxes(
-  w: number,
-  h: number,
-  size: number,
-  overlapPct: number,
-) {
-  const s = strideOf(size, overlapPct);
-  return { x: along(w, size, s), y: along(h, size, s) };
+export function tileAxes(w: number, h: number, size: number, stride: number) {
+  return { x: along(w, size, stride), y: along(h, size, stride) };
 }
 
 /** Background the auto fill aims at: ⌊training × % / 100⌋ (Rust `background::target`). */

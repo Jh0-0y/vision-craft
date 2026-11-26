@@ -27,16 +27,10 @@ fn bad(msg: impl Into<String>) -> AppError {
     AppError::InvalidInput(msg.into())
 }
 
-/// val when the first 8 bytes of SHA-256("<seed>:<group>") mod 100 < val_pct. Adding data later
-/// never moves an image that was already assigned (ADR-004 decision 7).
-pub fn split_of(seed: u32, group: &str, val_pct: u32) -> Split {
+/// The first 8 bytes of SHA-256("<seed>:<group>"): the order groups go to val in (ADR-015).
+fn rank(seed: u32, group: &str) -> u64 {
     let h = Sha256::digest(format!("{seed}:{group}"));
-    let v = u64::from_be_bytes(h[..8].try_into().expect("8 bytes"));
-    if v % 100 < u64::from(val_pct) {
-        Split::Val
-    } else {
-        Split::Train
-    }
+    u64::from_be_bytes(h[..8].try_into().expect("8 bytes"))
 }
 
 /// Video frames split by span of play time when there are few videos (ADR-004 decisions 7, 11).
@@ -44,29 +38,79 @@ pub fn split_of(seed: u32, group: &str, val_pct: u32) -> Split {
 pub const SPAN_MS: f64 = 30_000.0;
 /// Frames this close to a span edge whose neighbour went the other way are left out.
 pub const EDGE_MS: f64 = 1_000.0;
+/// Spans are halved while there are fewer groups than this (ADR-015 decision 3).
+pub const MIN_GROUPS: usize = 5;
+/// Spans are not halved below this.
+pub const MIN_SPAN_MS: f64 = 1_000.0;
 
 /// Each image's side, `None` for a frame dropped at a train/val edge. Images are their own group;
-/// frames group by video when `videos × val share ≥ 3`, else by 30 s spans of each video.
+/// frames group by video when `videos × val share ≥ 3`, else by 30 s spans of each video, halved
+/// while there are fewer than 5 groups. Groups go to val in rank order until val holds
+/// `val_pct` % of the images; train always keeps at least one group (ADR-015).
 pub fn assign(seed: u32, val_pct: u32, images: &[repository::SnapshotRow]) -> Vec<Option<Split>> {
     let videos: std::collections::HashSet<&str> =
         images.iter().filter_map(|i| i.video.as_deref()).collect();
     let by_video = videos.len() as u64 * u64::from(val_pct) >= 300;
+    // (group, span index when grouped by span)
+    let group = |img: &repository::SnapshotRow, span: f64| -> (String, Option<i64>) {
+        match (img.video.as_deref(), img.time_ms) {
+            (Some(v), Some(_)) if by_video => (format!("video:{v}"), None),
+            (Some(v), Some(t)) => {
+                let k = (t / span).floor() as i64;
+                (format!("video:{v}:{k}"), Some(k))
+            }
+            _ => (img.id.clone(), None),
+        }
+    };
+    let mut span = SPAN_MS;
+    let keys = loop {
+        let keys: Vec<_> = images.iter().map(|i| group(i, span)).collect();
+        let n = keys
+            .iter()
+            .map(|(g, _)| g)
+            .collect::<std::collections::HashSet<_>>()
+            .len();
+        if by_video || n >= MIN_GROUPS || span / 2.0 < MIN_SPAN_MS {
+            break keys;
+        }
+        span /= 2.0;
+    };
+    let edge = EDGE_MS.min(span / 4.0);
+
+    let mut size: HashMap<&str, usize> = HashMap::new();
+    for (g, _) in &keys {
+        *size.entry(g).or_default() += 1;
+    }
+    let mut order: Vec<(u64, &str)> = size.keys().map(|g| (rank(seed, g), *g)).collect();
+    order.sort_unstable();
+    let want = images.len() * val_pct as usize;
+    let mut val = 0;
+    let mut side: HashMap<&str, Split> = HashMap::new();
+    for (i, (_, g)) in order.iter().enumerate() {
+        // Last group stays in train so train is never empty.
+        let to_val = val * 100 < want && i + 1 < order.len();
+        if to_val {
+            val += size[g];
+        }
+        side.insert(g, if to_val { Split::Val } else { Split::Train });
+    }
+
     images
         .iter()
-        .map(|img| {
-            let (Some(v), Some(t)) = (img.video.as_deref(), img.time_ms) else {
-                return Some(split_of(seed, &img.id, val_pct));
+        .zip(&keys)
+        .map(|(img, (g, k))| {
+            let own = side[g.as_str()];
+            let (Some(k), Some(v), Some(t)) = (k, img.video.as_deref(), img.time_ms) else {
+                return Some(own);
             };
-            if by_video {
-                return Some(split_of(seed, &format!("video:{v}"), val_pct));
-            }
-            let span = |k: i64| split_of(seed, &format!("video:{v}:{k}"), val_pct);
-            let k = (t / SPAN_MS).floor() as i64;
-            let own = span(k);
-            let start = k as f64 * SPAN_MS;
-            let near_prev = k > 0 && t - start < EDGE_MS && span(k - 1) != own;
-            let has_next = img.video_ms.is_none_or(|end| start + SPAN_MS < end);
-            let near_next = has_next && start + SPAN_MS - t < EDGE_MS && span(k + 1) != own;
+            // A neighbour span without frames has no side and drops nothing.
+            let other = |k: i64| {
+                side.get(format!("video:{v}:{k}").as_str())
+                    .is_some_and(|s| *s != own)
+            };
+            let start = *k as f64 * span;
+            let near_prev = t - start < edge && other(k - 1);
+            let near_next = start + span - t < edge && other(k + 1);
             (!near_prev && !near_next).then_some(own)
         })
         .collect()
@@ -100,8 +144,8 @@ fn check_tile(t: TileInput) -> AppResult<()> {
     if !t.size.is_multiple_of(32) || !(320..=1280).contains(&t.size) {
         return Err(bad("tile size must be a multiple of 32 in 320..=1280"));
     }
-    if t.overlap_pct > 50 {
-        return Err(bad("tile overlap must be 0..=50 %"));
+    if !(1..=t.size).contains(&t.stride) {
+        return Err(bad("tile stride must be 1..=tile size px"));
     }
     Ok(())
 }
@@ -109,9 +153,9 @@ fn check_tile(t: TileInput) -> AppResult<()> {
 fn tile_settings(t: TileInput) -> TileSettings {
     TileSettings {
         size: t.size,
-        stride: defaults::stride_from(t.size, t.overlap_pct),
+        stride: t.stride,
         keep_pct: defaults::defaults().keep_pct,
-        overlap_pct: Some(t.overlap_pct),
+        overlap_pct: None,
     }
 }
 
@@ -839,7 +883,8 @@ mod tests {
 
     #[test]
     fn many_videos_split_whole_videos() {
-        // 15 videos × 20% = 3: every frame of a video goes one way, nothing dropped.
+        // 15 videos × 20% = 3: every frame of a video goes one way, nothing dropped, and the
+        // 3 videos first in rank order fill the 20 %.
         let rows: Vec<_> = (0..15)
             .flat_map(|v| {
                 (0..100).map(move |f| {
@@ -853,16 +898,45 @@ mod tests {
             })
             .collect();
         let sides = assign(7, 20, &rows);
+        let mut by_rank: Vec<_> = (0..15)
+            .map(|v| (rank(7, &format!("video:v{v}")), v))
+            .collect();
+        by_rank.sort();
+        let val: Vec<_> = by_rank[..3].iter().map(|(_, v)| format!("v{v}")).collect();
         for (row, side) in rows.iter().zip(&sides) {
-            assert_eq!(
-                *side,
-                Some(split_of(
-                    7,
-                    &format!("video:{}", row.video.as_ref().unwrap()),
-                    20
-                ))
-            );
+            let v = row.video.as_ref().unwrap();
+            let want = if val.contains(v) {
+                Split::Val
+            } else {
+                Split::Train
+            };
+            assert_eq!(*side, Some(want), "{v}");
         }
+    }
+
+    /// Plain images split as `create` would: (train ids, val ids).
+    fn sides(seed: u32, val_pct: u32, ids: &[&str]) -> (Vec<String>, Vec<String>) {
+        let rows: Vec<_> = ids
+            .iter()
+            .map(|id| {
+                let mut r = frame(id, "v", 0.0, 0.0);
+                (r.video, r.time_ms) = (None, None);
+                r
+            })
+            .collect();
+        let (mut tr, mut va) = (vec![], vec![]);
+        for (id, s) in ids.iter().zip(assign(seed, val_pct, &rows)) {
+            match s.unwrap() {
+                Split::Train => tr.push(id.to_string()),
+                Split::Val => va.push(id.to_string()),
+            }
+        }
+        (tr, va)
+    }
+
+    fn counts(sides: &[Option<Split>]) -> (usize, usize, usize) {
+        let n = |s| sides.iter().filter(|x| **x == s).count();
+        (n(Some(Split::Train)), n(Some(Split::Val)), n(None))
     }
 
     #[test]
@@ -872,41 +946,98 @@ mod tests {
             .map(|f| frame(&f.to_string(), "v", f as f64 * 100.0, 600_000.0))
             .collect();
         let sides = assign(3, 20, &rows);
-        let span = |k: i64| split_of(3, &format!("video:v:{k}"), 20);
-        let mut dropped = 0;
-        for (row, side) in rows.iter().zip(&sides) {
-            let t = row.time_ms.unwrap();
-            let k = (t / SPAN_MS).floor() as i64;
-            let start = k as f64 * SPAN_MS;
-            let mixed_before = k > 0 && span(k - 1) != span(k) && t - start < EDGE_MS;
-            let mixed_after = k < 19 && span(k + 1) != span(k) && start + SPAN_MS - t < EDGE_MS;
-            if mixed_before || mixed_after {
-                assert_eq!(*side, None, "t={t}");
-                dropped += 1;
-            } else {
-                assert_eq!(*side, Some(span(k)), "t={t}");
+        let k_of = |i: usize| i / 300;
+        // Every kept frame of a span goes the same way.
+        let mut span_side = [None; 20];
+        for (i, s) in sides.iter().enumerate() {
+            if let Some(s) = s {
+                assert!(
+                    span_side[k_of(i)].is_none_or(|x| x == *s),
+                    "span {}",
+                    k_of(i)
+                );
+                span_side[k_of(i)] = Some(*s);
             }
         }
-        assert!(dropped > 0, "seed 3 has at least one train/val edge");
-        // The last span has no neighbour after it: its end frames stay.
-        assert_eq!(sides[5999], Some(span(19)));
-        // Images that are not frames keep their own group.
+        // 4 spans of 20 are val: 20 %.
+        assert_eq!(
+            span_side.iter().filter(|s| **s == Some(Split::Val)).count(),
+            4
+        );
+        // Dropped frames sit within 1 s of an edge between spans that went different ways.
+        let (_, _, dropped) = counts(&sides);
+        assert!(dropped > 0);
+        for (i, s) in sides.iter().enumerate() {
+            if s.is_none() {
+                let (k, at) = (k_of(i), i % 300);
+                let edge = if at < 10 {
+                    k - 1
+                } else {
+                    assert!(at >= 290);
+                    k + 1
+                };
+                assert_ne!(span_side[k], span_side[edge], "frame {i}");
+            }
+        }
+        // Images that are not frames keep their own group; one group alone stays train.
         let mut img = frame("solo", "v", 0.0, 0.0);
         (img.video, img.time_ms) = (None, None);
-        assert_eq!(assign(3, 20, &[img]), [Some(split_of(3, "solo", 20))]);
+        assert_eq!(assign(3, 20, &[img]), [Some(Split::Train)]);
     }
 
     #[test]
-    fn split_is_fixed_by_the_hash() {
-        // v = SHA-256("0:a")[..8] as u64 % 100; "a" goes to val only when val_pct > v.
-        let h = Sha256::digest("0:a");
-        let v = u64::from_be_bytes(h[..8].try_into().unwrap()) % 100;
-        assert_eq!(split_of(0, "a", v as u32), Split::Train);
-        assert_eq!(split_of(0, "a", v as u32 + 1), Split::Val);
+    fn one_video_with_hashes_all_over_20_still_gets_val() {
+        // The reported set (H7): 170 frames of one video, 24–255 s, 9 spans of 30 s whose
+        // ranks mod 100 were all ≥ 20 at seed 0, so the threshold rule put none in val.
+        let rows: Vec<_> = (0..170)
+            .map(|f| frame(&f.to_string(), "v", 24_000.0 + f as f64 * 1366.0, 300_000.0))
+            .collect();
+        let spans: std::collections::HashSet<_> = rows
+            .iter()
+            .map(|r| (r.time_ms.unwrap() / SPAN_MS) as i64)
+            .collect();
+        let (train, val, dropped) = counts(&assign(0, 20, &rows));
+        assert!(spans.len() >= MIN_GROUPS, "30 s spans, not halved");
+        assert_eq!(train + val + dropped, 170);
+        assert!((25..=60).contains(&val), "val {val} near 20 % of 170");
+        assert!(train > 100);
     }
 
     #[test]
-    fn same_seed_same_split_and_adding_images_keeps_assignments() {
+    fn a_short_video_is_cut_into_smaller_spans() {
+        // 10 s at 10 fps: one 30 s span; halved to 3.75 s spans so val is not empty.
+        let rows: Vec<_> = (0..100)
+            .map(|f| frame(&f.to_string(), "v", f as f64 * 100.0, 10_000.0))
+            .collect();
+        for seed in 0..20 {
+            let (train, val, _) = counts(&assign(seed, 20, &rows));
+            assert!(val > 0 && train > 0, "seed {seed}: train {train} val {val}");
+        }
+    }
+
+    #[test]
+    fn val_fills_to_the_share_in_rank_order() {
+        let ids: Vec<String> = (0..100).map(|i| format!("i{i}")).collect();
+        let rows: Vec<_> = ids
+            .iter()
+            .map(|id| {
+                let mut r = frame(id, "v", 0.0, 0.0);
+                (r.video, r.time_ms) = (None, None);
+                r
+            })
+            .collect();
+        for pct in [1, 5, 20, 50] {
+            let (train, val, _) = counts(&assign(9, pct, &rows));
+            assert_eq!((train, val), (100 - pct as usize, pct as usize));
+        }
+        // Two images at 50 %: one each; at 1 %: one still goes to val.
+        let two = &rows[..2];
+        assert_eq!(counts(&assign(9, 50, two)), (1, 1, 0));
+        assert_eq!(counts(&assign(9, 1, two)), (1, 1, 0));
+    }
+
+    #[test]
+    fn same_seed_same_split_and_adding_images_keeps_the_share() {
         let mut e = env();
         many(&mut e, 0, 40);
         let a = {
@@ -921,9 +1052,10 @@ mod tests {
         .unwrap();
         let first = splits(&e.conn, &a.id);
         assert_eq!(first, splits(&e.conn, &b.id));
-        let vals = first.iter().filter(|(_, s)| s == "val").count();
-        assert!((2..=16).contains(&vals), "{vals} of 40 in val at 20%");
+        let vals = |s: &[(String, String)]| s.iter().filter(|(_, s)| s == "val").count();
+        assert_eq!(vals(&first), 8, "20 % of 40");
 
+        // ADR-015 decision 4: a new set over more data may move some; the share holds.
         many(&mut e, 40, 80);
         let c = {
             let n = new(&e, 7);
@@ -932,9 +1064,9 @@ mod tests {
         .unwrap();
         let later = splits(&e.conn, &c.id);
         assert_eq!(later.len(), 80);
-        for (id, split) in &first {
-            assert!(later.contains(&(id.clone(), split.clone())), "{id} moved");
-        }
+        assert_eq!(vals(&later), 16);
+        // The first set did not change.
+        assert_eq!(splits(&e.conn, &a.id), first);
 
         let d = {
             let n = new(&e, 8);
@@ -1041,7 +1173,7 @@ mod tests {
         let mut n = new(&e, 0);
         n.tile = Some(TileInput {
             size: 640,
-            overlap_pct: 20,
+            stride: 500,
         });
         let set = create(&mut e.conn, &n).unwrap();
         assert_eq!(
@@ -1056,9 +1188,9 @@ mod tests {
             set.tile,
             Some(TileSettings {
                 size: 640,
-                stride: 512,
+                stride: 500,
                 keep_pct: 10,
-                overlap_pct: Some(20)
+                overlap_pct: None
             })
         );
         assert_eq!(set.bg_warn_pct, 50);
@@ -1081,16 +1213,9 @@ mod tests {
     fn counts_and_warnings() {
         let mut e = env();
         let (car, bus) = (e.car.clone(), e.bus.clone());
-        // Find ids that land in train and val for seed 0 at 20%.
-        let (mut tr, mut va) = (Vec::new(), Vec::new());
-        for i in 0..200 {
-            let id = format!("i{i}");
-            match split_of(0, &id, 20) {
-                Split::Train if tr.len() < 4 => tr.push(id),
-                Split::Val if va.len() < 2 => va.push(id),
-                _ => {}
-            }
-        }
+        // Six images at 20 %: the two first in rank order go to val.
+        let (tr, va) = sides(0, 20, &["i0", "i1", "i2", "i3", "i4", "i5"]);
+        assert_eq!((tr.len(), va.len()), (4, 2));
         for id in tr.iter().chain(&va) {
             add_image(&e, id);
         }
@@ -1152,13 +1277,9 @@ mod tests {
     fn no_train_boxes_and_empty_val_are_pointed_out() {
         let mut e = env();
         let car = e.car.clone();
-        let id = |side| {
-            (0..100)
-                .map(|i| format!("n{i}"))
-                .find(|i| split_of(0, i, 20) == side)
-                .unwrap()
-        };
-        let (tr, va) = (id(Split::Train), id(Split::Val));
+        // Two images at 20 %: the first in rank order goes to val, the other stays in train.
+        let (tr, va) = sides(0, 20, &["n0", "n1"]);
+        let (tr, va) = (tr[0].clone(), va[0].clone());
         // The only car image lands in val; the picked empty one in train.
         add_image(&e, &tr);
         negative(&mut e, &tr);
@@ -1178,22 +1299,8 @@ mod tests {
                 }
             ]
         );
-        // Without a val image.
-        gone(&mut e, std::slice::from_ref(&va));
-        let other = (0..100)
-            .map(|i| format!("m{i}"))
-            .find(|i| split_of(0, i, 20) == Split::Train)
-            .unwrap();
-        add_image(&e, &other);
-        label(&mut e, &other, &[&car]);
-        let set = {
-            let n = new(&e, 0);
-            create(&mut e.conn, &n).unwrap()
-        };
-        let w = summary(&e.conn, &set.id).unwrap().warnings;
-        assert!(w.contains(&Warning::ValEmpty), "{w:?}");
         // Only empty images: refused, nothing to learn.
-        gone(&mut e, &[other]);
+        gone(&mut e, std::slice::from_ref(&va));
         assert!(
             {
                 let n = new(&e, 0);
@@ -1201,6 +1308,16 @@ mod tests {
             }
             .is_err()
         );
+        // One image alone: train only, val empty (ADR-015 decision 3).
+        gone(&mut e, std::slice::from_ref(&tr));
+        add_image(&e, "m0");
+        label(&mut e, "m0", &[&car]);
+        let set = {
+            let n = new(&e, 0);
+            create(&mut e.conn, &n).unwrap()
+        };
+        let w = summary(&e.conn, &set.id).unwrap().warnings;
+        assert!(w.contains(&Warning::ValEmpty), "{w:?}");
     }
 
     #[test]
@@ -1217,7 +1334,7 @@ mod tests {
         );
         let car = e.car.clone();
         label(&mut e, "a", &[&car]);
-        let tile = |size, overlap_pct| Some(TileInput { size, overlap_pct });
+        let tile = |size, stride| Some(TileInput { size, stride });
         let bg = |auto_pct| {
             Some(model::Background {
                 picked: vec![],
@@ -1247,15 +1364,15 @@ mod tests {
                 ..new(&e, 0)
             },
             NewTrainingSet {
-                tile: tile(600, 20),
+                tile: tile(600, 480),
                 ..new(&e, 0)
             },
             NewTrainingSet {
-                tile: tile(1312, 20),
+                tile: tile(1312, 1024),
                 ..new(&e, 0)
             },
             NewTrainingSet {
-                tile: tile(640, 51),
+                tile: tile(640, 0),
                 ..new(&e, 0)
             },
             NewTrainingSet {
@@ -1394,7 +1511,7 @@ mod tests {
             .collect();
         let tile = TileInput {
             size: 640,
-            overlap_pct: 20,
+            stride: 512,
         };
         let auto = |pct| {
             Some(model::Background {
@@ -1439,7 +1556,7 @@ mod tests {
             }
             println!("{name}: preview {pv:?}");
             previews.push(
-                json!({ "tile": tile.map(|t| json!({"size": t.size, "overlapPct": t.overlap_pct})),
+                json!({ "tile": tile.map(|t| json!({"size": t.size, "stride": t.stride})),
                 "background": n.background, "preview": pv }),
             );
         }
@@ -1684,22 +1801,36 @@ mod tests {
 
     #[test]
     fn tile_counts_follow_tiling_v1() {
-        let t =
-            |w, h, size, overlap_pct| tile_count(w, h, TileInput { size, overlap_pct }).unwrap();
+        let t = |w, h, size, stride| tile_count(w, h, TileInput { size, stride }).unwrap();
         // 1920: starts 0, 512, 1024, 1280; 1080: 0, 440 (vc-ai 2026-11-24 answer).
-        assert_eq!(t(1920, 1080, 640, 20), 8);
-        assert_eq!(t(1920, 1080, 640, 0), 6);
-        assert_eq!(t(1920, 1080, 1280, 20), 2);
-        assert_eq!(t(640, 640, 640, 20), 1);
-        assert_eq!(t(500, 300, 640, 20), 1);
-        assert_eq!(t(1280, 720, 640, 50), 6);
+        assert_eq!(t(1920, 1080, 640, 512), 8);
+        assert_eq!(t(1920, 1080, 640, 640), 6);
+        assert_eq!(t(1920, 1080, 1280, 1024), 2);
+        assert_eq!(t(640, 640, 640, 512), 1);
+        assert_eq!(t(500, 300, 640, 512), 1);
+        assert_eq!(t(1280, 720, 640, 320), 6);
+        // 1920 at stride 100: starts 0, 100, … 1200, then 1280 = 14 across; 1080: 0..400, 440 = 6.
+        assert_eq!(t(1920, 1080, 640, 100), 14 * 6);
+        for bad in [0, 641] {
+            assert!(
+                tile_count(
+                    1920,
+                    1080,
+                    TileInput {
+                        size: 640,
+                        stride: bad
+                    }
+                )
+                .is_err()
+            );
+        }
         assert!(
             tile_count(
                 1920,
                 1080,
                 TileInput {
                     size: 600,
-                    overlap_pct: 20
+                    stride: 480
                 }
             )
             .is_err()
@@ -1724,7 +1855,7 @@ mod tests {
         let tiled = |e: &Env, background| NewTrainingSet {
             tile: Some(TileInput {
                 size: 320,
-                overlap_pct: 20,
+                stride: 256,
             }),
             ..car_only(e, background)
         };
