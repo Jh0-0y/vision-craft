@@ -751,7 +751,13 @@ mod tests {
     /// Deletes images (their files are not on disk here, so only rows go).
     fn gone(e: &mut Env, ids: &[String]) {
         let root = tempfile::tempdir().unwrap();
-        dataset::delete::delete(&mut e.conn, root.path(), &e.ds, ids).unwrap();
+        dataset::delete::delete(
+            &mut e.conn,
+            &root.path().canonicalize().unwrap(),
+            &e.ds,
+            ids,
+        )
+        .unwrap();
     }
 
     fn env() -> Env {

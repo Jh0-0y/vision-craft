@@ -7,7 +7,9 @@
 //! last. One left by a crash is settled by [`recover`] when the workspace opens.
 
 use super::repository;
+use crate::domain::inference::PROBE_DIR;
 use crate::domain::training::files;
+use crate::domain::video;
 use crate::domain::workspace::{self, MEDIA_DIR, THUMBS_DIR};
 use crate::shared::error::AppResult;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
@@ -17,6 +19,7 @@ use std::path::{Component, Path, PathBuf};
 
 /// Folders under `jobs/` that hold a delete's files; the workspace sweep leaves them to [`recover`].
 pub const TRASH_PREFIX: &str = "delete-";
+const JOBS_DIR: &str = "jobs";
 
 /// Deletes `image_ids` of `dataset_id` (others are ignored) and returns how many went. The caller
 /// refuses this while any job runs (ADR-014 decision 5).
@@ -40,8 +43,8 @@ pub fn delete(
     if rows.is_empty() {
         return Ok(0);
     }
-    let trash = root
-        .join("jobs")
+    std::fs::create_dir_all(root.join(JOBS_DIR))?;
+    let trash = workspace::resolve_inside(root, JOBS_DIR)?
         .join(format!("{TRASH_PREFIX}{}", super::new_id()));
     std::fs::create_dir_all(&trash)?;
     let mut moved = Vec::new();
@@ -125,7 +128,11 @@ fn move_files(
         };
         // Missing, outside, behind a symlink or not a file: nothing to move.
         let mut own = vec![format!("{THUMBS_DIR}/{id}.jpg")];
-        if one_part(dataset_id) && Path::new(file).starts_with(&media) {
+        // `media/videos` and `media/probe` sit beside the dataset folders and are no dataset's.
+        let shared = [video::DIR, &format!("{MEDIA_DIR}/{PROBE_DIR}")]
+            .iter()
+            .any(|d| Path::new(d) == media);
+        if one_part(dataset_id) && !shared && Path::new(file).starts_with(&media) {
             own.push(file.clone());
         }
         for rel in own {
@@ -152,7 +159,9 @@ fn move_files(
 /// transaction commit, so its files go back where they were; the rest are deleted. A folder with
 /// anything that can't be settled (a file whose place is taken, an older layout) is kept.
 pub fn recover(conn: &Connection, root: &Path) {
-    let Ok(rd) = std::fs::read_dir(root.join("jobs")) else {
+    // Never through a `jobs` symlink to elsewhere (ADR-004).
+    let Ok(rd) = workspace::resolve_inside(root, JOBS_DIR).and_then(|j| Ok(std::fs::read_dir(j)?))
+    else {
         return;
     };
     for e in rd.flatten() {
@@ -224,18 +233,18 @@ fn restore(root: &Path, dir: &Path) -> bool {
 }
 
 /// The image's files in a built set folder: `<split>/<id>.<ext>` and `<split>/<id>_<tile>.<ext>`
-/// under `images/` and `labels/`.
+/// under `images/` and `labels/`, none of them reached through a symlink.
 fn set_files(root: &Path, set_id: &str, image_id: &str) -> Vec<PathBuf> {
     if !one_part(set_id) {
         return Vec::new();
     }
-    let Ok(dir) = workspace::resolve_inside(root, &format!("{}/{set_id}", files::DIR)) else {
-        return Vec::new();
-    };
     let tile = format!("{image_id}_");
     let mut out = Vec::new();
     for kind in ["images", "labels"] {
-        let Ok(splits) = std::fs::read_dir(dir.join(kind)) else {
+        let Ok(splits) =
+            workspace::resolve_inside(root, &format!("{}/{set_id}/{kind}", files::DIR))
+                .and_then(|d| Ok(std::fs::read_dir(d)?))
+        else {
             continue;
         };
         for split in splits
@@ -779,5 +788,144 @@ mod tests {
         assert!(del(&e, &["a"]).is_err());
         assert_eq!(tree(&root), before);
         assert_eq!(count(&e, "SELECT COUNT(*) FROM images"), 1);
+    }
+
+    /// A built set's `images`/`labels` folder that is a symlink to elsewhere is not followed:
+    /// the outside file named like the image stays.
+    #[test]
+    fn a_set_folder_link_is_not_followed() {
+        let e = env();
+        add(&e, "a");
+        labeled(&e, "a");
+        let s = set(&e, None);
+        let root = e.root();
+        files::build(&root, &e.db, &s, true, &fake_tiler).unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        for kind in ["images", "labels"] {
+            let dir = root.join(files::DIR).join(&s).join(kind);
+            std::fs::create_dir_all(outside.path().join(kind).join("train")).unwrap();
+            std::fs::write(outside.path().join(kind).join("train/a.png"), "user").unwrap();
+            std::fs::remove_dir_all(&dir).unwrap();
+            std::os::unix::fs::symlink(outside.path().join(kind), &dir).unwrap();
+        }
+        assert_eq!(del(&e, &["a"]).unwrap(), 1);
+        for kind in ["images", "labels"] {
+            let f = outside.path().join(kind).join("train/a.png");
+            assert_eq!(std::fs::read_to_string(f).unwrap(), "user", "{kind}");
+        }
+    }
+
+    /// `jobs` as a symlink to elsewhere: a delete refuses before moving anything, and opening the
+    /// workspace neither puts back, deletes nor sweeps what is out there.
+    #[test]
+    fn a_jobs_link_is_not_followed() {
+        let dir = tempfile::tempdir().unwrap();
+        let ws = workspace::open_or_create(&dir.path().join("w")).unwrap();
+        let root = ws.root.clone();
+        let ds;
+        {
+            let c = ws.conn.lock().unwrap();
+            ds = super::super::create(&c, "d").unwrap().id;
+            let rel = format!("media/{ds}/a.png");
+            std::fs::create_dir_all(root.join(&rel).parent().unwrap()).unwrap();
+            std::fs::write(root.join(&rel), "a").unwrap();
+            c.execute(
+                "INSERT INTO images (id, dataset_id, file, original_name, format, width, height, bytes, imported_at, source)
+                 VALUES ('a', ?1, ?2, 'n', 'png', 200, 100, 1, 0, 'files')",
+                [&ds, &rel],
+            )
+            .unwrap();
+        }
+        let outside = tempfile::tempdir().unwrap();
+        let o = outside.path();
+        let back = o.join(format!("delete-1/a/media/{ds}"));
+        std::fs::create_dir_all(&back).unwrap();
+        std::fs::write(back.join("b.png"), "user").unwrap();
+        std::fs::create_dir_all(o.join("delete-2/gone")).unwrap();
+        std::fs::write(o.join("delete-2/gone/x"), "user").unwrap();
+        std::fs::write(o.join("keep.txt"), "user").unwrap();
+        let _ = std::fs::remove_dir_all(root.join("jobs"));
+        std::os::unix::fs::symlink(o, root.join("jobs")).unwrap();
+        let ids = ["a".to_string()];
+        assert!(delete(&mut ws.conn.lock().unwrap(), &root, &ds, &ids).is_err());
+        assert!(root.join(format!("media/{ds}/a.png")).exists());
+        drop(ws);
+        let _ws = workspace::open_existing(&root).unwrap();
+        assert_eq!(
+            tree(o),
+            vec![
+                format!("delete-1/a/media/{ds}/b.png"),
+                "delete-2/gone/x".to_string(),
+                "keep.txt".to_string()
+            ]
+        );
+        assert!(!root.join(format!("media/{ds}/b.png")).exists());
+    }
+
+    /// A tampered DB whose dataset id is the name of another media folder (`videos`, `probe`)
+    /// doesn't make that folder's files "the dataset's".
+    #[test]
+    fn a_dataset_named_like_a_media_folder_owns_no_files() {
+        let e = env();
+        let root = e.root();
+        for (n, name) in ["videos", PROBE_DIR].into_iter().enumerate() {
+            let rel = format!("{MEDIA_DIR}/{name}/clip.mp4");
+            std::fs::create_dir_all(root.join(&rel).parent().unwrap()).unwrap();
+            std::fs::write(root.join(&rel), "video").unwrap();
+            let c = e.db.lock().unwrap();
+            c.execute(
+                "INSERT INTO datasets (id, name, created_at) VALUES (?1, 'x', 0)",
+                [name],
+            )
+            .unwrap();
+            c.execute(
+                "INSERT INTO images (id, dataset_id, file, original_name, format, width, height, bytes, imported_at, source)
+                 VALUES (?1, ?2, ?3, 'n', 'png', 2, 1, 1, 0, 'files')",
+                params![format!("v{n}"), name, rel],
+            )
+            .unwrap();
+            drop(c);
+            let ids = [format!("v{n}")];
+            assert_eq!(
+                delete(&mut e.db.lock().unwrap(), &root, name, &ids).unwrap(),
+                1
+            );
+            assert_eq!(std::fs::read_to_string(root.join(&rel)).unwrap(), "video");
+        }
+    }
+
+    /// A crash after a built set's files were moved: opening puts them back with the image's.
+    #[test]
+    fn a_crash_puts_set_files_back() {
+        let e = env();
+        add(&e, "a");
+        labeled(&e, "a");
+        let s = set(&e, None);
+        let root = e.root();
+        files::build(&root, &e.db, &s, true, &fake_tiler).unwrap();
+        let before = tree(&root);
+        assert!(
+            before
+                .iter()
+                .any(|f| f.starts_with(files::DIR) && f.contains("/a.")),
+            "{before:?}"
+        );
+        let c = e.db.lock().unwrap();
+        c.execute_batch(
+            "CREATE TRIGGER no_del BEFORE DELETE ON images BEGIN SELECT RAISE(ABORT, 'no'); END",
+        )
+        .unwrap();
+        drop(c);
+        CRASH.with(|c| c.set(true));
+        let out = del(&e, &["a"]);
+        CRASH.with(|c| c.set(false));
+        assert!(out.is_err());
+        assert!(
+            !tree(&root)
+                .iter()
+                .any(|f| f.starts_with(files::DIR) && f.contains("/a."))
+        );
+        recover(&e.db.lock().unwrap(), &root);
+        assert_eq!(tree(&root), before);
     }
 }

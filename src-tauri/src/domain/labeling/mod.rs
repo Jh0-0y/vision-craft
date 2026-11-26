@@ -877,7 +877,13 @@ mod tests {
         .unwrap();
         assert_eq!(classes(&e.conn, &e.ds).unwrap()[1].box_count, 1);
         let root = tempfile::tempdir().unwrap();
-        dataset::delete::delete(&mut e.conn, root.path(), &e.ds, &["a".into()]).unwrap();
+        dataset::delete::delete(
+            &mut e.conn,
+            &root.path().canonicalize().unwrap(),
+            &e.ds,
+            &["a".into()],
+        )
+        .unwrap();
         let person = &classes(&e.conn, &e.ds).unwrap()[1];
         assert_eq!((person.image_count, person.box_count), (0, 0));
     }
