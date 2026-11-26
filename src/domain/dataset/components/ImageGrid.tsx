@@ -57,12 +57,45 @@ import {
   all,
   click,
   marquee,
-  overlaps,
   within,
 } from "@/utils/selection";
 import { mediaUrl } from "@/utils/media";
+import {
+  type GridMetrics,
+  type RowRange,
+  cellsIn,
+  rowRange,
+  spacers,
+} from "@/utils/virtualGrid";
 
 import { Menu } from "@tauri-apps/api/menu";
+
+/** Rows drawn above and below the view, so Tab and small scrolls land on drawn cells. */
+const OVERSCAN = 3;
+/** Cells drawn before the grid is measured (more than fit on a large screen). */
+const FIRST_CELLS = 100;
+/** Scroll pause after which newly drawn cells ask for their thumbnails. */
+const SETTLE_MS = 100;
+
+/** Column count and cell size from the drawn CSS grid; null while no cell is drawn. */
+function measureGrid(g: HTMLElement): GridMetrics | null {
+  const cs = getComputedStyle(g);
+  const cols = cs.gridTemplateColumns.split(" ");
+  let rowH = 0;
+  for (const c of g.querySelectorAll<HTMLElement>("[data-id]")) {
+    rowH = Math.max(rowH, c.getBoundingClientRect().height);
+  }
+  if (rowH === 0) return null;
+
+  return {
+    cols: cols.length,
+    colW: parseFloat(cols[0]),
+    rowH,
+    gap: parseFloat(cs.rowGap),
+    padTop: parseFloat(cs.paddingTop),
+    padLeft: parseFloat(cs.paddingLeft),
+  };
+}
 
 // Windows webviews only load custom protocols through the http://<scheme>.localhost form.
 const windows = navigator.userAgent.includes("Windows");
@@ -165,7 +198,15 @@ export default function ImageGrid({
     setMissing((m) => (m.has(id) ? m : new Set(m).add(id)));
   /** Drag box in grid content coordinates, while dragging. */
   const [box, setBox] = useState<Rect | null>(null);
-  const gridRef = useRef<HTMLDivElement>(null);
+  const [grid, setGrid] = useState<HTMLDivElement | null>(null);
+  /** Virtual grid (H4): measured once cells are drawn, then only rows near `view` are drawn. */
+  const [metrics, setMetrics] = useState<GridMetrics | null>(null);
+  const [view, setView] = useState({ top: 0, height: 0 });
+  /** While scrolling: the rows drawn when it started. Rows scrolled in since then wait for their
+   * thumbnail until scrolling pauses, so a fast scroll doesn't queue every thumbnail it passes. */
+  const [moving, setMoving] = useState<RowRange | null>(null);
+  const settle = useRef<number | undefined>(undefined);
+  useEffect(() => () => clearTimeout(settle.current), []);
   const searchRef = useRef<HTMLInputElement>(null);
   /** Open Export sheet, with the images picked when it opened. */
   const [exporting, setExporting] = useState<string[] | null>(null);
@@ -200,6 +241,42 @@ export default function ImageGrid({
   const order = shown.map((i) => i.id);
   const selectedIds = new Set(within(sel, order));
   const visibleSelected = shown.filter((i) => selectedIds.has(i.id));
+
+  // Re-measure when the grid's size changes (window, inspector); cells only change size with it.
+  useEffect(() => {
+    if (!grid) return;
+    const ro = new ResizeObserver(() => {
+      setMetrics(measureGrid(grid));
+      setView({ top: grid.scrollTop, height: grid.clientHeight });
+    });
+    ro.observe(grid);
+
+    return () => ro.disconnect();
+  }, [grid]);
+  const range = metrics
+    ? rowRange(metrics, shown.length, view.top, view.height, OVERSCAN)
+    : null;
+  const drawFrom = metrics && range ? range.first * metrics.cols : 0;
+  const drawTo = metrics && range ? range.last * metrics.cols : FIRST_CELLS;
+  const pad =
+    metrics && range
+      ? spacers(metrics, shown.length, range)
+      : { before: 0, after: 0 };
+  /** Cell `i` scrolled in during the current scroll: no thumbnail request yet. */
+  const waits = (i: number) =>
+    !!moving &&
+    !!metrics &&
+    (i < moving.first * metrics.cols || i >= moving.last * metrics.cols);
+  /** Re-renders only when the drawn rows change, not on every scroll event. */
+  const onGridScroll = () => {
+    if (!grid || !metrics || !range) return;
+    if (!moving) setMoving(range);
+    clearTimeout(settle.current);
+    settle.current = window.setTimeout(() => setMoving(null), SETTLE_MS);
+    const next = { top: grid.scrollTop, height: grid.clientHeight };
+    const r = rowRange(metrics, shown.length, next.top, next.height, OVERSCAN);
+    if (r.first !== range.first || r.last !== range.last) setView(next);
+  };
 
   const counts = chipCounts(images, filter);
   const nrOnly = filter.state === "nr";
@@ -307,7 +384,6 @@ export default function ImageGrid({
 
   /** Starts a drag box on empty grid space; a press without a drag clears the selection. */
   const startBox = (e: React.PointerEvent<HTMLDivElement>) => {
-    const grid = gridRef.current;
     if (e.button !== 0 || e.target !== grid || !grid) {
       return;
     }
@@ -333,19 +409,10 @@ export default function ImageGrid({
         bottom: Math.max(from.y, to.y),
       };
       setBox(rect);
-      const hit: string[] = [];
-      for (const el of grid.querySelectorAll<HTMLElement>("[data-id]")) {
-        const b = el.getBoundingClientRect();
-        const cell = {
-          left: b.left - r.left + grid.scrollLeft,
-          top: b.top - r.top + grid.scrollTop,
-          right: b.right - r.left + grid.scrollLeft,
-          bottom: b.bottom - r.top + grid.scrollTop,
-        };
-        if (overlaps(rect, cell)) {
-          hit.push(el.dataset.id ?? "");
-        }
-      }
+      // By position, so cells under the box that are not drawn count too. Measured now: the
+      // inspector opening or closing as the selection changes reflows the columns mid-drag.
+      const m = measureGrid(grid);
+      const hit = m ? cellsIn(m, order.length, rect).map((i) => order[i]) : [];
       setSel(marquee(base, hit, add));
     };
     const up = () => {
@@ -771,12 +838,16 @@ export default function ImageGrid({
             </div>
           ) : (
             <div
-              ref={gridRef}
+              ref={setGrid}
               className={styles.grid}
               aria-label={t.datasets.imageCount(shown.length)}
               onPointerDown={startBox}
+              onScroll={onGridScroll}
             >
-              {shown.map((img) => {
+              {pad.before > 0 && (
+                <div className={styles.spacer} style={{ height: pad.before }} />
+              )}
+              {shown.slice(drawFrom, drawTo).map((img, k) => {
                 const nr = imageState(img) === "nr";
                 return (
                   <button
@@ -809,6 +880,8 @@ export default function ImageGrid({
                         <Icon name="image-off" />
                         {im.noOriginal}
                       </span>
+                    ) : waits(drawFrom + k) ? (
+                      <span className={styles.pic} />
                     ) : (
                       <img
                         className={styles.pic}
@@ -836,6 +909,9 @@ export default function ImageGrid({
                   </button>
                 );
               })}
+              {pad.after > 0 && (
+                <div className={styles.spacer} style={{ height: pad.after }} />
+              )}
               {box && (
                 <div
                   className={styles.marquee}

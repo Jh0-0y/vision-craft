@@ -134,6 +134,11 @@
   overflow-y: auto;
   user-select: none;
 }
+/* Stands for the rows the virtual grid does not draw (H4); presses fall through to the grid. */
+.spacer {
+  grid-column: 1 / -1;
+  pointer-events: none;
+}
 .thumb {
   position: relative;
   display: flex;
