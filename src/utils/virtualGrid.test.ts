@@ -75,3 +75,10 @@ void test("cellsIn finds cells under a drag box, drawn or not, and skips gaps", 
     [5],
   );
 });
+
+void test("rowRange with an outer scroller: the view's top is above the grid or below it (H15)", () => {
+  // The grid starts 300 px down a sheet body that is 600 px tall: rows 0–1 show, plus overscan.
+  assert.deepEqual(rowRange(m, 10_000, -300, 600, 3), { first: 0, last: 5 });
+  // The grid is far below the view: nothing is drawn until it comes near.
+  assert.deepEqual(rowRange(m, 10_000, -5000, 600, 3), { first: 0, last: 0 });
+});

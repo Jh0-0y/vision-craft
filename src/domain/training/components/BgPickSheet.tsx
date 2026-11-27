@@ -13,6 +13,7 @@ import Dialog from "@/shared/components/ui/Dialog";
 import { EmptyState } from "@/shared/components/ui/Feedback";
 import Icon from "@/shared/components/ui/Icon";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
+import { useVirtualGrid } from "@/shared/hooks/useVirtualGrid";
 import { mediaUrl } from "@/utils/media";
 import { addPicked } from "@/utils/trainingSet";
 
@@ -74,6 +75,12 @@ export default function BgPickSheet({
           : true,
   );
 
+  const {
+    ref: gridRef,
+    from: drawFrom,
+    to: drawTo,
+    pad,
+  } = useVirtualGrid(shown.length);
   const toggle = (id: string) =>
     setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
 
@@ -168,14 +175,17 @@ export default function BgPickSheet({
           text={pk.noneText(chosen.join("·"))}
         />
       ) : (
-        <ul className={styles.pkgrid} aria-label={pk.title}>
-          {shown.map((c) => {
+        <ul ref={gridRef} className={styles.pkgrid} aria-label={pk.title}>
+          {pad.before > 0 && (
+            <li className={styles.spacer} style={{ height: pad.before }} />
+          )}
+          {shown.slice(drawFrom, drawTo).map((c) => {
             const img = byId.get(c.imageId);
             const others = (img?.classIds ?? [])
               .map((id) => classOf.get(id))
               .filter((k) => k !== undefined);
             return (
-              <li key={c.imageId}>
+              <li key={c.imageId} data-id={c.imageId}>
                 <label
                   className={`${styles.pk} ${on.has(c.imageId) ? styles.pkOn : ""}`}
                 >
@@ -220,6 +230,9 @@ export default function BgPickSheet({
               </li>
             );
           })}
+          {pad.after > 0 && (
+            <li className={styles.spacer} style={{ height: pad.after }} />
+          )}
         </ul>
       )}
     </Dialog>

@@ -49,6 +49,7 @@ import Segmented from "@/shared/components/ui/Segmented";
 import Term from "@/shared/components/ui/Term";
 import type { AppError } from "@/shared/api/common.dto";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
+import { useVirtualGrid } from "@/shared/hooks/useVirtualGrid";
 import { mediaUrl } from "@/utils/media";
 import { revealResult, saveResult } from "@/domain/inference/apis/inference";
 import { useStore } from "@/shared/store/rootStore";
@@ -982,6 +983,12 @@ function DatasetPicker({
 }>) {
   const { t } = useI18n();
   const { images } = useImages(session, dataset.id, "");
+  const {
+    ref: gridRef,
+    from: drawFrom,
+    to: drawTo,
+    pad,
+  } = useVirtualGrid(images.length);
   return (
     <Dialog
       width={640}
@@ -993,10 +1000,14 @@ function DatasetPicker({
       {images.length === 0 ? (
         <span className={sets.muted}>{t.inference.noImages}</span>
       ) : (
-        <div className={styles.pick}>
-          {images.map((img) => (
+        <div ref={gridRef} className={styles.pick}>
+          {pad.before > 0 && (
+            <div className={styles.spacer} style={{ height: pad.before }} />
+          )}
+          {images.slice(drawFrom, drawTo).map((img) => (
             <button
               key={img.id}
+              data-id={img.id}
               type="button"
               className={styles.thumb}
               title={img.originalName}
@@ -1017,6 +1028,9 @@ function DatasetPicker({
               <span>{img.originalName}</span>
             </button>
           ))}
+          {pad.after > 0 && (
+            <div className={styles.spacer} style={{ height: pad.after }} />
+          )}
         </div>
       )}
     </Dialog>

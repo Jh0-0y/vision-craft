@@ -24,6 +24,7 @@ import { EmptyState, ProgressBar } from "@/shared/components/ui/Feedback";
 import Icon from "@/shared/components/ui/Icon";
 import Segmented from "@/shared/components/ui/Segmented";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
+import { useVirtualGrid } from "@/shared/hooks/useVirtualGrid";
 import { mediaUrl } from "@/utils/media";
 import {
   canBuild,
@@ -186,6 +187,42 @@ export default function SetDetail({
   const [picked, setPicked] = useState<string | null>(null);
   const ready = set.files === "ready";
 
+  // Tiled sets are looked at tile by tile: counts, filters and thumbnails (UI-35).
+  const entries: Entry[] = items.flatMap((item): Entry[] =>
+    item.tileList
+      ? item.tileList.map((tile) => ({
+          key: `${item.imageId}_${tile.idx}`,
+          item,
+          tile,
+          boxes: tile.boxes,
+          background: tile.boxes.length === 0,
+        }))
+      : [
+          {
+            key: item.imageId,
+            item,
+            tile: null,
+            boxes: item.boxes,
+            background: item.background !== null,
+          },
+        ],
+  );
+  const sideCount = (s: Split) =>
+    entries.filter((e) => e.item.split === s).length;
+  const shown = entries.filter(
+    (e) =>
+      e.item.split === split &&
+      (kind === "all" || (kind === "objects") !== e.background) &&
+      (classId === "" || e.boxes.some((b) => b.classId === classId)),
+  );
+  // Before the early return below: hooks run on every render.
+  const {
+    ref: gridRef,
+    from: drawFrom,
+    to: drawTo,
+    pad,
+  } = useVirtualGrid(shown.length);
+
   const head = (
     <div className={styles.phead}>
       <Button variant="plain" icon="chevron-left" onClick={onBack}>
@@ -243,34 +280,6 @@ export default function SetDetail({
   }
 
   const building = set.files === "building";
-  // Tiled sets are looked at tile by tile: counts, filters and thumbnails (UI-35).
-  const entries: Entry[] = items.flatMap((item): Entry[] =>
-    item.tileList
-      ? item.tileList.map((tile) => ({
-          key: `${item.imageId}_${tile.idx}`,
-          item,
-          tile,
-          boxes: tile.boxes,
-          background: tile.boxes.length === 0,
-        }))
-      : [
-          {
-            key: item.imageId,
-            item,
-            tile: null,
-            boxes: item.boxes,
-            background: item.background !== null,
-          },
-        ],
-  );
-  const sideCount = (s: Split) =>
-    entries.filter((e) => e.item.split === s).length;
-  const shown = entries.filter(
-    (e) =>
-      e.item.split === split &&
-      (kind === "all" || (kind === "objects") !== e.background) &&
-      (classId === "" || e.boxes.some((b) => b.classId === classId)),
-  );
   const current = shown.find((e) => e.key === picked) ?? null;
   const nameOfEntry = (e: Entry) => {
     const name = nameOf.get(e.item.imageId) ?? "";
@@ -437,11 +446,15 @@ export default function SetDetail({
             <EmptyState icon="filter" title={dt.noMatch} />
           ) : (
             <ul
+              ref={gridRef}
               className={`${styles.pkgrid} ${tiled ? styles.square : ""}`}
               aria-label={dt.split}
             >
-              {shown.map((e) => (
-                <li key={e.key}>
+              {pad.before > 0 && (
+                <li className={styles.spacer} style={{ height: pad.before }} />
+              )}
+              {shown.slice(drawFrom, drawTo).map((e) => (
+                <li key={e.key} data-id={e.key}>
                   <button
                     type="button"
                     className={`${styles.pk} ${styles.rthumb} ${picked === e.key ? styles.pkOn : ""}`}
@@ -478,6 +491,9 @@ export default function SetDetail({
                   </button>
                 </li>
               ))}
+              {pad.after > 0 && (
+                <li className={styles.spacer} style={{ height: pad.after }} />
+              )}
             </ul>
           )}
           {current && (

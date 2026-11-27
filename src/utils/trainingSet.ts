@@ -175,7 +175,6 @@ export function fitStride(size: number, side = 1920) {
   return Math.ceil(rest / steps);
 }
 
-/** Overlap is 0 … half the tile in whole px (H7b; PM H12 for every tile field). */
 /** Overlap the Fit button offers, or null when there is none to offer (H14 3): from 1312 the fit
  * is past half the tile, and from 1920 the photo's width is one tile. */
 export function fitPx(size: number) {
@@ -183,6 +182,7 @@ export function fitPx(size: number) {
   return size < 1920 && overlapOk(size, px) ? px : null;
 }
 
+/** Overlap is 0 … half the tile in whole px (H7b; PM H12 for every tile field). */
 export const overlapOk = (size: number, overlap: number) =>
   Number.isInteger(overlap) && overlap >= 0 && overlap <= Math.floor(size / 2);
 

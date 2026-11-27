@@ -61,42 +61,13 @@ import {
   within,
 } from "@/utils/selection";
 import { mediaUrl } from "@/utils/media";
-import {
-  type GridMetrics,
-  type RowRange,
-  cellsIn,
-  rowRange,
-  spacers,
-} from "@/utils/virtualGrid";
+import { type RowRange, cellsIn } from "@/utils/virtualGrid";
+import { measureGrid, useVirtualGrid } from "@/shared/hooks/useVirtualGrid";
 
 import { Menu } from "@tauri-apps/api/menu";
 
-/** Rows drawn above and below the view, so Tab and small scrolls land on drawn cells. */
-const OVERSCAN = 3;
-/** Cells drawn before the grid is measured (more than fit on a large screen). */
-const FIRST_CELLS = 100;
 /** Scroll pause after which newly drawn cells ask for their thumbnails. */
 const SETTLE_MS = 100;
-
-/** Column count and cell size from the drawn CSS grid; null while no cell is drawn. */
-function measureGrid(g: HTMLElement): GridMetrics | null {
-  const cs = getComputedStyle(g);
-  const cols = cs.gridTemplateColumns.split(" ");
-  let rowH = 0;
-  for (const c of g.querySelectorAll<HTMLElement>("[data-id]")) {
-    rowH = Math.max(rowH, c.getBoundingClientRect().height);
-  }
-  if (rowH === 0) return null;
-
-  return {
-    cols: cols.length,
-    colW: parseFloat(cols[0]),
-    rowH,
-    gap: parseFloat(cs.rowGap),
-    padTop: parseFloat(cs.paddingTop),
-    padLeft: parseFloat(cs.paddingLeft),
-  };
-}
 
 // Windows webviews only load custom protocols through the http://<scheme>.localhost form.
 const windows = navigator.userAgent.includes("Windows");
@@ -199,10 +170,6 @@ export default function ImageGrid({
     setMissing((m) => (m.has(id) ? m : new Set(m).add(id)));
   /** Drag box in grid content coordinates, while dragging. */
   const [box, setBox] = useState<Rect | null>(null);
-  const [grid, setGrid] = useState<HTMLDivElement | null>(null);
-  /** Virtual grid (H4): measured once cells are drawn, then only rows near `view` are drawn. */
-  const [metrics, setMetrics] = useState<GridMetrics | null>(null);
-  const [view, setView] = useState({ top: 0, height: 0 });
   /** While scrolling: the rows drawn when it started. Rows scrolled in since then wait for their
    * thumbnail until scrolling pauses, so a fast scroll doesn't queue every thumbnail it passes. */
   const [moving, setMoving] = useState<RowRange | null>(null);
@@ -243,53 +210,24 @@ export default function ImageGrid({
   const selectedIds = new Set(within(sel, order));
   const visibleSelected = shown.filter((i) => selectedIds.has(i.id));
 
-  // Re-measure when the grid's size changes (window, inspector); cells only change size with it.
-  useEffect(() => {
-    if (!grid) return;
-    const ro = new ResizeObserver(() => {
-      setMetrics(measureGrid(grid));
-      setView({ top: grid.scrollTop, height: grid.clientHeight });
-    });
-    ro.observe(grid);
-
-    return () => ro.disconnect();
-  }, [grid]);
-  // A resize while no cell was drawn (a new search still loading) measures nothing: measure the
-  // first cells once they are drawn, or only those 100 would ever show.
-  const count = shown.length;
-  useEffect(() => {
-    if (!grid || metrics || count === 0) return;
-    const f = setTimeout(() => {
-      const m = measureGrid(grid);
-      if (m) setMetrics(m);
-    });
-
-    return () => clearTimeout(f);
-  }, [grid, metrics, count]);
-  const range = metrics
-    ? rowRange(metrics, shown.length, view.top, view.height, OVERSCAN)
-    : null;
-  const drawFrom = metrics && range ? range.first * metrics.cols : 0;
-  const drawTo = metrics && range ? range.last * metrics.cols : FIRST_CELLS;
-  const pad =
-    metrics && range
-      ? spacers(metrics, shown.length, range)
-      : { before: 0, after: 0 };
+  /** Virtual grid (H4): only rows near the view are drawn. */
+  const {
+    ref: setGrid,
+    grid,
+    metrics,
+    from: drawFrom,
+    to: drawTo,
+    pad,
+  } = useVirtualGrid(shown.length, (drawn) => {
+    if (!moving) setMoving(drawn);
+    clearTimeout(settle.current);
+    settle.current = window.setTimeout(() => setMoving(null), SETTLE_MS);
+  });
   /** Cell `i` scrolled in during the current scroll: no thumbnail request yet. */
   const waits = (i: number) =>
     !!moving &&
     !!metrics &&
     (i < moving.first * metrics.cols || i >= moving.last * metrics.cols);
-  /** Re-renders only when the drawn rows change, not on every scroll event. */
-  const onGridScroll = () => {
-    if (!grid || !metrics || !range) return;
-    if (!moving) setMoving(range);
-    clearTimeout(settle.current);
-    settle.current = window.setTimeout(() => setMoving(null), SETTLE_MS);
-    const next = { top: grid.scrollTop, height: grid.clientHeight };
-    const r = rowRange(metrics, shown.length, next.top, next.height, OVERSCAN);
-    if (r.first !== range.first || r.last !== range.last) setView(next);
-  };
 
   const counts = chipCounts(images, filter);
   const nrOnly = filter.state === "nr";
@@ -850,7 +788,6 @@ export default function ImageGrid({
               className={styles.grid}
               aria-label={t.datasets.imageCount(shown.length)}
               onPointerDown={startBox}
-              onScroll={onGridScroll}
             >
               {pad.before > 0 && (
                 <div className={styles.spacer} style={{ height: pad.before }} />
