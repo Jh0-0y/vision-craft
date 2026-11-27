@@ -100,6 +100,9 @@ pub struct Run {
     pub advanced: serde_json::Map<String, serde_json::Value>,
     /// mAP50-95 of the epoch best.pt comes from (Ultralytics fitness), once a val ran.
     pub best_map: Option<f64>,
+    /// Stopped or cut with `weights/best.pt` on disk: inference can use it as `run:<id>`
+    /// (H9). Only `list_training_runs` fills it.
+    pub has_best: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]

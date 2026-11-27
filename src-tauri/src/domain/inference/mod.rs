@@ -177,6 +177,17 @@ pub fn weights_of(
         };
         return Ok((model, p, None));
     }
+    if let Some(run_id) = id.strip_prefix("run:") {
+        let (m, cleaned) = crate::domain::run::repository::partial_model(conn, run_id)?
+            .ok_or(AppError::ModelMissing)?;
+        let p = crate::domain::run::best(root, run_id);
+        if !p.is_file() {
+            return Err(AppError::ModelMissing);
+        }
+        // shortcut: a cut run's scrub isn't recorded (no model row), so each predict scrubs
+        // best.pt again (idempotent, a second or so); record it if that ever shows.
+        return Ok((m, p, Some(cleaned)));
+    }
     let (m, p, cleaned) = validation::model_file(conn, root, id)?;
     Ok((m, p, Some(cleaned)))
 }
@@ -336,6 +347,57 @@ mod tests {
             .write_to(&mut std::io::Cursor::new(&mut b), image::ImageFormat::Png)
             .unwrap();
         b
+    }
+
+    #[test]
+    fn a_stopped_or_cut_runs_best_is_a_model_until_it_is_done() {
+        let e = ft::env();
+        let root = e.root();
+        let c = e.db.lock().unwrap();
+        c.execute(
+            "INSERT INTO training_sets (id, name, dataset_id, dataset_change_no, seed, val_pct,
+               bg_warn_pct, classes, excluded_unlabeled, created_at, tile_size, tile_stride)
+             SELECT 's', 's', id, 0, 0, 20, 50, '[]', 0, 1, 320, 256 FROM datasets LIMIT 1",
+            [],
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO training_runs (id, set_id, start_weights, epochs, imgsz, batch, seed,
+               device, variant, lock_sha256, classes, state, created_at)
+             VALUES ('r', ?1, 'x', 100, 640, 16, 0, 'mps', 'mac-arm64', 'a',
+               '[{\"no\":1,\"class_id\":\"b\",\"name\":\"bus\"},{\"no\":0,\"class_id\":\"c\",\"name\":\"car\"}]',
+               'cut', 0)",
+            ["s"],
+        )
+        .unwrap();
+        let none = |_: &str| None;
+        let miss = |c: &Connection| {
+            weights_of(c, &root, "run:r", &none)
+                .map(|_| ())
+                .unwrap_err()
+        };
+        // No best.pt yet (cut before the first val).
+        assert!(matches!(miss(&c), AppError::ModelMissing));
+        let best = crate::domain::run::best(&root, "r");
+        std::fs::create_dir_all(best.parent().unwrap()).unwrap();
+        std::fs::write(&best, "pt").unwrap();
+        let (m, p, cleaned) = weights_of(&c, &root, "run:r", &none).unwrap();
+        assert_eq!(p, best);
+        // Never recorded as scrubbed: the worker scrubs it before opening.
+        assert_eq!(cleaned, Some(false));
+        assert_eq!((m.id.as_str(), m.run_id.as_deref()), ("run:r", Some("r")));
+        assert_eq!(
+            (m.classes, m.imgsz),
+            (vec!["car".to_string(), "bus".into()], 640)
+        );
+        // Tiled inference defaults to the set's tiles, like a done run's model.
+        assert_eq!((m.tile_size, m.tile_stride), (Some(320), Some(256)));
+        // Done runs go through their model rows; a failed one has no usable best.
+        for state in ["done", "failed", "running"] {
+            c.execute("UPDATE training_runs SET state = ?1", [state])
+                .unwrap();
+            assert!(matches!(miss(&c), AppError::ModelMissing), "{state}");
+        }
     }
 
     #[test]

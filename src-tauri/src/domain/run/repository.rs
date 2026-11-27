@@ -104,6 +104,7 @@ fn run_row(r: &Row) -> rusqlite::Result<Run> {
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default(),
         best_map: r.get(19)?,
+        has_best: false,
     })
 }
 
@@ -241,6 +242,22 @@ pub fn class_names(json: &str) -> Vec<String> {
     let mut cs: Vec<C> = serde_json::from_str(json).unwrap_or_default();
     cs.sort_by_key(|c| c.no);
     cs.into_iter().map(|c| c.name).collect()
+}
+
+/// A stopped or cut run's `best.pt` as a model for inference (`run:<id>`, H9): no model row
+/// until the run is done, so its fields come from the run and its set.
+pub fn partial_model(conn: &Connection, run_id: &str) -> AppResult<Option<(Model, bool)>> {
+    Ok(conn
+        .query_row(
+            "SELECT 'run:' || r.id, r.id, r.set_id, 'run', 'best',
+                    'runs/' || r.id || '/weights/best.pt', r.classes, r.imgsz, 'detect',
+                    s.tile_size, s.tile_stride, NULL, r.ultralytics, r.created_at, r.cleaned, NULL
+             FROM training_runs r LEFT JOIN training_sets s ON s.id = r.set_id
+             WHERE r.id = ?1 AND r.state IN ('stopped', 'cut')",
+            [run_id],
+            model_row,
+        )
+        .optional()?)
 }
 
 fn model_row(r: &Row) -> rusqlite::Result<(Model, bool)> {

@@ -427,7 +427,16 @@ export default function TrainingPage({
                     ? progressOf(progress, x.epochs).share
                     : null;
                 return (
-                  <tr key={x.id}>
+                  <tr
+                    key={x.id}
+                    // The whole row opens (like training sets); keyboard users use the name button.
+                    onClick={(e) => {
+                      // Text dragged to select it is not a click on the row.
+                      if (window.getSelection()?.isCollapsed === false) return;
+                      if (!(e.target as Element).closest("button"))
+                        setSelected(x.id);
+                    }}
+                  >
                     <td>
                       <button
                         type="button"

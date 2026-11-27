@@ -27,6 +27,7 @@ const errors = {
   JOB_FAILED: "job failed",
   SET_FILES_MISSING: "set files missing",
   NO_TRAIN_BOXES: "no train boxes",
+  VAL_EMPTY: "val empty",
   WEIGHTS_MISSING: "weights missing",
   MODEL_MISSING: "model missing",
   TRAINING_SET_IN_USE: "training set in use",

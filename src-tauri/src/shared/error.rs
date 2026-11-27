@@ -69,6 +69,9 @@ pub enum AppError {
     /// No boxes in train: training would learn nothing (ADR-004 decision 14).
     #[error("the training set has no boxes in train")]
     NoTrainBoxes,
+    /// No images in val (a set made before ADR-015): the run could not be scored.
+    #[error("the training set has no images in val")]
+    ValEmpty,
     /// The start weights file is missing (not downloaded, or the model file was removed).
     #[error("start weights not found")]
     WeightsMissing,
@@ -119,6 +122,7 @@ impl AppError {
             AppError::JobFailed(_) => "JOB_FAILED",
             AppError::SetFilesMissing => "SET_FILES_MISSING",
             AppError::NoTrainBoxes => "NO_TRAIN_BOXES",
+            AppError::ValEmpty => "VAL_EMPTY",
             AppError::WeightsMissing => "WEIGHTS_MISSING",
             AppError::ModelMissing => "MODEL_MISSING",
             AppError::TrainingSetInUse => "TRAINING_SET_IN_USE",

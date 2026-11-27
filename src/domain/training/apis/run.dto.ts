@@ -69,6 +69,8 @@ export interface Run {
   advanced: Advanced;
   /** mAP50-95 of the epoch best.pt comes from, once a val ran. */
   bestMap: number | null;
+  /** Stopped or cut with best.pt on disk: inference can use it as `run:<id>`. */
+  hasBest: boolean;
 }
 
 export interface Model {

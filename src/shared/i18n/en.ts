@@ -1827,6 +1827,12 @@ export const en = {
     emptyText: "It doesn't have to be an image from a dataset.",
     noModelTitle: "No model yet",
     noModelText: "Finish a training or import a model to test it here.",
+    noModelRunsText:
+      "Your trainings failed or stopped before their first validation, so they left no model. Train again or resume from the training list, or import a model.",
+    seeRuns: "See Trainings",
+    partialName: (run: string, done: number, total: number) =>
+      `${run} · Stopped · ${done}/${total} epochs`,
+    remove: "Remove",
     busy: {
       training: "Inference Test isn't available during training",
       validation:
@@ -2104,6 +2110,8 @@ export const en = {
     SET_FILES_MISSING:
       "The training set files are missing. Build the training set again.",
     NO_TRAIN_BOXES: "There are no boxes in train, so training can't start.",
+    VAL_EMPTY:
+      "val has no images, so training can't start. Make the training set again with a val share.",
     WEIGHTS_MISSING: "The start weights file is missing.",
     MODEL_MISSING:
       "Can't find the model file. Choose another model or import it again.",

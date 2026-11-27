@@ -32,8 +32,8 @@ import {
   useModels,
   useRuns,
 } from "@/domain/training/queries/run";
-import type { BusyJob } from "@/utils/trainingRun";
-import Button from "@/shared/components/ui/Button";
+import { type BusyJob, runNumbers } from "@/utils/trainingRun";
+import Button, { IconButton } from "@/shared/components/ui/Button";
 import Dialog from "@/shared/components/ui/Dialog";
 import { Field, NumberInput, Select } from "@/shared/components/ui/Field";
 import {
@@ -132,6 +132,19 @@ export default function InferencePage({
           runs.some((r) => r.id === m.runId && r.state === "done")),
     )
     .map((m) => ({ id: m.id, name: nameOf(m), imgsz: m.imgsz }));
+  // Stopped or cut runs' best.pt (PM H9): usable before the run is done, said so in the name.
+  const numbers = runNumbers(runs);
+  const partial: Choice[] = runs
+    .filter((r) => r.hasBest)
+    .map((r) => ({
+      id: `run:${r.id}`,
+      name: ti.partialName(
+        t.runs.runName(numbers.get(r.id) ?? 0),
+        r.epochsDone,
+        r.epochs,
+      ),
+      imgsz: r.imgsz,
+    }));
   const official: Choice[] = byFamily(
     weights.filter((w) => w.installed === "yes"),
   ).flatMap(([, ws]) =>
@@ -141,7 +154,7 @@ export default function InferencePage({
       imgsz: 640,
     })),
   );
-  const choices = [...mine, ...official];
+  const choices = [...mine, ...partial, ...official];
   const model = choices.find((m) => m.id === modelId) ?? choices[0];
   const size = view.size ?? model?.imgsz ?? 640;
   const [more, setMore] = useState(false);
@@ -320,13 +333,19 @@ export default function InferencePage({
         <EmptyState
           icon="layers"
           title={ti.noModelTitle}
-          text={ti.noModelText}
+          // Runs that left no model (failed, stopped before a val) say where to go next.
+          text={runs.length > 0 ? ti.noModelRunsText : ti.noModelText}
           actions={
-            <ImportModel
-              session={session}
-              disabled={!!busy}
-              onImported={(m) => set({ modelId: m.id, size: null })}
-            />
+            <>
+              <ImportModel
+                session={session}
+                disabled={!!busy}
+                onImported={(m) => set({ modelId: m.id, size: null })}
+              />
+              {runs.length > 0 && (
+                <Button onClick={onSeeTraining}>{ti.seeRuns}</Button>
+              )}
+            </>
           }
         />
       </div>
@@ -621,6 +640,13 @@ export default function InferencePage({
                 {ti.videoInfo(video.width, video.height, fpsOf(video))}
                 {video.converted && ` · ${ti.convertedNote}`}
               </span>
+              <IconButton
+                icon="close"
+                label={ti.remove}
+                // A running job reads the file; stop it first (Stop is on the stage).
+                disabled={running || !!busy}
+                onClick={() => set({ video: null })}
+              />
             </div>
           )}
           {!isVideo && image && (
@@ -628,6 +654,12 @@ export default function InferencePage({
               <span className={sets.num}>
                 {image.originalName} · {image.width} × {image.height} px
               </span>
+              <IconButton
+                icon="close"
+                label={ti.remove}
+                disabled={running || !!busy}
+                onClick={() => set({ image: null, shown: null })}
+              />
             </div>
           )}
         </div>
@@ -639,9 +671,9 @@ export default function InferencePage({
               disabled={!!busy}
               onChange={(e) => set({ modelId: e.target.value, size: null })}
             >
-              {mine.length > 0 && (
+              {mine.length + partial.length > 0 && (
                 <optgroup label={ti.mine}>
-                  {mine.map((m) => (
+                  {[...mine, ...partial].map((m) => (
                     <option key={m.id} value={m.id}>
                       {m.name}
                     </option>

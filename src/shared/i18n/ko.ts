@@ -1771,6 +1771,12 @@ export const ko: Dict = {
     emptyText: "파일을 열거나 프로젝트 이미지에서 고르세요.",
     noModelTitle: "아직 모델이 없습니다",
     noModelText: "학습을 끝내거나 모델을 가져오면 여기서 시험할 수 있습니다.",
+    noModelRunsText:
+      "학습이 실패했거나 첫 검증 전에 멈춰 모델이 만들어지지 않았습니다. 학습 기록에서 다시 학습하거나 이어 하고, 또는 모델을 가져오세요.",
+    seeRuns: "학습 기록 보기",
+    partialName: (run: string, done: number, total: number) =>
+      `${run} · 중단됨 · ${done}/${total} 에포크`,
+    remove: "빼기",
     busy: {
       training: "학습 중에는 추론 테스트를 할 수 없습니다",
       validation: "점수를 재는 중에는 추론 테스트를 할 수 없습니다",
@@ -2039,6 +2045,8 @@ export const ko: Dict = {
     SET_FILES_MISSING:
       "학습 데이터 파일이 없습니다. 학습 데이터를 다시 만들어 주세요.",
     NO_TRAIN_BOXES: "train에 경계 상자가 없어 학습할 수 없습니다.",
+    VAL_EMPTY:
+      "val에 이미지가 없어 학습할 수 없습니다. val 비율을 정해 학습 데이터를 새로 만들어 주세요.",
     WEIGHTS_MISSING: "시작 가중치 파일이 없습니다.",
     MODEL_MISSING:
       "모델 파일을 찾을 수 없습니다. 다른 모델을 고르거나 다시 가져와 주세요.",

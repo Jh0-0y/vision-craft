@@ -51,6 +51,7 @@ const run = (over: Partial<Run> = {}): Run => ({
   endedAt: 1,
   advanced: {},
   bestMap: null,
+  hasBest: false,
   ...over,
 });
 

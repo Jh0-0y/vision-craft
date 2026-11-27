@@ -141,6 +141,9 @@ struct Live {
     stop_requested: AtomicBool,
     deadline_hit: AtomicBool,
     ended: (Mutex<bool>, Condvar),
+    /// Unix: set once the worker exited and its group was killed (it is reaped only after).
+    #[cfg(unix)]
+    exited: Arc<(Mutex<bool>, Condvar)>,
     /// Set after the final status callback returned.
     finished: (Mutex<bool>, Condvar),
     kind: String,
@@ -222,6 +225,8 @@ impl Runner {
             stop_requested: AtomicBool::new(false),
             deadline_hit: AtomicBool::new(false),
             ended: (Mutex::new(false), Condvar::new()),
+            #[cfg(unix)]
+            exited: Arc::default(),
             finished: (Mutex::new(false), Condvar::new()),
             kind,
         });
@@ -230,8 +235,28 @@ impl Runner {
 
         let slot = self.cur.clone();
         let (expect, start) = (spec.expect, spec.start);
+        #[cfg(unix)]
+        {
+            let pid = live.child.lock().unwrap().id();
+            let exited = live.exited.clone();
+            std::thread::spawn(move || {
+                kill_group_on_exit(pid);
+                let (e, cv) = &*exited;
+                *e.lock().unwrap() = true;
+                cv.notify_all();
+            });
+        }
         std::thread::spawn(move || {
-            let status = drive(&live, stdout, &expect, start);
+            // A panic (a listener's too) must not keep the slot and the worker for good.
+            let status = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                drive(&live, stdout, &expect, start)
+            }))
+            .unwrap_or_else(|_| {
+                log::error!("job {}: driver panicked", live.id);
+                live.kill();
+                wait_exit(&live);
+                Status::Aborted
+            });
             *live.ended.0.lock().unwrap() = true;
             live.ended.1.notify_all();
             // Free the slot before the final status so a listener can start the next job.
@@ -451,9 +476,34 @@ fn read_line(r: &mut impl BufRead) -> Result<Option<Vec<u8>>, String> {
     Ok(Some(buf))
 }
 
+/// Unix: blocks until the worker exits, then kills what is left of its process group
+/// (data loader children that would hold the stdout pipe open, or outlive a crash).
+/// `WNOWAIT` leaves the worker unreaped, so its pid (= the group id) can't be reused meanwhile.
+#[cfg(unix)]
+fn kill_group_on_exit(pid: u32) {
+    unsafe {
+        let mut info: libc::siginfo_t = std::mem::zeroed();
+        while libc::waitid(
+            libc::P_PID,
+            pid as libc::id_t,
+            &mut info,
+            libc::WEXITED | libc::WNOWAIT,
+        ) == -1
+            && std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted
+        {}
+        libc::kill(-(pid as i32), libc::SIGKILL);
+    }
+}
+
 /// Reaps the worker without holding the child lock, so `kill` stays possible meanwhile.
 fn wait_exit(live: &Live) {
     *live.stdin.lock().unwrap() = None;
+    #[cfg(unix)]
+    {
+        // Reaping first would free the group id the watcher is about to kill.
+        let (e, cv) = &*live.exited;
+        drop(cv.wait_while(e.lock().unwrap(), |e| !*e).unwrap());
+    }
     loop {
         if !matches!(live.child.lock().unwrap().try_wait(), Ok(None)) {
             return;
@@ -719,6 +769,70 @@ echo '{"type":"done","job":"j","seq":2,"result":{"ok":true}}'"#,
         runner.stop();
         assert_eq!(final_status(&rx), Status::Killed);
         assert!(t.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_worker_that_exits_takes_its_children_and_frees_the_slot() {
+        let dir = tempfile::tempdir().unwrap();
+        let runner = Runner::default();
+        // The sleep (a data loader left behind) keeps stdout open: without the group kill, no EOF.
+        let rx = run_in(
+            &runner,
+            dir.path(),
+            &script(
+                r#"/bin/sleep 30 &
+echo $! > sleep.pid
+echo '{"type":"failed","job":"j","seq":1,"code":"OOM","message":"out of memory"}'
+exit 1"#,
+            ),
+        );
+        let t = std::time::Instant::now();
+        assert!(matches!(final_status(&rx), Status::Failed { code, .. } if code == "OOM"));
+        assert!(t.elapsed() < Duration::from_secs(5), "{:?}", t.elapsed());
+        assert!(!runner.busy());
+        let pid: i32 = std::fs::read_to_string(dir.path().join("cwd/sleep.pid"))
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        // Killed (ESRCH) or at most an unreaped zombie of init: never still sleeping.
+        std::thread::sleep(Duration::from_millis(200));
+        let alive = unsafe { libc::kill(pid, 0) } == 0;
+        let state = std::process::Command::new("/bin/ps")
+            .args(["-o", "stat=", "-p", &pid.to_string()])
+            .output()
+            .unwrap();
+        let state = String::from_utf8_lossy(&state.stdout);
+        assert!(
+            !alive || state.trim().starts_with('Z'),
+            "sleep {pid} lives: {state}"
+        );
+    }
+
+    #[test]
+    fn a_panicking_listener_still_frees_the_slot() {
+        let dir = tempfile::tempdir().unwrap();
+        let runner = Runner::default();
+        let (tx, rx) = mpsc::channel();
+        let tx = Mutex::new(tx);
+        runner
+            .start(
+                spec_in(
+                    dir.path(),
+                    &script(
+                        r#"echo '{"type":"progress","job":"j","seq":1}'
+/bin/sleep 30"#,
+                    ),
+                ),
+                move |e| {
+                    assert!(!matches!(e, Event::Progress(_)), "listener bug");
+                    let _ = tx.lock().unwrap().send(e);
+                },
+            )
+            .unwrap();
+        assert_eq!(final_status(&rx), Status::Aborted);
+        assert!(!runner.busy());
     }
 
     #[test]

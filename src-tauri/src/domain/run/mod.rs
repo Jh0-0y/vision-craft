@@ -124,6 +124,11 @@ pub fn read_plot(root: &Path, id: &str, name: &str) -> AppResult<Vec<u8>> {
     Ok(std::fs::read(p)?)
 }
 
+/// Where Ultralytics keeps the run's best epoch while it trains (`partial_model`'s file).
+pub fn best(root: &Path, id: &str) -> PathBuf {
+    run_dir(root, id).join("weights").join("best.pt")
+}
+
 fn checkpoint(root: &Path, id: &str) -> PathBuf {
     run_dir(root, id).join("weights").join("checkpoint.pt")
 }
@@ -170,11 +175,12 @@ pub fn prepare(
     {
         return Err(AppError::SetFilesMissing);
     }
-    if training::summary(conn, &set.id)?
-        .warnings
-        .contains(&Warning::NoTrainBoxes)
-    {
+    let summary = training::summary(conn, &set.id)?.warnings;
+    if summary.contains(&Warning::NoTrainBoxes) {
         return Err(AppError::NoTrainBoxes);
+    }
+    if summary.contains(&Warning::ValEmpty) {
+        return Err(AppError::ValEmpty);
     }
     let mut warnings = Vec::new();
     let (weights, cleaned, start_weights) = match &new.weights {
@@ -1267,6 +1273,33 @@ mod tests {
             ..new(&t, pre())
         };
         assert!(matches!(prep(&t, &n), Err(AppError::NoTrainBoxes)));
+    }
+
+    #[test]
+    fn a_set_without_val_is_refused() {
+        let t = ready();
+        let set = ft::set(
+            &t.e,
+            Some(TileInput {
+                size: 320,
+                stride: 256,
+            }),
+        );
+        // A set made before ADR-015 could have every image in train: no scores, so no start.
+        t.e.db
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE training_set_images SET split = 'train' WHERE set_id = ?1",
+                [&set],
+            )
+            .unwrap();
+        files::build(&t.e.root(), &t.e.db, &set, false, &ft::fake_tiler).unwrap();
+        let n = NewRun {
+            set_id: set,
+            ..new(&t, pre())
+        };
+        assert!(matches!(prep(&t, &n), Err(AppError::ValEmpty)));
     }
 
     #[test]

@@ -167,7 +167,14 @@ pub fn read_run_plot(
 
 #[tauri::command]
 pub fn list_training_runs(state: State<AppState>) -> AppResult<Vec<Run>> {
-    with_conn(&state.workspace, |_, c| super::repository::list(c))
+    with_conn(&state.workspace, |ws, c| {
+        let mut runs = super::repository::list(c)?;
+        for r in &mut runs {
+            r.has_best = matches!(r.state, super::RunState::Stopped | super::RunState::Cut)
+                && super::best(&ws.root, &r.id).is_file();
+        }
+        Ok(runs)
+    })
 }
 
 /// A run's finished epochs with their metrics (S12 graphs, S13 scores).
@@ -266,20 +273,6 @@ fn launch(app: &AppHandle, tracker: Tracker, spec: job::Spec) -> AppResult<()> {
     let conn = Mutex::new(None);
     let (emitter, run_id) = (app.clone(), id.clone());
     let started = app.state::<job::Runner>().start(spec, move |e| {
-        match &e {
-            job::Event::Status(s) => {
-                let _ = emitter.emit(
-                    JOB_STATUS,
-                    serde_json::json!({ "runId": run_id, "status": s }),
-                );
-            }
-            job::Event::Progress(m) => {
-                let mut m = m.clone();
-                m.insert("runId".into(), run_id.clone().into());
-                let _ = emitter.emit(JOB_PROGRESS, m);
-            }
-            _ => {}
-        }
         // The run's own connection: the job outlives any one command (like imports).
         let mut conn = conn.lock().unwrap();
         if conn.is_none() {
@@ -295,6 +288,23 @@ fn launch(app: &AppHandle, tracker: Tracker, spec: job::Spec) -> AppResult<()> {
         // Even when recording failed, or the next start would be JOB_BUSY for good.
         if matches!(&e, job::Event::Status(s) if s.is_final()) {
             super::release_active(&run_id);
+        }
+        drop(conn);
+        // After the record: the screen refetches runs on these, and a run still `running` in
+        // the DB would keep every other job's button off until something refetched again.
+        match &e {
+            job::Event::Status(s) => {
+                let _ = emitter.emit(
+                    JOB_STATUS,
+                    serde_json::json!({ "runId": run_id, "status": s }),
+                );
+            }
+            job::Event::Progress(m) => {
+                let mut m = m.clone();
+                m.insert("runId".into(), run_id.clone().into());
+                let _ = emitter.emit(JOB_PROGRESS, m);
+            }
+            _ => {}
         }
     });
     if started.is_err() {
