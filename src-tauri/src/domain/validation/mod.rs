@@ -432,6 +432,14 @@ mod tests {
             sizes(&m, None, Some(&o(None, Some(0.5)))).unwrap().1["stride"],
             320
         );
+        // The screen sends px / size (PM H12): every px comes back as stride = size − px.
+        for (size, px) in [(640u32, 213u32), (1024, 333), (512, 255), (1920, 960)] {
+            let share = f64::from(px) / f64::from(size);
+            let s = sizes(&m, None, Some(&o(Some(size), Some(share))))
+                .unwrap()
+                .1;
+            assert_eq!(s["stride"], json!(size - px), "{size}/{px}");
+        }
         // No Overlap: the recorded stride for the trained tile, as before.
         assert_eq!(
             sizes(&m, None, Some(&o(None, None))).unwrap().1["stride"],

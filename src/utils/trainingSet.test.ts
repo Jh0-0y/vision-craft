@@ -18,6 +18,9 @@ import {
   overlapAlong,
   fitStride,
   fitOverlap,
+  overlapOk,
+  overlapShare,
+  startOverlap,
   tileAxes,
   tileInput,
   toNewSet,
@@ -198,6 +201,38 @@ test("sheet numbers", () => {
     "a",
     "b",
   ]);
+});
+
+test("tile fields elsewhere: overlap rule, start value and the share Rust gets", () => {
+  assert.ok(overlapOk(640, 320) && overlapOk(640, 0));
+  assert.ok(
+    !overlapOk(640, 321) && !overlapOk(640, -1) && !overlapOk(640, 1.5),
+  );
+  assert.ok(overlapOk(333, 166) && !overlapOk(333, 167));
+  const set = { tileSize: 640, tileStride: 427 };
+  assert.equal(startOverlap(640, set), 213);
+  // Another size than the set's, or no set: the 80 % stride (512 at 640, 256 at 336).
+  assert.equal(startOverlap(1024, set), 1024 - 800);
+  assert.equal(startOverlap(640), 128);
+  assert.equal(startOverlap(336, { tileSize: null, tileStride: null }), 80);
+  // Rust `slice_message`/`slice_of`: stride = round(size × (1 − share)), clamped to 1…size.
+  const rust = (size: number, share: number) =>
+    Math.min(size, Math.max(1, Math.round(size * (1 - share))));
+  for (const [size, px] of [
+    [640, 213],
+    [1024, 333],
+    [512, 255],
+  ])
+    assert.equal(rust(size, overlapShare(size, px)), size - px);
+  // Fit 1920px stays within half the tile: 1024 fits with 1 step (0, 896), not 2 (576px).
+  assert.equal(fitOverlap(1024), 128);
+  assert.equal(fitOverlap(992), 64);
+  assert.equal(fitOverlap(1280), 640);
+  for (let size = 320; size <= 1280; size += 32)
+    assert.ok(overlapOk(size, fitOverlap(size)), `${size}`);
+  for (let size = 320; size <= 1920; size += 32)
+    for (let px = 0; px <= size / 2; px++)
+      assert.equal(rust(size, overlapShare(size, px)), size - px);
 });
 
 test("warnings: banner ones, val misses and background", () => {

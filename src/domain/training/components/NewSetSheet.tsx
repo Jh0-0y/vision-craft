@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 import BgPickSheet from "@/domain/training/components/BgPickSheet";
 import ErrorNote from "@/domain/training/components/ErrorNote";
+import { TileFields, TileNote } from "@/domain/training/components/TileFields";
 import styles from "@/domain/training/components/TrainingSets.module.css";
 import type { Dataset } from "@/domain/dataset/apis/dataset.dto";
 import type { LabelClass } from "@/domain/labeling/apis/labeling.dto";
@@ -31,9 +32,7 @@ import {
   type SetForm,
   autoName,
   bgTarget,
-  fitOverlap,
   formProblems,
-  tileAxes,
   toNewSet,
 } from "@/utils/trainingSet";
 
@@ -210,9 +209,6 @@ export default function NewSetSheet({
     );
   }
 
-  const axes = tileAxes(1920, 1080, f.tileSize, f.tileSize - f.overlap);
-  const tileOk =
-    !problems.includes("tileSize") && !problems.includes("overlap");
   const advSummary = [
     `Seed ${Number.isNaN(f.seed) ? "" : f.seed}`,
     f.reviewedOnly ? ns.reviewedOnly : ns.withNotReviewed,
@@ -342,70 +338,19 @@ export default function NewSetSheet({
       {f.tile && (
         <div className={styles.dep}>
           <span className={styles.fl}>
-            <Term id="tileSize" />
-            <NumberInput
-              label={t.terms.tileSize.name}
-              value={Number.isNaN(f.tileSize) ? null : f.tileSize}
-              min={320}
+            <TileFields
+              size={f.tileSize}
+              overlap={f.overlap}
               max={1280}
-              step={32}
-              invalid={problems.includes("tileSize")}
-              // The overlap follows a valid tile down so it stays within half of it; values
-              // typed on the way (6, 64 …) leave it alone.
-              onChange={(v) =>
+              onChange={({ size, overlap }) =>
                 set({
-                  tileSize: v,
-                  overlap:
-                    v >= 320 && v <= 1280 && v % 32 === 0 && f.overlap > v / 2
-                      ? Math.floor(v / 2)
-                      : f.overlap,
+                  ...(size !== undefined && { tileSize: size }),
+                  ...(overlap !== undefined && { overlap }),
                 })
               }
-              onClear={() => set({ tileSize: NaN })}
             />
-            <span className={styles.muted}>px</span>
-            <Term id="overlapPx" />
-            <NumberInput
-              label={t.terms.overlapPx.name}
-              value={Number.isNaN(f.overlap) ? null : f.overlap}
-              min={0}
-              max={
-                Number.isNaN(f.tileSize)
-                  ? undefined
-                  : Math.floor(f.tileSize / 2)
-              }
-              step={32}
-              invalid={problems.includes("overlap")}
-              onChange={(v) => set({ overlap: v })}
-              onClear={() => set({ overlap: NaN })}
-            />
-            <span className={styles.muted}>px</span>
-            {!problems.includes("tileSize") &&
-              fitOverlap(f.tileSize) !== f.overlap && (
-                <Button
-                  variant="plain"
-                  onClick={() => set({ overlap: fitOverlap(f.tileSize) })}
-                >
-                  {ns.fitOverlap(fitOverlap(f.tileSize))}
-                </Button>
-              )}
           </span>
-          {tileOk ? (
-            <div className={styles.tex}>
-              <Icon name="grid" size="sm" />
-              <span>
-                {ns.tileExample}{" "}
-                <b>{ns.tileAxes(axes.x, axes.y, axes.x * axes.y)}</b>{" "}
-                {ns.tileEdge}
-              </span>
-            </div>
-          ) : (
-            <span className={styles.problem} role="alert">
-              {problems.includes("tileSize")
-                ? ns.tileBad
-                : ns.overlapBad(f.tileSize)}
-            </span>
-          )}
+          <TileNote size={f.tileSize} overlap={f.overlap} max={1280} />
           {p && base.preview && (
             <span className={styles.help}>
               {ns.tileCount(fmt(images), fmt(p.training))}

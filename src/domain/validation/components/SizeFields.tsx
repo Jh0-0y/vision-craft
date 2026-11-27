@@ -1,3 +1,7 @@
+import {
+  TileFields,
+  tileFieldsOk,
+} from "@/domain/training/components/TileFields";
 import styles from "@/domain/validation/components/Evaluate.module.css";
 import { NumberInput } from "@/shared/components/ui/Field";
 import Term from "@/shared/components/ui/Term";
@@ -5,66 +9,63 @@ import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 import { sizeOk } from "@/utils/autolabel";
 import type { Combo } from "@/utils/evaluate";
 
-export const overlapOk = (v: number) =>
-  Number.isInteger(v) && v >= 0 && v <= 50;
 export const comboOk = (c: Pick<Combo, "mode" | "size" | "overlap">) =>
-  sizeOk(c.size) && (c.mode === "full" || overlapOk(c.overlap));
+  c.mode === "full" ? sizeOk(c.size) : tileFieldsOk(c.size, c.overlap);
 
-/** UI-49·50: Full → Image Size; Tiled → Tile Size and Overlap. 320~1920 in 32s, 0~50 in 5s. */
+/** UI-49·50: Full → Image Size (320~1920 in 32s); Tiled → the training sheet's Tile Size and
+ * overlap px fields (PM H12). */
 export default function SizeFields({
   mode,
   size,
   overlap,
-  onSize,
-  onOverlap,
+  onChange,
+  auto,
   names,
+  fit,
   label,
 }: Readonly<{
   mode: Combo["mode"];
   size: number;
   overlap: number;
-  onSize: (v: number) => void;
-  onOverlap: (v: number) => void;
+  onChange: (part: { size?: number; overlap?: number }) => void;
+  /** The overlap is the start value, following the size. */
+  auto?: boolean;
   /** Show the value names (UI-49); the table's column says them (UI-50). */
   names?: boolean;
+  fit?: boolean;
   /** Accessible-name prefix (a model's name in the table). */
   label?: string;
 }>) {
   const { t } = useI18n();
-  const sizeTerm = mode === "tiled" ? "tileSize" : "imageSize";
-  const name = (s: string) => (label ? `${label} ${s}` : s);
-  return (
-    <>
+  if (mode === "tiled")
+    return (
       <span className={styles.fl}>
-        {names && <Term id={sizeTerm} />}
-        <NumberInput
-          label={name(t.terms[sizeTerm].name)}
-          value={Number.isNaN(size) ? null : size}
-          min={320}
-          max={1920}
-          step={32}
-          invalid={!sizeOk(size)}
-          onChange={onSize}
-          onClear={() => onSize(NaN)}
+        <TileFields
+          size={size}
+          overlap={overlap}
+          onChange={onChange}
+          auto={auto}
+          names={!!names}
+          fit={fit}
+          label={label}
         />
-        <span className={styles.muted}>px</span>
       </span>
-      {mode === "tiled" && (
-        <span className={styles.fl}>
-          {names && <Term id="overlap" />}
-          <NumberInput
-            label={name(t.terms.overlap.name)}
-            value={Number.isNaN(overlap) ? null : overlap}
-            min={0}
-            max={50}
-            step={5}
-            invalid={!overlapOk(overlap)}
-            onChange={onOverlap}
-            onClear={() => onOverlap(NaN)}
-          />
-          <span className={styles.muted}>%</span>
-        </span>
-      )}
-    </>
+    );
+  const name = t.terms.imageSize.name;
+  return (
+    <span className={styles.fl}>
+      {names && <Term id="imageSize" />}
+      <NumberInput
+        label={label ? `${label} ${name}` : name}
+        value={Number.isNaN(size) ? null : size}
+        min={320}
+        max={1920}
+        step={32}
+        invalid={!sizeOk(size)}
+        onChange={(size) => onChange({ size })}
+        onClear={() => onChange({ size: NaN })}
+      />
+      <span className={styles.muted}>px</span>
+    </span>
   );
 }

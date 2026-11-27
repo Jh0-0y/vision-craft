@@ -152,15 +152,41 @@ export const fitOverlap = (size: number, side = 1920) =>
 
 /** Stride that fits `side` (1920 on the sheet) exactly: as many tiles as the suggested stride
  * (80 % of the tile on the 32 grid, Rust `defaults::stride_for`) gives, spaced evenly so the
- * last tile ends at the edge without being pulled in. */
+ * last tile ends at the edge without being pulled in. A tile step fewer when that keeps the
+ * overlap within half the tile (992~1056: 2 steps would overlap more than half, 1 step fits). */
 export function fitStride(size: number, side = 1920) {
   if (side <= size) return size;
   const rest = side - size;
-  const steps = Math.ceil(
+  let steps = Math.ceil(
     rest / Math.max(32, Math.floor((size * 0.8) / 32) * 32),
   );
+  while (
+    steps > 1 &&
+    Math.ceil(rest / steps) < size / 2 &&
+    Math.ceil(rest / (steps - 1)) <= size
+  )
+    steps--;
   return Math.ceil(rest / steps);
 }
+
+/** Overlap is 0 … half the tile in whole px (H7b; PM H12 for every tile field). */
+export const overlapOk = (size: number, overlap: number) =>
+  Number.isInteger(overlap) && overlap >= 0 && overlap <= Math.floor(size / 2);
+
+/** Overlap a model's tiles start with (PM H12): its training set's when that set was cut at this
+ * Tile Size, else what the 80 % stride leaves (Rust `slice_message` given no overlap). */
+export function startOverlap(
+  size: number,
+  model?: { tileSize?: number | null; tileStride?: number | null },
+) {
+  if (model?.tileSize === size && model.tileStride)
+    return size - model.tileStride;
+  return size - Math.max(32, Math.floor((size * 4) / 5 / 32) * 32);
+}
+
+/** Rust takes the overlap as a share of the tile and makes stride = round(size × (1 − share)),
+ * which gives back exactly size − overlap px (trainingSet.test). */
+export const overlapShare = (size: number, overlap: number) => overlap / size;
 
 /** UI-32 example: tiles across and down a `w`×`h` image. */
 export function tileAxes(w: number, h: number, size: number, stride: number) {

@@ -1,0 +1,157 @@
+import styles from "@/domain/training/components/TrainingSets.module.css";
+import Button from "@/shared/components/ui/Button";
+import { NumberInput } from "@/shared/components/ui/Field";
+import Icon from "@/shared/components/ui/Icon";
+import Term from "@/shared/components/ui/Term";
+import { useI18n } from "@/shared/providers/i18n/I18nProvider";
+import { fitOverlap, overlapOk, tileAxes } from "@/utils/trainingSet";
+
+const tileOk = (size: number, max: number) =>
+  Number.isInteger(size) && size >= 320 && size <= max && size % 32 === 0;
+
+/** Tile Size and overlap in px are both right (the training sheet's rule, PM H12). */
+export const tileFieldsOk = (size: number, overlap: number, max = 1920) =>
+  tileOk(size, max) && overlapOk(size, overlap);
+
+/** Fit 1920px, shown while the Tile Size is right and the overlap is not that already. */
+function FitButton({
+  size,
+  overlap,
+  max,
+  onOverlap,
+}: Readonly<{
+  size: number;
+  overlap: number;
+  max: number;
+  onOverlap: (v: number) => void;
+}>) {
+  const ns = useI18n().t.trainingSets.sheet;
+  // No button when no overlap within half the tile fits 1920 (Tile Size 1312 and up).
+  if (
+    !tileOk(size, max) ||
+    fitOverlap(size) === overlap ||
+    !overlapOk(size, fitOverlap(size))
+  )
+    return null;
+  return (
+    <Button variant="plain" onClick={() => onOverlap(fitOverlap(size))}>
+      {ns.fitOverlap(fitOverlap(size))}
+    </Button>
+  );
+}
+
+/** The training sheet's Tile Size + overlap (px) fields and Fit 1920px button (H7b), shared by
+ * Validation, Compare, Inference and Auto-label (PM H12). Wrap it in a row. `auto`: the overlap
+ * is the start value and follows the size, so a smaller tile must not pin it. */
+export function TileFields({
+  size,
+  overlap,
+  max = 1920,
+  onChange,
+  auto,
+  names = true,
+  fit = true,
+  label,
+}: Readonly<{
+  size: number;
+  overlap: number;
+  /** 1280 on the training sheet, else 1920 like Image Size (PM H12 2). */
+  max?: number;
+  onChange: (part: { size?: number; overlap?: number }) => void;
+  auto?: boolean;
+  /** Show the value names; the Compare table's columns say them. */
+  names?: boolean;
+  /** Fit 1920px beside the fields; Compare shows it under the table. */
+  fit?: boolean;
+  /** Accessible-name prefix (a model's name in the table). */
+  label?: string;
+}>) {
+  const { t } = useI18n();
+  const name = (s: string) => (label ? `${label} ${s}` : s);
+  return (
+    <>
+      {names && <Term id="tileSize" />}
+      <NumberInput
+        label={name(t.terms.tileSize.name)}
+        value={Number.isNaN(size) ? null : size}
+        min={320}
+        max={max}
+        step={32}
+        invalid={!tileOk(size, max)}
+        // The overlap follows a valid tile down so it stays within half of it; values
+        // typed on the way (6, 64 …) leave it alone.
+        onChange={(v) =>
+          onChange(
+            !auto && tileOk(v, max) && overlap > v / 2
+              ? { size: v, overlap: Math.floor(v / 2) }
+              : { size: v },
+          )
+        }
+        onClear={() => onChange({ size: NaN })}
+      />
+      <span className={styles.muted}>px</span>
+      {names && <Term id="overlapPx" />}
+      <NumberInput
+        label={name(t.terms.overlapPx.name)}
+        value={Number.isNaN(overlap) ? null : overlap}
+        min={0}
+        max={Number.isNaN(size) ? undefined : Math.floor(size / 2)}
+        step={32}
+        invalid={!overlapOk(size, overlap)}
+        onChange={(v) => onChange({ overlap: v })}
+        onClear={() => onChange({ overlap: NaN })}
+      />
+      <span className={styles.muted}>px</span>
+      {fit && (
+        <FitButton
+          size={size}
+          overlap={overlap}
+          max={max}
+          onOverlap={(v) => onChange({ overlap: v })}
+        />
+      )}
+    </>
+  );
+}
+
+/** The example line under the fields (UI-32), or why the values are refused. `onOverlap` adds
+ * the Fit 1920px button here (Compare, PM H12 3). */
+export function TileNote({
+  size,
+  overlap,
+  max = 1920,
+  onOverlap,
+}: Readonly<{
+  size: number;
+  overlap: number;
+  max?: number;
+  onOverlap?: (v: number) => void;
+}>) {
+  const ns = useI18n().t.trainingSets.sheet;
+  if (!tileFieldsOk(size, overlap, max))
+    return (
+      <span className={styles.problem} role="alert">
+        {tileOk(size, max) ? ns.overlapBad(size) : ns.tileBad(max)}
+      </span>
+    );
+  const axes = tileAxes(1920, 1080, size, size - overlap);
+  return (
+    <>
+      {onOverlap && (
+        <FitButton
+          size={size}
+          overlap={overlap}
+          max={max}
+          onOverlap={onOverlap}
+        />
+      )}
+      <div className={styles.tex}>
+        <Icon name="grid" size="sm" />
+        <span>
+          {ns.tileExample} <b>{ns.tileAxes(axes.x, axes.y, axes.x * axes.y)}</b>{" "}
+          {ns.tileEdge}
+        </span>
+      </div>
+    </>
+  );
+}

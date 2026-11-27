@@ -21,9 +21,9 @@ const full: Combo = {
   setId: "s",
   mode: "full",
   size: 640,
-  overlap: 20,
+  overlap: 0,
 };
-const tiled: Combo = { ...full, mode: "tiled", size: 960, overlap: 25 };
+const tiled: Combo = { ...full, mode: "tiled", size: 960, overlap: 240 };
 
 function score(id: string, o: Partial<ValScore> = {}, map = 0.5): ValScore {
   return {
@@ -91,8 +91,18 @@ test("a kept score shows only for the same model, set, mode, size and overlap", 
   assert.equal(scoreFor(list, full)?.id, "new", "newest first");
   assert.equal(scoreFor(list, { ...full, size: 672 }), null);
   assert.equal(scoreFor(list, { ...full, setId: "other" }), null);
-  assert.equal(scoreFor(list, tiled)?.id, "t", "960 less 25% = 720");
-  assert.equal(scoreFor(list, { ...tiled, overlap: 20 }), null);
+  assert.equal(scoreFor(list, tiled)?.id, "t", "960 less 240px = 720");
+  assert.equal(scoreFor(list, { ...tiled, overlap: 239 }), null);
+  // A score kept before H12 at 20 % of 640 (stride 512) is the same as 128px now.
+  const old = {
+    ...sliced(512),
+    settings: {
+      ...sliced(512).settings,
+      imgsz: 640,
+      slice: { ...sliced(512).settings.slice!, tile: 640 },
+    },
+  };
+  assert.equal(scoreFor([old], { ...tiled, size: 640, overlap: 128 })?.id, "t");
   assert.equal(scoreFor([sliced(720)], { ...tiled, mode: "full" }), null);
 });
 

@@ -4,7 +4,7 @@ import type {
   ValScore,
 } from "../domain/validation/apis/validation.dto.ts";
 
-/** UI-49·50: one way to measure a model on a set. `overlap` is a whole % (0~50, step 5). */
+/** UI-49·50: one way to measure a model on a set. `overlap` is px, 0 … half the tile (PM H12). */
 export interface Combo {
   modelId: string;
   setId: string;
@@ -18,10 +18,6 @@ export interface Combo {
 const MATCH = "ios";
 const THRESHOLD = 0.5;
 
-/** Stride Rust makes from a tile and an overlap % (`slice_message`). */
-const strideOf = (size: number, overlap: number) =>
-  Math.min(size, Math.max(1, Math.round(size * (1 - overlap / 100))));
-
 export function newValOf(c: Combo): NewVal {
   const tiled = c.mode === "tiled";
   return {
@@ -33,7 +29,8 @@ export function newValOf(c: Combo): NewVal {
           match: MATCH,
           threshold: THRESHOLD,
           size: c.size,
-          overlap: c.overlap / 100,
+          // Rust turns the share back into stride = size − overlap px (trainingSet.test).
+          overlap: c.overlap / c.size,
         }
       : null,
   };
@@ -51,7 +48,7 @@ export function scoreFor(scores: readonly ValScore[], c: Combo) {
         s.mode === "slice" &&
         !!sl &&
         sl.tile === c.size &&
-        sl.stride === strideOf(c.size, c.overlap) &&
+        sl.stride === c.size - c.overlap &&
         sl.match === MATCH &&
         Math.abs(sl.threshold - THRESHOLD) < 1e-9
       );

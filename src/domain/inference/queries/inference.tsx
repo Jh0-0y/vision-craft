@@ -63,8 +63,8 @@ export interface InferView {
   threshold: number;
   /** UI-58: Image Size or Tile Size; `null` = the model's Trained Size. */
   size: number | null;
-  /** Overlap in % (0~50). */
-  overlap: number;
+  /** Overlap in px (0 … half the tile); `null` = the start value for the Tile Size (PM H12). */
+  overlap: number | null;
   conf: number;
   shown: { key: string; outcome: PredictOutcome } | null;
 }
@@ -80,7 +80,7 @@ export function useInference(session: string) {
     match: "iou",
     threshold: 0.5,
     size: null,
-    overlap: 20,
+    overlap: null,
     conf: 0.25,
     shown: null,
   });

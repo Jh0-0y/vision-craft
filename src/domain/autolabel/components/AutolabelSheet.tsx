@@ -3,6 +3,11 @@ import { useState } from "react";
 import { Menu } from "@tauri-apps/api/menu";
 
 import styles from "@/domain/autolabel/components/Autolabel.module.css";
+import {
+  TileFields,
+  TileNote,
+  tileFieldsOk,
+} from "@/domain/training/components/TileFields";
 import type {
   ModelRef,
   NewAutolabel,
@@ -34,7 +39,8 @@ import Icon from "@/shared/components/ui/Icon";
 import Segmented from "@/shared/components/ui/Segmented";
 import Term from "@/shared/components/ui/Term";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
-import { sizeOk, tileGrid } from "@/utils/autolabel";
+import { sizeOk } from "@/utils/autolabel";
+import { overlapShare, startOverlap } from "@/utils/trainingSet";
 import { shortName } from "@/utils/scores";
 import { byFamily } from "@/utils/weights";
 
@@ -48,8 +54,8 @@ interface Row {
   ref: ModelRef;
   tiled: boolean;
   size: number;
-  /** Tiled only, 0~50. */
-  overlap: number;
+  /** Tiled only, px; null = the start value for the Tile Size (PM H12). */
+  overlap: number | null;
 }
 
 const refValue = (r: ModelRef) =>
@@ -122,8 +128,14 @@ export default function AutolabelSheet({
     ref,
     tiled: false,
     size: trainedSize(ref),
-    overlap: 20,
+    overlap: null,
   });
+  const overlapOf = ({ ref, size, overlap }: Row) =>
+    overlap ??
+    startOverlap(
+      size,
+      ref.kind === "model" ? models.find((m) => m.id === ref.id) : undefined,
+    );
 
   const [scope, setScope] = useState<Scope>(firstScope);
   const [redoReviewed, setRedoReviewed] = useState(false);
@@ -201,8 +213,7 @@ export default function AutolabelSheet({
   const within = (v: number | null, lo: number, hi: number) =>
     v !== null && v >= lo && v <= hi;
   const rowOk = (r: Row) =>
-    sizeOk(r.size) &&
-    (!r.tiled || (Number.isInteger(r.overlap) && within(r.overlap, 0, 50)));
+    r.tiled ? tileFieldsOk(r.size, overlapOf(r)) : sizeOk(r.size);
   const numbersOk =
     within(conf, 0.05, 0.95) &&
     (rows.length < 2 || within(wbfIou, 0.3, 0.9)) &&
@@ -254,7 +265,8 @@ export default function AutolabelSheet({
       tile: r.tiled
         ? {
             size: r.size,
-            overlap: r.overlap / 100,
+            // Rust turns the share back into stride = size − overlap px (trainingSet.test).
+            overlap: overlapShare(r.size, overlapOf(r)),
             mergeIou: mergeIou!,
             edgeMargin: edgeMargin!,
           }
@@ -358,7 +370,6 @@ export default function AutolabelSheet({
             </div>
           )}
           {rows.map((r, i) => {
-            const grid = tileGrid(1920, 1080, r.size, r.overlap / 100);
             const name = nameOf(r.ref);
             return (
               <div key={refValue(r.ref)} className={styles.card}>
@@ -390,56 +401,48 @@ export default function AutolabelSheet({
                       { value: "tiled", label: al.tiled },
                     ]}
                   />
-                  <span className={styles.fl}>
-                    <Term id={r.tiled ? "tileSize" : "imageSize"} />
-                    <NumberInput
-                      label={
-                        r.tiled ? t.terms.tileSize.name : t.terms.imageSize.name
-                      }
-                      value={Number.isNaN(r.size) ? null : r.size}
-                      min={320}
-                      max={1920}
-                      step={32}
-                      invalid={!sizeOk(r.size)}
-                      onChange={(v) => setRow(i, (x) => ({ ...x, size: v }))}
-                      onClear={() => setRow(i, (x) => ({ ...x, size: NaN }))}
-                    />
-                    <span className={styles.muted}>px</span>
-                  </span>
-                  {r.tiled && (
+                  {r.tiled ? (
                     <span className={styles.fl}>
-                      <Term id="overlap" />
-                      <NumberInput
-                        label={t.terms.overlap.name}
-                        value={Number.isNaN(r.overlap) ? null : r.overlap}
-                        min={0}
-                        max={50}
-                        step={5}
-                        invalid={!within(r.overlap, 0, 50)}
+                      <TileFields
+                        size={r.size}
+                        overlap={overlapOf(r)}
+                        auto={r.overlap === null}
                         onChange={(v) =>
-                          setRow(i, (x) => ({ ...x, overlap: v }))
-                        }
-                        onClear={() =>
-                          setRow(i, (x) => ({ ...x, overlap: NaN }))
+                          setRow(i, (x) => ({
+                            ...x,
+                            ...(v.size !== undefined && { size: v.size }),
+                            ...(v.overlap !== undefined && {
+                              overlap: v.overlap,
+                            }),
+                          }))
                         }
                       />
-                      <span className={styles.muted}>%</span>
+                    </span>
+                  ) : (
+                    <span className={styles.fl}>
+                      <Term id="imageSize" />
+                      <NumberInput
+                        label={t.terms.imageSize.name}
+                        value={Number.isNaN(r.size) ? null : r.size}
+                        min={320}
+                        max={1920}
+                        step={32}
+                        invalid={!sizeOk(r.size)}
+                        onChange={(v) => setRow(i, (x) => ({ ...x, size: v }))}
+                        onClear={() => setRow(i, (x) => ({ ...x, size: NaN }))}
+                      />
+                      <span className={styles.muted}>px</span>
                     </span>
                   )}
                 </div>
-                {!sizeOk(r.size) && (
-                  <span className={styles.err} role="alert">
-                    {al.sizeBad}
-                  </span>
-                )}
-                {r.tiled && rowOk(r) && (
-                  <div className={styles.tex}>
-                    <Icon name="grid" size="sm" />
-                    <span>
-                      {al.tileExample(r.size, r.overlap)}{" "}
-                      <b>{al.tileCount(grid.x, grid.y)}</b>
+                {r.tiled ? (
+                  <TileNote size={r.size} overlap={overlapOf(r)} />
+                ) : (
+                  !sizeOk(r.size) && (
+                    <span className={styles.err} role="alert">
+                      {al.sizeBad}
                     </span>
-                  </div>
+                  )
                 )}
               </div>
             );

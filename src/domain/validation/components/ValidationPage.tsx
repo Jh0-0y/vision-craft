@@ -3,6 +3,7 @@ import type { CSSProperties } from "react";
 import { swatch } from "@/domain/labeling/components/ClassPanel";
 import type { LabelClass } from "@/domain/labeling/apis/labeling.dto";
 import ImportModel from "@/domain/model_import/components/ImportModel";
+import { TileNote } from "@/domain/training/components/TileFields";
 import runs from "@/domain/training/components/Runs.module.css";
 import sets from "@/domain/training/components/TrainingSets.module.css";
 import type { Model } from "@/domain/training/apis/run.dto";
@@ -27,10 +28,9 @@ import {
   ProgressBar,
   Skeleton,
 } from "@/shared/components/ui/Feedback";
-import Icon from "@/shared/components/ui/Icon";
 import Segmented from "@/shared/components/ui/Segmented";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
-import { tileGrid } from "@/utils/autolabel";
+import { startOverlap } from "@/utils/trainingSet";
 import { type Combo, newValOf, scoreFor, valShare } from "@/utils/evaluate";
 
 /** UI-49 choice, kept above the tabs; `err` is the failure shown for it. */
@@ -81,14 +81,15 @@ export default function ValidationPage({
     ready.find((s) => s.set.id === choice.setId) ??
     ready.find((s) => s.set.id === model?.setId) ??
     ready[0];
+  const size = choice.size ?? model?.imgsz ?? 640;
   const combo: Combo | null =
     model && set
       ? {
           modelId: model.id,
           setId: set.set.id,
           mode: choice.mode ?? "full",
-          size: choice.size ?? model.imgsz,
-          overlap: choice.overlap ?? 20,
+          size,
+          overlap: choice.overlap ?? startOverlap(size, model),
         }
       : null;
   const scores = useValScores(session, model?.id);
@@ -151,9 +152,6 @@ export default function ValidationPage({
     );
   };
   const share = valShare(live?.progress ?? null);
-  const grid = combo
-    ? tileGrid(1920, 1080, combo.size, combo.overlap / 100)
-    : null;
   const ok = combo !== null && comboOk(combo);
   const off = !ok || !!gateProps.engine?.updateNeeded;
   const color = (no: number) => {
@@ -198,7 +196,7 @@ export default function ValidationPage({
                 disabled={!!live}
                 onChange={(e) => {
                   const m = models.find((x) => x.id === e.target.value)!;
-                  pick({ modelId: m.id, size: m.imgsz });
+                  pick({ modelId: m.id, size: m.imgsz, overlap: undefined });
                 }}
               >
                 {models.map((m) => (
@@ -253,8 +251,8 @@ export default function ValidationPage({
                 mode={combo.mode}
                 size={combo.size}
                 overlap={combo.overlap}
-                onSize={(size) => pick({ size })}
-                onOverlap={(overlap) => pick({ overlap })}
+                auto={choice.overlap === undefined}
+                onChange={pick}
               />
               <span className={sets.sp} />
               <span className={styles.muted}>
@@ -262,16 +260,12 @@ export default function ValidationPage({
               </span>
             </div>
           )}
-          {combo?.mode === "tiled" && ok && grid && (
-            <div className={styles.tex}>
-              <Icon name="grid" size="sm" />
-              <span>
-                {al.tileExample(combo.size, combo.overlap)}{" "}
-                <b>{al.tileCount(grid.x, grid.y)}</b>
-              </span>
-            </div>
+          {combo?.mode === "tiled" && (
+            <TileNote size={combo.size} overlap={combo.overlap} />
           )}
-          {!ok && combo && <span className={styles.err}>{al.sizeBad}</span>}
+          {!ok && combo?.mode === "full" && (
+            <span className={styles.err}>{al.sizeBad}</span>
+          )}
         </section>
         {failed !== null && !live && (
           <Note tone="danger">

@@ -1002,7 +1002,8 @@ export const ko: Dict = {
       tileAxes: (x: number, y: number, n: number) =>
         `가로 ${x} × 세로 ${y} = 타일 ${n}개.`,
       tileEdge: "끝에 남는 부분은 마지막 타일을 안쪽으로 당겨 맞춥니다.",
-      tileBad: "Tile Size는 320~1280 사이 32의 배수로 넣으세요.",
+      tileBad: (max: number) =>
+        `Tile Size는 320~${max} 사이 32의 배수로 넣으세요.`,
       fitOverlap: (px: number) => `1920px에 딱 맞는 겹침: ${px}px`,
       overlapBad: (size: number) =>
         `겹침은 0~${Math.floor(size / 2)}px(타일의 절반까지)로 넣으세요. 더 겹치면 타일 수가 너무 많아집니다.`,
@@ -1673,7 +1674,7 @@ export const ko: Dict = {
       `${models}개 모델 × 방식 = ${rows}줄을 잽니다. 채점은 Validation과 같은 yolo val입니다.`,
     modeFull: (size: number) => `Full ${size}px`,
     modeTiled: (size: number, overlap: number) =>
-      `Tiled ${size}px · Overlap ${overlap}%`,
+      `Tiled ${size}px · 겹침 ${overlap}px`,
     chip: {
       wait: "Waiting",
       run: "Running",

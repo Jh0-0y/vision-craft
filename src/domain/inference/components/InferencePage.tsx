@@ -23,9 +23,11 @@ import {
   usePickProbe,
 } from "@/domain/inference/queries/inference";
 import ImportModel from "@/domain/model_import/components/ImportModel";
-import SizeFields, {
-  overlapOk,
-} from "@/domain/validation/components/SizeFields";
+import {
+  TileNote,
+  tileFieldsOk,
+} from "@/domain/training/components/TileFields";
+import SizeFields from "@/domain/validation/components/SizeFields";
 import { stopJob } from "@/domain/training/apis/training";
 import {
   useModelName,
@@ -52,7 +54,8 @@ import { revealResult, saveResult } from "@/domain/inference/apis/inference";
 import { useStore } from "@/shared/store/rootStore";
 import { formatBytes } from "@/utils/bytes";
 import { errorMessage } from "@/utils/errorMessage";
-import { sizeOk, tileGrid } from "@/utils/autolabel";
+import { sizeOk } from "@/utils/autolabel";
+import { overlapShare, startOverlap } from "@/utils/trainingSet";
 import { failureBranch, jobFailKey } from "@/utils/modelReject";
 import { byFamily } from "@/utils/weights";
 
@@ -68,6 +71,9 @@ interface Choice {
   id: string;
   name: string;
   imgsz: number;
+  /** The training set's tiles, for the start overlap (PM H12). */
+  tileSize?: number | null;
+  tileStride?: number | null;
 }
 
 /** UI-57~60 Inference: an image or a video in the middle, settings and results on the right. */
@@ -110,17 +116,7 @@ export default function InferencePage({
   const nameOf = useModelName(session);
   const probe = usePickProbe();
   const { predictor, view, set, video: vrun } = inference;
-  const {
-    modelId,
-    media,
-    image,
-    video,
-    slice,
-    match,
-    threshold,
-    overlap,
-    conf,
-  } = view;
+  const { modelId, media, image, video, slice, match, threshold, conf } = view;
   const setImage = (img: ProbeImage | null) => set({ image: img });
   const setShown = (v: typeof view.shown) => set({ shown: v });
   // "My models" are finished runs' best models (handoff 6); imported ones are all usable.
@@ -131,20 +127,33 @@ export default function InferencePage({
         (m.kind === "best" &&
           runs.some((r) => r.id === m.runId && r.state === "done")),
     )
-    .map((m) => ({ id: m.id, name: nameOf(m), imgsz: m.imgsz }));
+    .map((m) => ({
+      id: m.id,
+      name: nameOf(m),
+      imgsz: m.imgsz,
+      tileSize: m.tileSize,
+      tileStride: m.tileStride,
+    }));
   // Stopped or cut runs' best.pt (PM H9): usable before the run is done, said so in the name.
   const numbers = runNumbers(runs);
   const partial: Choice[] = runs
     .filter((r) => r.hasBest)
-    .map((r) => ({
-      id: `run:${r.id}`,
-      name: ti.partialName(
-        t.runs.runName(numbers.get(r.id) ?? 0),
-        r.epochsDone,
-        r.epochs,
-      ),
-      imgsz: r.imgsz,
-    }));
+    .map((r) => {
+      // shortcut: the set's tiles come from another model of that set (all share them); a set
+      // with no model yet starts at the 80 % rule. Read the set itself if that shows wrong.
+      const kin = models.find((m) => m.setId === r.setId);
+      return {
+        id: `run:${r.id}`,
+        name: ti.partialName(
+          t.runs.runName(numbers.get(r.id) ?? 0),
+          r.epochsDone,
+          r.epochs,
+        ),
+        imgsz: r.imgsz,
+        tileSize: kin?.tileSize,
+        tileStride: kin?.tileStride,
+      };
+    });
   const official: Choice[] = byFamily(
     weights.filter((w) => w.installed === "yes"),
   ).flatMap(([, ws]) =>
@@ -157,6 +166,7 @@ export default function InferencePage({
   const choices = [...mine, ...partial, ...official];
   const model = choices.find((m) => m.id === modelId) ?? choices[0];
   const size = view.size ?? model?.imgsz ?? 640;
+  const overlap = view.overlap ?? startOverlap(size, model);
   const [more, setMore] = useState(false);
   const [saving, setSaving] = useState(false);
   const toast = useStore((s) => s.toast);
@@ -173,7 +183,7 @@ export default function InferencePage({
   // Image units per screen pixel: labels keep one size whatever the window size.
   const [unit, setUnit] = useState(1);
 
-  const okSize = sizeOk(size) && (!slice || overlapOk(overlap));
+  const okSize = slice ? tileFieldsOk(size, overlap) : sizeOk(size);
   const okConf = within(conf, 0.05, 0.95);
   const okMerge = !slice || within(threshold, 0.3, 0.9);
   const okSettings = okSize && okConf && okMerge;
@@ -196,7 +206,8 @@ export default function InferencePage({
             match,
             threshold,
             size,
-            overlap: overlap / 100,
+            // Rust turns the share back into stride = size − overlap px (trainingSet.test).
+            overlap: overlapShare(size, overlap),
           },
         }
       : { slice: null, imgsz: size }),
@@ -340,7 +351,9 @@ export default function InferencePage({
               <ImportModel
                 session={session}
                 disabled={!!busy}
-                onImported={(m) => set({ modelId: m.id, size: null })}
+                onImported={(m) =>
+                  set({ modelId: m.id, size: null, overlap: null })
+                }
               />
               {runs.length > 0 && (
                 <Button onClick={onSeeTraining}>{ti.seeRuns}</Button>
@@ -439,8 +452,6 @@ export default function InferencePage({
   const fpsOf = (v: ProbeVideo) =>
     (v.fps[0] / v.fps[1]).toFixed(2).replace(/\.?0+$/, "");
   const font = 12 * unit;
-  const grid =
-    slice && okSize ? tileGrid(1920, 1080, size, overlap / 100) : null;
   const running = isVideo ? vRunning : predictor.isPending;
   const hasResult = isVideo ? !!vr && vr.ready > frame : !!done;
 
@@ -669,7 +680,9 @@ export default function InferencePage({
               value={model.id}
               // Changing what keys the run hides its progress and stop (PM H-3 3).
               disabled={!!busy}
-              onChange={(e) => set({ modelId: e.target.value, size: null })}
+              onChange={(e) =>
+                set({ modelId: e.target.value, size: null, overlap: null })
+              }
             >
               {mine.length + partial.length > 0 && (
                 <optgroup label={ti.mine}>
@@ -709,20 +722,12 @@ export default function InferencePage({
               mode={slice ? "tiled" : "full"}
               size={size}
               overlap={overlap}
-              onSize={(v) => set({ size: v })}
-              onOverlap={(v) => set({ overlap: v })}
+              auto={view.overlap === null}
+              onChange={set}
             />
           </div>
-          {grid && (
-            <div className={ev.tex}>
-              <Icon name="grid" size="sm" />
-              <span>
-                {al.tileExample(size, overlap)}{" "}
-                <b>{al.tileCount(grid.x, grid.y)}</b>
-              </span>
-            </div>
-          )}
-          {!okSize && <span className={ev.err}>{al.sizeBad}</span>}
+          {slice && <TileNote size={size} overlap={overlap} />}
+          {!okSize && !slice && <span className={ev.err}>{al.sizeBad}</span>}
           <span className={`${styles.small} ${sets.muted}`}>
             {al.trainedSize(model.imgsz)}
           </span>

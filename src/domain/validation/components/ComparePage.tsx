@@ -1,5 +1,6 @@
 import { Menu } from "@tauri-apps/api/menu";
 
+import { TileNote } from "@/domain/training/components/TileFields";
 import runs from "@/domain/training/components/Runs.module.css";
 import sets from "@/domain/training/components/TrainingSets.module.css";
 import type { LabelClass } from "@/domain/labeling/apis/labeling.dto";
@@ -26,7 +27,7 @@ import { Checkbox, Select } from "@/shared/components/ui/Field";
 import { EmptyState, ProgressBar } from "@/shared/components/ui/Feedback";
 import Icon from "@/shared/components/ui/Icon";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
-import { tileGrid } from "@/utils/autolabel";
+import { startOverlap } from "@/utils/trainingSet";
 import {
   apShort,
   bestOf,
@@ -74,7 +75,8 @@ export interface Pick {
   tiled: boolean;
   fullSize: number;
   tileSize: number;
-  overlap: number;
+  /** px; left out = the start value for the Tile Size (PM H12). */
+  overlap?: number;
 }
 
 /** UI-50·51·52 state kept above the tabs; the sidebar's Compare Models goes back to `set`. */
@@ -161,7 +163,6 @@ export default function ComparePage({
       tiled: false,
       fullSize: m.imgsz,
       tileSize: m.imgsz,
-      overlap: 20,
     };
   const setPick = (m: Model, i: number, o: Partial<Pick>) =>
     onUi({ ...ui, picks: { ...ui.picks, [m.id]: { ...pickOf(m, i), ...o } } });
@@ -177,14 +178,13 @@ export default function ComparePage({
         ...base,
         mode: "tiled",
         size: p.tileSize,
-        overlap: p.overlap,
+        overlap: p.overlap ?? startOverlap(p.tileSize, m),
       });
   });
   const picked = new Set(combos.map((c) => c.modelId)).size;
-  const firstTiled = combos.find((c) => c.mode === "tiled");
-  const grid = firstTiled
-    ? tileGrid(1920, 1080, firstTiled.size, firstTiled.overlap / 100)
-    : null;
+  // Under the table (PM H12 3): the first refused Tiled row's reason, else the first one's example.
+  const tiledRows = combos.filter((c) => c.mode === "tiled");
+  const noted = tiledRows.find((c) => !comboOk(c)) ?? tiledRows[0];
   const off =
     models.length < 2 ||
     combos.length === 0 ||
@@ -499,8 +499,10 @@ export default function ComparePage({
                           label={name}
                           size={p.fullSize}
                           overlap={0}
-                          onSize={(v) => setPick(m, i, { fullSize: v })}
-                          onOverlap={() => undefined}
+                          onChange={(v) =>
+                            v.size !== undefined &&
+                            setPick(m, i, { fullSize: v.size })
+                          }
                         />
                       ) : (
                         <span className={styles.muted}>—</span>
@@ -520,9 +522,17 @@ export default function ComparePage({
                           mode="tiled"
                           label={name}
                           size={p.tileSize}
-                          overlap={p.overlap}
-                          onSize={(v) => setPick(m, i, { tileSize: v })}
-                          onOverlap={(v) => setPick(m, i, { overlap: v })}
+                          overlap={p.overlap ?? startOverlap(p.tileSize, m)}
+                          auto={p.overlap === undefined}
+                          fit={false}
+                          onChange={(v) =>
+                            setPick(m, i, {
+                              ...(v.size !== undefined && { tileSize: v.size }),
+                              ...(v.overlap !== undefined && {
+                                overlap: v.overlap,
+                              }),
+                            })
+                          }
                         />
                       ) : (
                         <span className={styles.muted}>—</span>
@@ -535,16 +545,17 @@ export default function ComparePage({
             })}
           </tbody>
         </table>
-        {firstTiled && grid && comboOk(firstTiled) && (
-          <div className={styles.tex}>
-            <Icon name="grid" size="sm" />
-            <span>
-              {al.tileExample(firstTiled.size, firstTiled.overlap)}{" "}
-              <b>{al.tileCount(grid.x, grid.y)}</b>
-            </span>
-          </div>
+        {noted && (
+          <TileNote
+            size={noted.size}
+            overlap={noted.overlap}
+            onOverlap={(overlap) => {
+              const i = models.findIndex((m) => m.id === noted.modelId);
+              setPick(models[i], i, { overlap });
+            }}
+          />
         )}
-        {!combos.every(comboOk) && (
+        {combos.some((c) => c.mode === "full" && !comboOk(c)) && (
           <span className={styles.err}>{al.sizeBad}</span>
         )}
         {combos.length > 0 && (
