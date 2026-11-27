@@ -15,7 +15,9 @@ import {
   autoName,
   bgTarget,
   splitOf,
-  strideOf,
+  overlapAlong,
+  fitStride,
+  fitOverlap,
   tileAxes,
   tileInput,
   toNewSet,
@@ -107,7 +109,7 @@ const form: SetForm = {
   reviewedOnly: true,
   tile: true,
   tileSize: 640,
-  stride: 512,
+  overlap: 128,
   bg: true,
   picked: ["e0"],
   autoFill: true,
@@ -123,20 +125,20 @@ test("form checks stay inside training::create", () => {
       classIds: [],
       trainPct: 97,
       tileSize: 600,
-      stride: 0,
+      overlap: 640,
       autoPct: 31,
     }),
-    ["name", "classes", "trainPct", "tileSize", "stride", "autoPct"],
+    ["name", "classes", "trainPct", "tileSize", "overlap", "autoPct"],
   );
-  // Stride is 1 … Tile Size px: 0, negative, above the tile and fractions are refused.
-  for (const stride of [0, -32, 641, 100.5])
+  // Overlap is 0 … half the tile px: negative, over half and fractions are refused.
+  for (const overlap of [-1, 321, 639, 640, 100.5])
     assert.deepEqual(
-      formProblems({ ...form, stride }),
-      ["stride"],
-      `${stride}`,
+      formProblems({ ...form, overlap }),
+      ["overlap"],
+      `${overlap}`,
     );
-  for (const stride of [1, 100, 640])
-    assert.deepEqual(formProblems({ ...form, stride }), [], `${stride}`);
+  for (const overlap of [0, 128, 320])
+    assert.deepEqual(formProblems({ ...form, overlap }), [], `${overlap}`);
   // Values of an off part are ignored.
   assert.deepEqual(
     formProblems({ ...form, tile: false, tileSize: 1, bg: false, autoPct: 0 }),
@@ -165,7 +167,25 @@ test("sheet numbers", () => {
   assert.equal(autoName("d", ["a", "b"], 2, "all", false), "d · all");
   assert.equal(autoName("d", ["a"], 1, "all", false), "d · a");
   // The Rust tile_count table (training::tests): 1920×1080 at 640 / stride 512 → 4 × 2.
-  assert.equal(strideOf(640, 20), 512);
+  // 1920 at 640: 3 steps as with 512, 1280 / 3 → 427, starts 0,427,854,1280; 426 makes 5.
+  assert.equal(fitStride(640), 427);
+  assert.equal(fitOverlap(640), 213);
+  assert.deepEqual(tileAxes(1920, 1080, 640, 427).x, 4);
+  assert.deepEqual(tileAxes(1920, 1080, 640, 426).x, 5);
+  assert.equal(fitStride(320), 229);
+  assert.equal(
+    tileAxes(1920, 1080, 320, 229).x,
+    tileAxes(1920, 1080, 320, 256).x,
+  );
+  assert.equal(fitStride(1280), 640);
+  assert.equal(fitStride(1920), 1920);
+  // 1920 at 640 / stride 400: starts 0,400,800,1200,1280; the pulled-in last two share 560px.
+  assert.equal(overlapAlong(400, 1920, 640, 400), 240);
+  assert.equal(overlapAlong(1200, 1920, 640, 400), 560);
+  assert.equal(overlapAlong(1280, 1920, 640, 400), 560);
+  assert.equal(overlapAlong(0, 1080, 640, 400), 240);
+  assert.equal(overlapAlong(440, 1080, 640, 400), 600);
+  assert.equal(overlapAlong(0, 500, 640, 400), 0);
   assert.deepEqual(tileAxes(1920, 1080, 640, 512), { x: 4, y: 2 });
   assert.deepEqual(tileAxes(1920, 1080, 1280, 1024), { x: 2, y: 1 });
   assert.deepEqual(tileAxes(1280, 720, 640, 320), { x: 3, y: 2 });

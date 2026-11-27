@@ -395,6 +395,8 @@ export default function TrainingSetsPage({
                     // The whole row opens; its buttons (name, Build Again, ⋯) do their own job.
                     // Keyboard users reach the same through the name button.
                     onClick={(e) => {
+                      // Text dragged to select it is not a click on the row.
+                      if (window.getSelection()?.isCollapsed === false) return;
                       if (!(e.target as Element).closest("button"))
                         open(set.id);
                     }}
@@ -486,7 +488,10 @@ export default function TrainingSetsPage({
                     </td>
                     <td className={`${styles.num} ${styles.wideOnly}`}>
                       {set.tile
-                        ? `${set.tile.size}px · stride ${set.tile.stride}px`
+                        ? ts.tileOverlapValue(
+                            set.tile.size,
+                            set.tile.size - set.tile.stride,
+                          )
                         : "—"}
                     </td>
                     <td className={styles.muted}>{created(set.createdAt)}</td>

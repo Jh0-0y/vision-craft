@@ -25,7 +25,12 @@ import Icon from "@/shared/components/ui/Icon";
 import Segmented from "@/shared/components/ui/Segmented";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 import { mediaUrl } from "@/utils/media";
-import { canBuild, isBanner, missingInVal } from "@/utils/trainingSet";
+import {
+  canBuild,
+  isBanner,
+  missingInVal,
+  overlapAlong,
+} from "@/utils/trainingSet";
 
 const windows = navigator.userAgent.includes("Windows");
 type Kind = "all" | "objects" | "background";
@@ -118,6 +123,19 @@ export function Pic({
       {children}
     </span>
   );
+}
+
+/** px a tile shares with its neighbors across and down; the pulled-in edge tiles share more. */
+function overlapOf(
+  t: SetTile,
+  img: SetImageItem,
+  tile: { size: number; stride: number } | null,
+): [number, number] {
+  if (!tile) return [0, 0];
+  return [
+    overlapAlong(t.x, img.width, tile.size, tile.stride),
+    overlapAlong(t.y, img.height, tile.size, tile.stride),
+  ];
 }
 
 /** UI-34·35: what went into a set when it was made. Read only; Duplicate is the way to change it. */
@@ -278,7 +296,11 @@ export default function SetDetail({
     set.reviewedOnly ? ts.sheet.reviewedOnly : ts.sheet.withNotReviewed,
     `train ${100 - set.valPct} : val ${set.valPct}`,
     set.tile
-      ? `Tile ${set.tile.size}px · Stride ${set.tile.stride}px`
+      ? ts.tileOverlapValue(
+          set.tile.size,
+          set.tile.size - set.tile.stride,
+          true,
+        )
       : dt.tileOff,
     `Seed ${set.seed}`,
     !bg
@@ -515,7 +537,7 @@ export default function SetDetail({
                   <span className={styles.help}>
                     {dt.tileWhere(
                       nameOf.get(current.item.imageId) ?? "",
-                      set.tile ? set.tile.size - set.tile.stride : null,
+                      ...overlapOf(current.tile, current.item, set.tile),
                     )}
                   </span>
                 </>

@@ -919,6 +919,8 @@ export const en = {
     doneComponent: (name: string) => `${name} downloaded`,
   },
   trainingSets: {
+    tileOverlapValue: (size: number, overlap: number, long = false) =>
+      `${long ? "Tile " : ""}${size}px · overlap ${overlap}px`,
     detail: {
       startTraining: "Start Training",
       failedTitle: "Couldn't make it",
@@ -965,12 +967,13 @@ export const en = {
       tile: "Tile",
       tileName: (name: string, idx: number) =>
         `${name} · t${String(idx + 1).padStart(2, "0")}`,
-      original: "Original",
-      originalAll: "Original: All",
-      originalOf: (name: string) => `Original: ${name}`,
-      tileWhere: (name: string, overlapPx: number | null): string =>
+      tileWhere: (name: string, x: number, y: number): string =>
         `Where it sits in ${name} (bold).` +
-        (overlapPx ? ` Overlaps its neighbors by ${overlapPx}px` : ""),
+        (x === y
+          ? x
+            ? ` Overlaps its neighbors by ${x}px`
+            : ""
+          : ` Overlaps its neighbors by ${x}px across, ${y}px down`),
     },
     built: "Training data made",
     buildFailed: (name: string) => `Couldn't make ${name}`,
@@ -1016,8 +1019,9 @@ export const en = {
         `${x} across × ${y} down = ${n} tiles.`,
       tileEdge: "The last tile is pulled inward to fit the edge.",
       tileBad: "Tile Size is a multiple of 32 from 320 to 1280.",
-      strideBad: (size: number) =>
-        `Stride is 1 to ${size} px. At 0 or less tiles don't move; above the tile size, gaps are left between tiles.`,
+      fitOverlap: (px: number) => `Overlap that fits 1920px: ${px}px`,
+      overlapBad: (size: number) =>
+        `Overlap is 0 to ${Math.floor(size / 2)} px (up to half the tile). More makes far too many tiles.`,
       tileCount: (images: string, tiles: string) =>
         `${images} images → ${tiles} tiles. Every number below counts tiles.`,
       bgHelp:
@@ -1045,8 +1049,12 @@ export const en = {
       summary: (train: string, val: string, total: string, unit: string) =>
         `train ${train} · val ${val} · total ${total}${unit}`,
       summaryBg: (n: string, unit: string) => `(with ${n}${unit} Background)`,
-      valEmptyWhy:
+      valShortOne:
         "val is empty: there is only one group to split (one image or one very short video). Add more images.",
+      valShortBig: (groups: string) =>
+        `val is short: its ${groups} groups (an original's tiles, a video span) are so big that one more would put over half in val. Add more images.`,
+      summaryDropped: (n: string, unit: string) =>
+        `· ${n}${unit} left out at video span edges`,
       imagesUnit: "",
       tilesUnit: " tiles",
       waitEngine: "Makes it once the engine is in",
@@ -1183,7 +1191,6 @@ export const en = {
       seed: "Use a whole number of 0 or more.",
       tileSize: "Use a multiple of 32 from 320 to 1280.",
       tileStride: "Use 1 up to the tile size.",
-      tileOverlapPct: "Use 0–50.",
       keepPct: "Use 5–100 in steps of 5.",
       emptyTargetPct: "Use 5–50 in steps of 5.",
       bgWarnPct: "Use 10–90 in steps of 5.",
@@ -2118,9 +2125,9 @@ export const en = {
       name: "Tile Size",
       tip: "Large images are cut into square tiles of this many pixels.",
     },
-    stride: {
-      name: "Stride",
-      tip: "How many px to the right (or down) the next tile starts. Below the tile size, neighbouring tiles overlap by the difference.",
+    overlapPx: {
+      name: "Overlap",
+      tip: "How many px neighboring tiles share, so objects on a tile edge are not cut away. The last tile is pulled inside to end at the edge, so it can overlap more.",
     },
     overlap: {
       name: "Overlap",

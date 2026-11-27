@@ -140,6 +140,17 @@ pub enum Warning {
     },
 }
 
+/// Why val holds under half its share (ADR-015 decisions 1 and 3).
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum ValShort {
+    /// One image or one short video: nothing to split.
+    OneGroup,
+    /// The groups (an original with its tiles, a video span) are so big that one more would
+    /// put over half of everything in val.
+    BigGroups { groups: u32 },
+}
+
 /// Tiles of one side. Only `used` tiles go into the YOLO folder.
 #[derive(Debug, Clone, Default, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -228,6 +239,10 @@ pub struct Preview {
     /// train/val edge are in neither (F21).
     pub train: u32,
     pub val: u32,
+    /// Frames left out at a train/val span edge, in the same unit.
+    pub dropped: u32,
+    /// Set when val holds under half its share.
+    pub val_short: Option<ValShort>,
     /// Candidate images for picking by hand (always whole images), with `other` marking the
     /// "Other Classes" filter.
     pub candidates: Vec<Candidate>,

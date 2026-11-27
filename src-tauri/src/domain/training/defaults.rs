@@ -14,8 +14,6 @@ pub struct Defaults {
     pub tile_size: u32,
     /// Tiling rule `tiling-v1`: 80 % of T rounded down to a multiple of 32 (SAHI overlap 0.2).
     pub tile_stride: u32,
-    /// Overlap 20 % (ADR-012 decision 11-2), SAHI 0.2.
-    pub tile_overlap_pct: u32,
     /// SAHI `min_area_ratio` 0.1.
     pub keep_pct: u32,
     /// Background auto fill share; Ultralytics docs suggest 0–10 % (ADR-012 decision 11).
@@ -39,7 +37,6 @@ pub fn defaults() -> Defaults {
         seed: 0,
         tile_size: 640,
         tile_stride: stride_for(640),
-        tile_overlap_pct: 20,
         keep_pct: 10,
         bg_auto_pct: 10,
         bg_warn_pct: 50,

@@ -58,8 +58,8 @@ export interface SetForm {
   reviewedOnly: boolean;
   tile: boolean;
   tileSize: number;
-  /** px the next tile starts after the last (1 … tileSize). */
-  stride: number;
+  /** px a tile shares with the next (0 … half the tile); the stride is tileSize − overlap. */
+  overlap: number;
   /** Add Background. */
   bg: boolean;
   picked: string[];
@@ -68,7 +68,7 @@ export interface SetForm {
 }
 
 export type FormProblem =
-  "name" | "classes" | "trainPct" | "seed" | "tileSize" | "stride" | "autoPct";
+  "name" | "classes" | "trainPct" | "seed" | "tileSize" | "overlap" | "autoPct";
 
 const inRange = (v: number, lo: number, hi: number, step = 1) =>
   Number.isInteger(v) && v >= lo && v <= hi && v % step === 0;
@@ -82,7 +82,7 @@ export function formProblems(f: SetForm): FormProblem[] {
   if (!inRange(f.seed, 0, 4294967295)) out.push("seed");
   if (f.tile) {
     if (!inRange(f.tileSize, 320, 1280, 32)) out.push("tileSize");
-    if (!inRange(f.stride, 1, f.tileSize)) out.push("stride");
+    if (!inRange(f.overlap, 0, Math.floor(f.tileSize / 2))) out.push("overlap");
   }
   if (f.bg && f.autoFill && !inRange(f.autoPct, 1, 30)) out.push("autoPct");
   return out;
@@ -90,7 +90,7 @@ export function formProblems(f: SetForm): FormProblem[] {
 
 export function tileInput(f: SetForm): TileInput | null {
   if (!f.tile) return null;
-  return { size: f.tileSize, stride: f.stride };
+  return { size: f.tileSize, stride: f.tileSize - f.overlap };
 }
 
 /** What Rust gets; the Background warning line keeps its suggested value (not in the sheet). */
@@ -126,13 +126,41 @@ export function autoName(
   return `${day} · ${all ? allWord : chosen.join("·")}${tile ? " · Tile" : ""}`;
 }
 
-/** Rust's stride (`defaults::stride_from`): the tile less ⌊size × overlap %⌋. */
-export const strideOf = (size: number, overlapPct: number) =>
-  size - Math.floor((size * overlapPct) / 100);
-
 /** Tiles along one side (tiling-v1): one when it fits, else steps plus the last tile at the edge. */
 const along = (side: number, size: number, stride: number) =>
   side <= size ? 1 : Math.ceil((side - size) / stride) + 1;
+
+/** px a tile starting at `start` shares with its nearest neighbor along one side (tiling-v1:
+ * the last tile is pulled inside, so it overlaps its neighbor by more). */
+export function overlapAlong(
+  start: number,
+  side: number,
+  size: number,
+  stride: number,
+) {
+  const n = along(side, size, stride);
+  const starts = Array.from({ length: n - 1 }, (_, i) => i * stride);
+  starts.push(Math.max(0, side - size));
+  const i = starts.indexOf(start);
+  const near = [starts[i - 1], starts[i + 1]].filter((v) => v !== undefined);
+  return Math.max(0, ...near.map((v) => size - Math.abs(start - v)));
+}
+
+/** Overlap that fits `side` (1920 on the sheet) exactly, as `fitStride` spaces it. */
+export const fitOverlap = (size: number, side = 1920) =>
+  size - fitStride(size, side);
+
+/** Stride that fits `side` (1920 on the sheet) exactly: as many tiles as the suggested stride
+ * (80 % of the tile on the 32 grid, Rust `defaults::stride_for`) gives, spaced evenly so the
+ * last tile ends at the edge without being pulled in. */
+export function fitStride(size: number, side = 1920) {
+  if (side <= size) return size;
+  const rest = side - size;
+  const steps = Math.ceil(
+    rest / Math.max(32, Math.floor((size * 0.8) / 32) * 32),
+  );
+  return Math.ceil(rest / steps);
+}
 
 /** UI-32 example: tiles across and down a `w`×`h` image. */
 export function tileAxes(w: number, h: number, size: number, stride: number) {

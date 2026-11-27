@@ -172,6 +172,10 @@ export interface Preview {
   /** The split the set will get, as Rust makes it (tiles when tiled). */
   train: number;
   val: number;
+  /** Frames left out at a train/val span edge, same unit. */
+  dropped: number;
+  /** Set when val holds under half its share (ADR-015). */
+  valShort: { kind: "oneGroup" } | { kind: "bigGroups"; groups: number } | null;
   candidates: Candidate[];
 }
 
@@ -197,7 +201,6 @@ export interface Defaults {
   seed: number;
   tileSize: number;
   tileStride: number;
-  tileOverlapPct: number;
   keepPct: number;
   bgAutoPct: number;
   bgWarnPct: number;

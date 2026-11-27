@@ -898,6 +898,8 @@ export const ko: Dict = {
     doneComponent: (name: string) => `${name}을(를) 받았습니다`,
   },
   trainingSets: {
+    tileOverlapValue: (size: number, overlap: number, long = false) =>
+      `${long ? "Tile " : ""}${size}px · 겹침 ${overlap}px`,
     detail: {
       startTraining: "학습 시작",
       failedTitle: "만들지 못했습니다",
@@ -943,12 +945,13 @@ export const ko: Dict = {
       tile: "타일",
       tileName: (name: string, idx: number) =>
         `${name} · t${String(idx + 1).padStart(2, "0")}`,
-      original: "원본",
-      originalAll: "원본: 전체",
-      originalOf: (name: string) => `원본: ${name}`,
-      tileWhere: (name: string, overlapPx: number | null) =>
+      tileWhere: (name: string, x: number, y: number) =>
         `원본 ${name} 안의 자리(굵은 칸).` +
-        (overlapPx ? ` 이웃 칸과 ${overlapPx}px 겹침` : ""),
+        (x === y
+          ? x
+            ? ` 이웃 칸과 ${x}px 겹침`
+            : ""
+          : ` 이웃 칸과 가로 ${x}px · 세로 ${y}px 겹침`),
     },
     built: "만들었습니다",
     buildFailed: (name: string) => `${name}을(를) 만들지 못했습니다`,
@@ -993,8 +996,9 @@ export const ko: Dict = {
         `가로 ${x} × 세로 ${y} = 타일 ${n}개.`,
       tileEdge: "끝에 남는 부분은 마지막 타일을 안쪽으로 당겨 맞춥니다.",
       tileBad: "Tile Size는 320~1280 사이 32의 배수로 넣으세요.",
-      strideBad: (size: number) =>
-        `Stride는 1~${size}px로 넣으세요. 0 이하면 타일이 옮겨 가지 않고, 타일 크기보다 크면 타일 사이가 빠집니다.`,
+      fitOverlap: (px: number) => `1920px에 딱 맞는 겹침: ${px}px`,
+      overlapBad: (size: number) =>
+        `겹침은 0~${Math.floor(size / 2)}px(타일의 절반까지)로 넣으세요. 더 겹치면 타일 수가 너무 많아집니다.`,
       tileCount: (images: string, tiles: string) =>
         `${images}장 → 타일 ${tiles}개. 아래 숫자는 모두 타일로 셉니다.`,
       bgHelp:
@@ -1020,8 +1024,12 @@ export const ko: Dict = {
       summary: (train: string, val: string, total: string, unit: string) =>
         `train ${train} · val ${val} · 합계 ${total}${unit}`,
       summaryBg: (n: string, unit: string) => `(Background ${n}${unit} 포함)`,
-      valEmptyWhy:
+      valShortOne:
         "val이 비었습니다: 나눌 묶음이 하나뿐입니다(이미지 1장 또는 아주 짧은 동영상 하나). 이미지를 더 넣으세요.",
+      valShortBig: (groups: string) =>
+        `val이 모자랍니다: 묶음 ${groups}개(같은 원본의 타일, 같은 동영상 구간은 한 묶음)가 커서 하나만 더 넣어도 val이 전체의 절반을 넘습니다. 이미지를 더 넣으세요.`,
+      summaryDropped: (n: string, unit: string) =>
+        `· 동영상 구간 경계에서 뺀 ${n}${unit} 따로`,
       imagesUnit: "장",
       tilesUnit: "개",
       waitEngine: "엔진을 받은 뒤 만듭니다",
@@ -1157,7 +1165,6 @@ export const ko: Dict = {
       seed: "0 이상의 정수로 넣어 주세요.",
       tileSize: "320~1280 사이의 32의 배수로 넣어 주세요.",
       tileStride: "1부터 타일 크기까지로 넣어 주세요.",
-      tileOverlapPct: "0~50 사이로 넣어 주세요.",
       keepPct: "5~100 사이의 5 단위 값을 넣으세요.",
       emptyTargetPct: "5~50 사이의 5 단위 값을 넣으세요.",
       bgWarnPct: "10~90 사이의 5 단위 값을 넣으세요.",
@@ -2049,9 +2056,9 @@ export const ko: Dict = {
       name: "Tile Size",
       tip: "큰 이미지를 이 픽셀 크기의 정사각형 타일로 자릅니다.",
     },
-    stride: {
-      name: "Stride",
-      tip: "다음 타일이 몇 px 옆(아래)에서 시작할지입니다. 타일 크기보다 작으면 그만큼 이웃 타일과 겹칩니다.",
+    overlapPx: {
+      name: "겹침",
+      tip: "이웃한 타일이 몇 px씩 겹칠지입니다. 타일 경계에 걸린 물체가 잘려 사라지지 않게 합니다. 끝에 남는 부분은 마지막 타일을 안쪽으로 당겨 맞추므로 끝 타일은 더 겹칠 수 있습니다.",
     },
     overlap: {
       name: "Overlap",
