@@ -40,6 +40,23 @@ export const ko: Dict = {
         ? `이 폴더에 숨긴 옛 데이터 1개(${name} · ${images}장).`
         : `이 폴더에 숨긴 옛 데이터 ${n}개.`,
     switchData: "데이터 바꾸기…",
+    deleteHidden: "지우기…",
+    deleteHiddenTitle: (n: number) =>
+      n === 1 ? "숨긴 데이터를 지울까요?" : `숨긴 데이터 ${n}개를 지울까요?`,
+    deleteHiddenText: (
+      images: number,
+      labeled: number,
+      videos: number,
+      size: string,
+    ) =>
+      `이미지 ${images.toLocaleString("ko-KR")}장(라벨 있는 것 ${labeled.toLocaleString("ko-KR")}장)` +
+      (videos ? ` · 동영상 ${videos}개` : "") +
+      ` · ${size}를 작업 폴더와 프로젝트에서 지웁니다. 지운 것은 되살릴 수 없습니다. 가져올 때 고른 원래 파일은 그대로 남습니다.`,
+    deleteHiddenKeeps: (sets: number, models: number) =>
+      `이 데이터로 만든 학습 데이터 ${sets}개` +
+      (models ? `와 모델 ${models}개` : "") +
+      "는 남습니다. 학습 데이터에서는 지운 이미지만 빠집니다.",
+    deleteHiddenConfirm: "지우기",
     switchTitle: "데이터 바꾸기",
     switchBody:
       "프로젝트는 데이터 하나를 씁니다. 지금 데이터는 지우지 않고 폴더에 숨겨 둡니다.",

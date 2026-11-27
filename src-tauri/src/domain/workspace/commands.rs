@@ -95,6 +95,38 @@ pub fn list_hidden_datasets(state: State<AppState>) -> AppResult<Vec<Dataset>> {
     super::with_conn(&state.workspace, |_, c| active::hidden(c))
 }
 
+/// Delete…'s confirmation (H10): what deleting `ids` of the hidden data takes away.
+#[tauri::command]
+pub fn hidden_data_summary(
+    state: State<AppState>,
+    ids: Vec<String>,
+) -> AppResult<crate::domain::dataset::delete::Summary> {
+    super::with_conn(&state.workspace, |ws, c| {
+        let mut sum = crate::domain::dataset::delete::Summary::default();
+        for id in &ids {
+            sum = sum + crate::domain::dataset::delete::summary(c, &ws.root, id)?;
+        }
+        Ok(sum)
+    })
+}
+
+/// Delete…: deletes `ids` of the hidden data for good (H10, ADR-014's rules). Refused while a
+/// job, an import or a set build runs, as image deletes are.
+#[tauri::command]
+pub fn delete_hidden_data(app: AppHandle, ids: Vec<String>) -> AppResult<()> {
+    refuse_busy(&app)?;
+    if crate::domain::training::files::any_in_use() {
+        return Err(AppError::JobBusy);
+    }
+    let state = app.state::<AppState>();
+    super::with_conn_mut(&state.workspace, |ws, c| {
+        for id in &ids {
+            crate::domain::dataset::delete::delete_dataset(c, &ws.root, id)?;
+        }
+        Ok(())
+    })
+}
+
 /// Switch Data…: use another dataset, then reopen the project so every window starts fresh
 /// (a new session, like opening a project). Refused while a job or an import runs.
 #[tauri::command]

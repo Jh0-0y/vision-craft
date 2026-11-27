@@ -255,7 +255,7 @@ pub fn disk(root: &Path) -> Disk {
 }
 
 /// Sum of file sizes under `dir`; symlinks are not followed, unreadable parts count as 0.
-fn tree_bytes(dir: &Path) -> u64 {
+pub(crate) fn tree_bytes(dir: &Path) -> u64 {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return 0;
     };

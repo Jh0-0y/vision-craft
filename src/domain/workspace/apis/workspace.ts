@@ -1,5 +1,6 @@
 import type { Dataset } from "@/domain/dataset/apis/dataset.dto";
 import type {
+  HiddenSummary,
   ProjectDisk,
   RecentProject,
   WorkspaceStatus,
@@ -64,6 +65,15 @@ export async function changeProjectLocation() {
 /** The project's other datasets that hold data (hidden, ADR-012). */
 export async function listHiddenDatasets() {
   return call<Dataset[]>("list_hidden_datasets");
+}
+
+export async function hiddenDataSummary(ids: string[]) {
+  return call<HiddenSummary>("hidden_data_summary", { ids });
+}
+
+/** Deletes hidden data for good (H10). */
+export async function deleteHiddenData(ids: string[]) {
+  return call<null>("delete_hidden_data", { ids });
 }
 
 /** Use another dataset; the project reopens (a new session) in every window. */

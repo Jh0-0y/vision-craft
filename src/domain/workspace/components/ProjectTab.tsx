@@ -5,6 +5,8 @@ import styles from "@/domain/settings/components/SettingsScreen.module.css";
 import { revealProject } from "@/domain/workspace/apis/workspace";
 import {
   useChangeProjectLocation,
+  useDeleteHiddenData,
+  useHiddenSummary,
   useProjectFacts,
   useProjectLocation,
   useSwitchDataset,
@@ -28,6 +30,7 @@ export default function ProjectTab() {
 
   // state
   const [switching, setSwitching] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   // queries
   const { workspace } = useWorkspace();
@@ -82,10 +85,16 @@ export default function ProjectTab() {
                         hidden[0].imageCount,
                       )}
               </span>
+              {/* Nothing hidden: the row stays to say so, with no buttons (H10). */}
               {!!hidden?.length && (
-                <Button onClick={() => setSwitching(true)}>
-                  {s.switchData}
-                </Button>
+                <div className={styles.pathRow}>
+                  <Button onClick={() => setSwitching(true)}>
+                    {s.switchData}
+                  </Button>
+                  <Button onClick={() => setDeleting(true)}>
+                    {s.deleteHidden}
+                  </Button>
+                </div>
               )}
             </div>
           </div>
@@ -110,6 +119,9 @@ export default function ProjectTab() {
       )}
       {switching && hidden && (
         <SwitchData hidden={hidden} onClose={() => setSwitching(false)} />
+      )}
+      {deleting && !!hidden?.length && (
+        <DeleteHidden hidden={hidden} onClose={() => setDeleting(false)} />
       )}
     </>
   );
@@ -181,6 +193,66 @@ function SwitchData({
       {error && (
         <span className={styles.help} role="alert">
           {errorMessage(error, t.errors)}
+        </span>
+      )}
+    </Dialog>
+  );
+}
+
+/** Delete… (H10): every hidden dataset at once, with ADR-014's rules for deleting images. */
+function DeleteHidden({
+  hidden,
+  onClose,
+}: Readonly<{ hidden: Dataset[]; onClose: () => void }>) {
+  // hooks
+  const { t } = useI18n();
+  const s = t.settings;
+  const [ids] = useState(() => hidden.map((d) => d.id));
+
+  // queries
+  const sum = useHiddenSummary(ids);
+  const { remove, isDeleting, error } = useDeleteHiddenData();
+
+  const why =
+    error &&
+    (error.code === "JOB_BUSY"
+      ? t.images.deleteBusy
+      : errorMessage(error, t.errors));
+
+  return (
+    <Dialog
+      kind="alert"
+      title={s.deleteHiddenTitle(ids.length)}
+      description={
+        why ??
+        (sum
+          ? s.deleteHiddenText(
+              sum.images,
+              sum.labeled,
+              sum.videos,
+              formatBytes(sum.bytes),
+            )
+          : " ")
+      }
+      onClose={onClose}
+      footer={
+        <>
+          <Button onClick={onClose}>{t.project.cancel}</Button>
+          <Button
+            variant="destructive"
+            busy={isDeleting}
+            disabled={!sum || !!why}
+            onClick={() => remove(ids, { onSuccess: onClose })}
+          >
+            {s.deleteHiddenConfirm}
+          </Button>
+        </>
+      }
+    >
+      <b>{hidden.map((d) => d.name).join(" · ")}</b>
+      {!!sum?.sets && (
+        <span className={styles.help}>
+          {s.deleteHiddenKeeps(sum.sets, sum.models)}
         </span>
       )}
     </Dialog>

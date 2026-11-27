@@ -11,8 +11,10 @@ import type { Dataset } from "@/domain/dataset/apis/dataset.dto";
 import {
   changeProjectLocation,
   clearRecentProjects,
+  deleteHiddenData,
   forgetRecentProject,
   getWorkspace,
+  hiddenDataSummary,
   listHiddenDatasets,
   listRecentProjects,
   newProject,
@@ -24,6 +26,7 @@ import {
   switchDataset,
 } from "@/domain/workspace/apis/workspace";
 import type {
+  HiddenSummary,
   ProjectDisk,
   RecentProject,
   WorkspaceStatus,
@@ -195,6 +198,32 @@ export function useProjectFacts(open: boolean) {
   });
 
   return { hidden: hidden.data, disk: disk.data };
+}
+
+/** Delete…'s numbers for the hidden data `ids`. */
+export function useHiddenSummary(ids: string[]) {
+  const { data } = useQuery<HiddenSummary>({
+    queryKey: ["workspace", "hidden-summary", ids],
+    queryFn: () => hiddenDataSummary(ids),
+    staleTime: 0,
+  });
+  return data;
+}
+
+export function useDeleteHiddenData() {
+  const queryClient = useQueryClient();
+
+  const { mutate, isPending, error } = useMutation<null, AppError, string[]>({
+    mutationKey: ["workspace", "deleteHidden"],
+    mutationFn: deleteHiddenData,
+    meta: { ownError: true },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["workspace", "hidden"] });
+      void queryClient.invalidateQueries({ queryKey: ["workspace", "disk"] });
+    },
+  });
+
+  return { remove: mutate, isDeleting: isPending, error };
 }
 
 export function useSwitchDataset() {

@@ -101,6 +101,8 @@ pub fn run() {
             workspace::commands::pick_project_location,
             workspace::commands::change_project_location,
             workspace::commands::list_hidden_datasets,
+            workspace::commands::hidden_data_summary,
+            workspace::commands::delete_hidden_data,
             workspace::commands::switch_dataset,
             workspace::commands::project_disk,
             workspace::commands::list_recent_projects,

@@ -13,6 +13,16 @@ export interface RecentProject {
 }
 
 /** Mirrors `Disk` (workspace/mod.rs): bytes on disk by kind (UI-62). */
+/** What deleting hidden data takes away; `sets`·`models` made from it stay (H10). */
+export interface HiddenSummary {
+  images: number;
+  labeled: number;
+  videos: number;
+  bytes: number;
+  sets: number;
+  models: number;
+}
+
 export interface ProjectDisk {
   images: number;
   trainingSets: number;

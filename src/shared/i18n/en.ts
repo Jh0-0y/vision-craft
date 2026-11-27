@@ -39,6 +39,23 @@ export const en = {
         ? `1 older set of data hidden in this folder (${name} · ${images} images).`
         : `${n} older sets of data hidden in this folder.`,
     switchData: "Switch Data…",
+    deleteHidden: "Delete…",
+    deleteHiddenTitle: (n: number) =>
+      n === 1 ? "Delete the hidden data?" : `Delete ${n} sets of hidden data?`,
+    deleteHiddenText: (
+      images: number,
+      labeled: number,
+      videos: number,
+      size: string,
+    ) =>
+      `${images.toLocaleString("en-US")} images (${labeled.toLocaleString("en-US")} with labels)` +
+      (videos ? ` · ${videos} ${videos === 1 ? "video" : "videos"}` : "") +
+      ` · ${size} will be deleted from the project folder. You can't undo this. The original files you picked when importing stay where they are.`,
+    deleteHiddenKeeps: (sets: number, models: number) =>
+      `The ${sets === 1 ? "training set" : `${sets} training sets`}` +
+      (models ? ` and ${models === 1 ? "model" : `${models} models`}` : "") +
+      " made from this data stay. Only the deleted images leave the training sets.",
+    deleteHiddenConfirm: "Delete",
     switchTitle: "Switch Data",
     switchBody:
       "The project uses one set of data. The one you leave stays in the folder, hidden.",

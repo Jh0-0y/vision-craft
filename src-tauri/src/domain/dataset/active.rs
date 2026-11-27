@@ -1,5 +1,6 @@
 //! ADR-012: a project (workspace) uses one dataset. The DB keeps every dataset; the one in use is
-//! remembered in the `workspace` table and the others are only hidden, never deleted (decision 4).
+//! remembered in the `workspace` table and the others are only hidden (decision 4) until Settings ›
+//! Project Delete… deletes them on request (H10, `delete::delete_dataset`).
 
 use super::Dataset;
 use crate::shared::error::{AppError, AppResult};

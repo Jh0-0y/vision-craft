@@ -11,7 +11,7 @@ use crate::domain::inference::PROBE_DIR;
 use crate::domain::training::files;
 use crate::domain::video;
 use crate::domain::workspace::{self, MEDIA_DIR, THUMBS_DIR};
-use crate::shared::error::AppResult;
+use crate::shared::error::{AppError, AppResult};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde_json::Value;
 use std::collections::HashSet;
@@ -67,6 +67,133 @@ pub fn delete(
         log::warn!("delete {}: {err}", trash.display());
     }
     Ok(rows.len())
+}
+
+/// What deleting one hidden dataset (H10) takes away, and what it leaves.
+#[derive(Debug, Default, Clone, Copy, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Summary {
+    pub images: u64,
+    pub labeled: u64,
+    pub videos: u64,
+    /// Files under `media/<dataset>/` and the dataset's video files, links not followed.
+    pub bytes: u64,
+    /// Training sets made from the dataset and runs with a model: these stay.
+    pub sets: u64,
+    pub models: u64,
+}
+
+impl std::ops::Add for Summary {
+    type Output = Self;
+    fn add(self, o: Self) -> Self {
+        Self {
+            images: self.images + o.images,
+            labeled: self.labeled + o.labeled,
+            videos: self.videos + o.videos,
+            bytes: self.bytes + o.bytes,
+            sets: self.sets + o.sets,
+            models: self.models + o.models,
+        }
+    }
+}
+
+pub fn summary(conn: &Connection, root: &Path, dataset_id: &str) -> AppResult<Summary> {
+    let n = |sql: &str| -> AppResult<u64> {
+        Ok(conn.query_row(sql, [dataset_id], |r| r.get::<_, i64>(0))? as u64)
+    };
+    let mut bytes = own_dir(root, dataset_id).map_or(0, |d| workspace::tree_bytes(&d));
+    for p in video_files(conn, root, dataset_id)? {
+        bytes += std::fs::symlink_metadata(&p).map_or(0, |m| m.len());
+    }
+    Ok(Summary {
+        images: n("SELECT COUNT(*) FROM images WHERE dataset_id = ?1")?,
+        labeled: n("SELECT COUNT(*) FROM images WHERE dataset_id = ?1 AND label_state <> 'none'")?,
+        videos: n("SELECT COUNT(*) FROM videos WHERE dataset_id = ?1")?,
+        bytes,
+        sets: n("SELECT COUNT(*) FROM training_sets WHERE dataset_id = ?1")?,
+        models: n("SELECT COUNT(DISTINCT m.run_id) FROM models m
+                     JOIN training_runs r ON r.id = m.run_id
+                     JOIN training_sets s ON s.id = r.set_id
+                   WHERE s.dataset_id = ?1 AND m.deleted_at IS NULL")?,
+    })
+}
+
+/// Deletes a dataset the project keeps hidden (Settings › Project, H10): every image the way
+/// [`delete`] does, its videos, then `media/<dataset>/`. Training sets made from it, their runs
+/// and models stay (ADR-014 decision 5), so the dataset row and classes stay while a set points
+/// at it. The caller refuses this while any job runs.
+pub fn delete_dataset(conn: &mut Connection, root: &Path, dataset_id: &str) -> AppResult<()> {
+    if !super::active::hidden(conn)?
+        .iter()
+        .any(|d| d.id == dataset_id)
+    {
+        return Err(AppError::InvalidInput(format!(
+            "not hidden data: {dataset_id}"
+        )));
+    }
+    let ids: Vec<String> = conn
+        .prepare("SELECT id FROM images WHERE dataset_id = ?1")?
+        .query_map([dataset_id], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    delete(conn, root, dataset_id, &ids)?;
+    let videos = video_files(conn, root, dataset_id)?;
+    let tx = conn.transaction()?;
+    // Frames whose rows outlived a failed file move keep their video.
+    tx.execute(
+        "DELETE FROM videos WHERE dataset_id = ?1
+           AND NOT EXISTS (SELECT 1 FROM images WHERE video_id = videos.id)",
+        [dataset_id],
+    )?;
+    let used: bool = tx
+        .prepare("SELECT 1 FROM training_sets WHERE dataset_id = ?1")?
+        .exists([dataset_id])?;
+    if !used {
+        tx.execute("DELETE FROM imports WHERE dataset_id = ?1", [dataset_id])?;
+        tx.execute("DELETE FROM classes WHERE dataset_id = ?1", [dataset_id])?;
+        tx.execute("DELETE FROM datasets WHERE id = ?1", [dataset_id])?;
+    }
+    tx.commit()?;
+    // After the commit: a crash here leaves files no row points at, never rows without files.
+    for p in videos {
+        if let Err(err) = std::fs::remove_file(&p) {
+            log::warn!("delete {}: {err}", p.display());
+        }
+    }
+    if let Some(dir) = own_dir(root, dataset_id) {
+        // remove_dir_all deletes a symlink inside, never what it points at.
+        if let Err(err) = std::fs::remove_dir_all(&dir) {
+            log::warn!("delete {}: {err}", dir.display());
+        }
+    }
+    Ok(())
+}
+
+/// `media/<dataset>/` when it is a real folder inside the workspace and no shared one.
+fn own_dir(root: &Path, dataset_id: &str) -> Option<PathBuf> {
+    let rel = format!("{MEDIA_DIR}/{dataset_id}");
+    let shared = [video::DIR, &format!("{MEDIA_DIR}/{PROBE_DIR}")]
+        .iter()
+        .any(|d| Path::new(d) == Path::new(&rel));
+    if !one_part(dataset_id) || shared {
+        return None;
+    }
+    workspace::resolve_inside(root, &rel)
+        .ok()
+        .filter(|p| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir()))
+}
+
+/// The dataset's video copies: plain files under `media/videos/`, inside the workspace.
+fn video_files(conn: &Connection, root: &Path, dataset_id: &str) -> AppResult<Vec<PathBuf>> {
+    let files: Vec<String> = conn
+        .prepare("SELECT file FROM videos WHERE dataset_id = ?1")?
+        .query_map([dataset_id], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    Ok(files
+        .iter()
+        .filter(|f| Path::new(f).starts_with(video::DIR))
+        .filter_map(|f| workspace::resolve_inside(root, f).ok())
+        .filter(|p| plain_file(p))
+        .collect())
 }
 
 /// Renames each moved file back, newest first; false if any stayed in the trash.
@@ -385,6 +512,136 @@ mod tests {
         let car = e.car.clone();
         let mut c = e.db.lock().unwrap();
         labeling::save(&mut c, id, None, &[bx(&car, 0.0, 0.0, 50.0, 50.0)], false).unwrap();
+    }
+
+    /// `e.ds` hidden behind a new dataset in use, with one video whose copy and frame are in it.
+    fn hide_with_video(e: &Env) {
+        let c = e.db.lock().unwrap();
+        let other = super::super::create(&c, "now").unwrap().id;
+        super::super::active::switch(&c, &other).unwrap();
+        let v = e.root().join(video::DIR);
+        std::fs::create_dir_all(&v).unwrap();
+        std::fs::write(v.join("v1.mp4"), "0123456789").unwrap();
+        c.execute(
+            "INSERT INTO videos (id, dataset_id, file, original_name, bytes, format_name, codec,
+               pix_fmt, width, height, rotation, avg_frame_rate, r_frame_rate, packets, duration,
+               every, imported_at)
+             VALUES ('v1', ?1, 'media/videos/v1.mp4', 'v.mp4', 10, 'mp4', 'h264', 'yuv420p', 8, 8,
+               0, '30/1', '30/1', 1, 1.0, 1, 0)",
+            [&e.ds],
+        )
+        .unwrap();
+        c.execute("UPDATE images SET video_id = 'v1' WHERE id = 'b'", [])
+            .unwrap();
+    }
+
+    fn del_ds(e: &Env) -> AppResult<()> {
+        delete_dataset(&mut e.db.lock().unwrap(), &e.root(), &e.ds)
+    }
+
+    #[test]
+    fn hidden_data_goes_whole_but_not_what_links_point_at() {
+        let e = env();
+        for id in ["a", "b"] {
+            add(&e, id);
+        }
+        labeled(&e, "a");
+        // Only hidden data: the dataset in use is refused.
+        super::super::active::switch(&e.db.lock().unwrap(), &e.ds).unwrap();
+        assert!(del_ds(&e).is_err());
+        hide_with_video(&e);
+        let outside = tempfile::tempdir().unwrap();
+        std::fs::write(outside.path().join("keep.png"), "mine").unwrap();
+        let media = e.root().join(MEDIA_DIR).join(&e.ds);
+        std::os::unix::fs::symlink(outside.path(), media.join("link")).unwrap();
+        let sum = summary(&e.db.lock().unwrap(), &e.root(), &e.ds).unwrap();
+        // Two 14-byte image files and the 10-byte video; the link's target is not counted.
+        assert_eq!(
+            sum,
+            Summary {
+                images: 2,
+                labeled: 1,
+                videos: 1,
+                bytes: 38,
+                sets: 0,
+                models: 0
+            }
+        );
+        del_ds(&e).unwrap();
+        for t in ["images", "videos", "label_revisions", "annotations"] {
+            assert_eq!(count(&e, &format!("SELECT COUNT(*) FROM {t}")), 0, "{t}");
+        }
+        let ds = e.ds.clone();
+        assert_eq!(
+            count(
+                &e,
+                &format!("SELECT COUNT(*) FROM datasets WHERE id = '{ds}'")
+            ),
+            0
+        );
+        assert_eq!(
+            count(
+                &e,
+                &format!("SELECT COUNT(*) FROM classes WHERE dataset_id = '{ds}'")
+            ),
+            0
+        );
+        assert!(!media.exists());
+        assert!(!e.root().join(video::DIR).join("v1.mp4").exists());
+        assert_eq!(
+            std::fs::read_to_string(outside.path().join("keep.png")).unwrap(),
+            "mine"
+        );
+        assert!(
+            super::super::active::hidden(&e.db.lock().unwrap())
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    /// A set made from the data keeps it alive: the set stays with no images, and so do the
+    /// dataset row and its classes the set names.
+    #[test]
+    fn sets_made_from_hidden_data_stay() {
+        let e = env();
+        add(&e, "a");
+        add(&e, "b");
+        labeled(&e, "a");
+        let s = set(&e, None);
+        files::build(&e.root(), &e.db, &s, true, &fake_tiler).unwrap();
+        hide_with_video(&e);
+        assert_eq!(
+            summary(&e.db.lock().unwrap(), &e.root(), &e.ds)
+                .unwrap()
+                .sets,
+            1
+        );
+        del_ds(&e).unwrap();
+        assert_eq!(count(&e, "SELECT COUNT(*) FROM images"), 0);
+        assert_eq!(count(&e, "SELECT COUNT(*) FROM training_sets"), 1);
+        assert_eq!(count(&e, "SELECT COUNT(*) FROM training_set_images"), 0);
+        let ds = e.ds.clone();
+        assert_eq!(
+            count(
+                &e,
+                &format!("SELECT COUNT(*) FROM datasets WHERE id = '{ds}'")
+            ),
+            1
+        );
+        assert_eq!(
+            count(
+                &e,
+                &format!("SELECT COUNT(*) FROM classes WHERE dataset_id = '{ds}'")
+            ),
+            2
+        );
+        let list = manage::list(&e.db.lock().unwrap(), &e.root()).unwrap();
+        assert_eq!(list[0].train_images + list[0].val_images, 0);
+        assert!(
+            !tree(&e.root().join(files::DIR))
+                .iter()
+                .any(|f| f.contains("/a."))
+        );
     }
 
     #[test]
