@@ -1021,7 +1021,8 @@ export const ko: Dict = {
       tileEdge: "끝에 남는 부분은 마지막 타일을 안쪽으로 당겨 맞춥니다.",
       tileBad: (max: number) =>
         `Tile Size는 320~${max} 사이 32의 배수로 넣으세요.`,
-      fitOverlap: (px: number) => `1920px에 딱 맞는 겹침: ${px}px`,
+      fitOverlap: (px: number, n: number) =>
+        `1920×1080 한 장 ${n}타일 겹침: ${px}px`,
       overlapBad: (size: number) =>
         `겹침은 0~${Math.floor(size / 2)}px(타일의 절반까지)로 넣으세요. 더 겹치면 타일 수가 너무 많아집니다.`,
       tileCount: (images: string, tiles: string) =>

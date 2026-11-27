@@ -146,9 +146,15 @@ export function overlapAlong(
   return Math.max(0, ...near.map((v) => size - Math.abs(start - v)));
 }
 
-/** Overlap that fits `side` (1920 on the sheet) exactly, as `fitStride` spaces it. */
-export const fitOverlap = (size: number, side = 1920) =>
-  size - fitStride(size, side);
+/** Overlap for one 1920×1080 photo (H13, 대표님 640 → 200 · 4×2): each side that needs tiles gets
+ * the overlap `fitStride` fits it with exactly, and the smaller one is used — the larger would add
+ * a line on the other side. 0 when the tile covers the whole photo. */
+export function fitOverlap(size: number, w = 1920, h = 1080) {
+  const fits = [w, h]
+    .filter((side) => side > size)
+    .map((side) => size - fitStride(size, side));
+  return fits.length ? Math.min(...fits) : 0;
+}
 
 /** Stride that fits `side` (1920 on the sheet) exactly: as many tiles as the suggested stride
  * (80 % of the tile on the 32 grid, Rust `defaults::stride_for`) gives, spaced evenly so the

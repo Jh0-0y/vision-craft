@@ -172,7 +172,6 @@ test("sheet numbers", () => {
   // The Rust tile_count table (training::tests): 1920×1080 at 640 / stride 512 → 4 × 2.
   // 1920 at 640: 3 steps as with 512, 1280 / 3 → 427, starts 0,427,854,1280; 426 makes 5.
   assert.equal(fitStride(640), 427);
-  assert.equal(fitOverlap(640), 213);
   assert.deepEqual(tileAxes(1920, 1080, 640, 427).x, 4);
   assert.deepEqual(tileAxes(1920, 1080, 640, 426).x, 5);
   assert.equal(fitStride(320), 229);
@@ -224,6 +223,28 @@ test("tile fields elsewhere: overlap rule, start value and the share Rust gets",
     [512, 255],
   ])
     assert.equal(rust(size, overlapShare(size, px)), size - px);
+  // H13 (대표님): one 1920×1080 photo at 640 → overlap 200, 4 × 2 = 8 tiles. Each side's exact
+  // fit (across 213, down 200), the smaller one; 213 would make 3 lines down.
+  for (const [size, px, x, y] of [
+    [320, 66, 8, 4],
+    [448, 132, 6, 3],
+    [544, 8, 4, 2],
+    [576, 72, 4, 2],
+    [640, 200, 4, 2],
+    [768, 192, 3, 2],
+    [1024, 128, 2, 2],
+    [1088, 256, 2, 1],
+    [1280, 640, 2, 1],
+  ]) {
+    assert.equal(fitOverlap(size), px, `${size}`);
+    assert.deepEqual(
+      tileAxes(1920, 1080, size, size - px),
+      { x, y },
+      `${size}`,
+    );
+  }
+  assert.deepEqual(tileAxes(1920, 1080, 640, 640 - 213), { x: 4, y: 3 });
+  assert.equal(fitOverlap(1920), 0);
   // Fit 1920px stays within half the tile: 1024 fits with 1 step (0, 896), not 2 (576px).
   assert.equal(fitOverlap(1024), 128);
   assert.equal(fitOverlap(992), 64);

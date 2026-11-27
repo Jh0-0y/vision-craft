@@ -13,7 +13,7 @@ const tileOk = (size: number, max: number) =>
 export const tileFieldsOk = (size: number, overlap: number, max = 1920) =>
   tileOk(size, max) && overlapOk(size, overlap);
 
-/** Fit 1920px, shown while the Tile Size is right and the overlap is not that already. */
+/** Fit one 1920×1080 photo, shown while the Tile Size is right and the overlap is not that already. */
 function FitButton({
   size,
   overlap,
@@ -26,16 +26,18 @@ function FitButton({
   onOverlap: (v: number) => void;
 }>) {
   const ns = useI18n().t.trainingSets.sheet;
-  // No button when no overlap within half the tile fits 1920 (Tile Size 1312 and up).
+  // No button when the fit overlap is past half the tile (Tile Size 1312 and up).
   if (
     !tileOk(size, max) ||
     fitOverlap(size) === overlap ||
     !overlapOk(size, fitOverlap(size))
   )
     return null;
+  const px = fitOverlap(size);
+  const axes = tileAxes(1920, 1080, size, size - px);
   return (
-    <Button variant="plain" onClick={() => onOverlap(fitOverlap(size))}>
-      {ns.fitOverlap(fitOverlap(size))}
+    <Button variant="plain" onClick={() => onOverlap(px)}>
+      {ns.fitOverlap(px, axes.x * axes.y)}
     </Button>
   );
 }

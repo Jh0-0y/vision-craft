@@ -1044,7 +1044,8 @@ export const en = {
       tileEdge: "The last tile is pulled inward to fit the edge.",
       tileBad: (max: number) =>
         `Tile Size is a multiple of 32 from 320 to ${max}.`,
-      fitOverlap: (px: number) => `Overlap that fits 1920px: ${px}px`,
+      fitOverlap: (px: number, n: number) =>
+        `Overlap for ${n} tiles per 1920×1080: ${px}px`,
       overlapBad: (size: number) =>
         `Overlap is 0 to ${Math.floor(size / 2)} px (up to half the tile). More makes far too many tiles.`,
       tileCount: (images: string, tiles: string) =>
