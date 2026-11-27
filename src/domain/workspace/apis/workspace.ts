@@ -47,6 +47,11 @@ export async function forgetRecentProject(path: string) {
   return call<null>("forget_recent_project", { path });
 }
 
+/** Clear Recent Projects: keeps the open project only. */
+export async function clearRecentProjects() {
+  return call<null>("clear_recent_projects");
+}
+
 export async function revealProject() {
   return call<null>("reveal_project");
 }

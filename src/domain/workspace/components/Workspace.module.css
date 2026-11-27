@@ -397,3 +397,74 @@
     opacity: 0.5;
   }
 }
+
+/* D1 2: the Mac top bar's project picker. */
+.picker {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1h);
+  height: var(--titlebar-button-height);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: var(--text);
+  font-size: var(--type-body-strong-size);
+  line-height: var(--type-body-strong-line-height);
+  font-weight: var(--type-body-strong-weight);
+  white-space: nowrap;
+}
+
+.picker > span:not(.pickerSpin) {
+  max-width: var(--project-picker-name-max);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.picker > svg:first-child {
+  color: var(--accent-text);
+}
+
+.picker > svg:last-child {
+  color: var(--text-muted);
+}
+
+.picker:hover {
+  background: var(--surface-hover);
+}
+
+.picker[aria-expanded="true"] {
+  background: var(--surface-active);
+}
+
+.picker:disabled {
+  background: none;
+}
+
+:global(:root[data-inactive]) .picker,
+:global(:root[data-inactive]) .picker > svg {
+  color: var(--text-muted);
+}
+
+.pickerSpin {
+  flex: none;
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  border: 2px solid var(--text-muted);
+  border-right-color: transparent;
+  border-radius: var(--radius-full);
+  animation: pickerSpin 0.8s linear infinite;
+}
+
+@keyframes pickerSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pickerSpin {
+    animation: none;
+  }
+}

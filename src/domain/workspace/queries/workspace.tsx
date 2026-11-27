@@ -1,10 +1,16 @@
 import { useEffect } from "react";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useMutation,
+  useMutationState,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 
 import type { Dataset } from "@/domain/dataset/apis/dataset.dto";
 import {
   changeProjectLocation,
+  clearRecentProjects,
   forgetRecentProject,
   getWorkspace,
   listHiddenDatasets,
@@ -135,6 +141,29 @@ export function useForgetRecent() {
   });
 
   return mutate;
+}
+
+export function useClearRecent() {
+  const queryClient = useQueryClient();
+
+  const { mutate } = useMutation<null, AppError>({
+    mutationKey: ["workspace", "clearRecent"],
+    mutationFn: clearRecentProjects,
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: RECENT_QUERY_KEY }),
+  });
+
+  return () => mutate();
+}
+
+/** The project being opened from the recent list, while it opens. */
+export function useOpeningProject() {
+  const paths = useMutationState({
+    filters: { mutationKey: ["workspace", "open"], status: "pending" },
+    select: (m) => m.state.variables as string,
+  });
+
+  return paths.at(-1) ?? null;
 }
 
 export function useChangeProjectLocation() {

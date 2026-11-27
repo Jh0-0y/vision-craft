@@ -13,6 +13,7 @@ import ErrorAlert from "@/shared/components/error/ErrorAlert";
 import Button from "@/shared/components/ui/Button";
 import { Note } from "@/shared/components/ui/Feedback";
 import Icon from "@/shared/components/ui/Icon";
+import { NotificationBell } from "@/shared/components/ui/NotificationCenter";
 import TitleBar from "@/shared/components/ui/TitleBar";
 import useMenuEvent, { MENU } from "@/shared/hooks/useMenuEvent";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
@@ -44,7 +45,9 @@ export default function Welcome({
 
   return (
     <main className={styles.screen}>
-      <TitleBar />
+      <TitleBar>
+        <NotificationBell />
+      </TitleBar>
       <div className={styles.center}>
         <div className={styles.welcome}>
           {lost && (

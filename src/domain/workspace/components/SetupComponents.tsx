@@ -11,6 +11,7 @@ import Button from "@/shared/components/ui/Button";
 import { Badge } from "@/shared/components/ui/Chip";
 import { ProgressBar } from "@/shared/components/ui/Feedback";
 import Icon from "@/shared/components/ui/Icon";
+import { NotificationBell } from "@/shared/components/ui/NotificationCenter";
 import TitleBar from "@/shared/components/ui/TitleBar";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 
@@ -50,7 +51,9 @@ export default function SetupComponents({
 
   return (
     <main className={styles.screen}>
-      <TitleBar />
+      <TitleBar>
+        <NotificationBell />
+      </TitleBar>
       <div className={styles.center}>
         <div className={styles.welcome}>
           <ol className={styles.steps} aria-label={p.stepsLabel}>

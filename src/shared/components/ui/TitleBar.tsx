@@ -1,18 +1,17 @@
 import type { ReactNode } from "react";
 
-import appIcon from "@/assets/appicon/inapp-T.svg";
 import styles from "@/shared/components/ui/TitleBar.module.css";
 
-/** Mac title bar row (WC0): window buttons, app icon and name only. All of it drags the window.
- * Hidden where the OS draws the title bar (Windows) or there is none (full screen).
- * `children` sit at the right end (the bell until P5 moves it). */
+/** Mac top bar (D1 1): window buttons, then `start` (the project picker), an empty middle and
+ * `children` at the right end (the bell). Every empty spot drags the window. Hidden where the OS
+ * draws the title bar (Windows); kept in full screen, without the window buttons' room. */
 export default function TitleBar({
+  start,
   children,
-}: Readonly<{ children?: ReactNode }>) {
+}: Readonly<{ start?: ReactNode; children?: ReactNode }>) {
   return (
     <div className={styles.bar} data-tauri-drag-region>
-      <img src={appIcon} alt="" width={16} height={16} />
-      <span>VisionCraft</span>
+      {start}
       {children}
     </div>
   );

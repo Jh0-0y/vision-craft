@@ -25,7 +25,8 @@ if (navigator.userAgent.includes("Windows")) {
 }
 
 // Window chrome (WC0): the settings window keeps the OS title bar, so it draws none; the main
-// window drops its title bar in full screen (I) and greys it while inactive (H19).
+// window keeps its bar in full screen without the window buttons' room (D1 1) and greys it
+// while inactive (H19).
 const root = document.documentElement;
 const win = getCurrentWindow();
 if (win.label === "settings") {
@@ -33,7 +34,7 @@ if (win.label === "settings") {
 } else {
   const fullscreen = () =>
     void win.isFullscreen().then((fs) => {
-      if (fs) root.dataset.chrome = "none";
+      if (fs) root.dataset.chrome = "fullscreen";
       else delete root.dataset.chrome;
     });
   fullscreen();

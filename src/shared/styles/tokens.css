@@ -70,8 +70,12 @@
   --row-height: 28px;
   --list-row-height: 36px;
   --toolbar-height: 48px;
-  --titlebar-height: 28px;
-  --titlebar-controls-zone: 76px;
+  --titlebar-height: 52px;
+  --titlebar-controls-zone: 88px;
+  --titlebar-padding-x: 12px;
+  --titlebar-button-width: 32px;
+  --titlebar-button-height: 28px;
+  --project-picker-name-max: 240px;
   --sidebar-width: 240px;
   --sidebar-width-narrow: 200px;
   --sheet-offset-top: 12px;

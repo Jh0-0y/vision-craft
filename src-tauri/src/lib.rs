@@ -105,6 +105,7 @@ pub fn run() {
             workspace::commands::project_disk,
             workspace::commands::list_recent_projects,
             workspace::commands::forget_recent_project,
+            workspace::commands::clear_recent_projects,
             workspace::commands::reveal_project,
             dataset::commands::get_project,
             dataset::commands::copy_rejects,

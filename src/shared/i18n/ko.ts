@@ -128,6 +128,13 @@ export const ko: Dict = {
       `${name} 폴더를 찾을 수 없습니다. 옮겼거나 지웠을 수 있습니다.`,
     locate: "찾기…",
     retry: "다시 찾기",
+    pickerLabel: (name: string) => `프로젝트: ${name}`,
+    folderMissing: "폴더 없음",
+    clearRecent: "최근 목록 지우기",
+    missingTitle: (name: string) => `${name} 폴더를 찾을 수 없습니다`,
+    missingBody: (path: string) =>
+      `${path}에 없습니다. 옮겼다면 새 자리를 고르세요.`,
+    removeRecent: "최근 목록에서 빼기",
     menu: "프로젝트 메뉴",
     reveal: "Finder에서 보기",
     revealWin: "탐색기에서 보기",

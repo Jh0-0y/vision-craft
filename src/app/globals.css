@@ -61,8 +61,13 @@ textarea {
   outline-offset: var(--focus-offset);
 }
 
-/* No app-drawn title bar: the settings window (OS title bar) and Mac full screen. */
+/* No app-drawn title bar: the settings window (OS title bar). */
 :root[data-chrome="none"] {
   --titlebar-height: 0px;
   --titlebar-controls-zone: 0px;
+}
+
+/* Mac full screen keeps the bar, without the window buttons (D1 1). */
+:root[data-chrome="fullscreen"] {
+  --titlebar-controls-zone: var(--titlebar-padding-x);
 }

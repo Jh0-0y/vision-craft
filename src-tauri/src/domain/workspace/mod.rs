@@ -217,6 +217,19 @@ pub fn forget_recent(app_db: &Connection, path: &str) -> AppResult<()> {
     )
 }
 
+/// Clear Recent Projects: the list keeps only `keep` (the open project). Folders stay as they are.
+pub fn clear_recent(app_db: &Connection, keep: Option<&str>) -> AppResult<()> {
+    let list: Vec<String> = recent_paths(app_db)?
+        .into_iter()
+        .filter(|p| Some(p.as_str()) == keep)
+        .collect();
+    app_settings::set(
+        app_db,
+        RECENT_KEY,
+        &serde_json::to_string(&list).unwrap_or_default(),
+    )
+}
+
 fn recent_paths(app_db: &Connection) -> AppResult<Vec<String>> {
     // A broken value (edited by hand) is an empty list, not an error on every open.
     Ok(app_settings::get(app_db, RECENT_KEY)?
@@ -510,6 +523,15 @@ mod tests {
         assert!(list[1].missing && !list[0].missing);
         forget_recent(&app, &list[1].path).unwrap();
         assert_eq!(recent(&app).unwrap().len(), 9);
+
+        // Clear Recent Projects keeps the open one only, and leaves the folders alone.
+        let open = roots[5].to_string_lossy().into_owned();
+        clear_recent(&app, Some(&open)).unwrap();
+        let left: Vec<_> = recent(&app).unwrap().into_iter().map(|r| r.path).collect();
+        assert_eq!(left, [open]);
+        assert!(roots[4].is_dir());
+        clear_recent(&app, None).unwrap();
+        assert!(recent(&app).unwrap().is_empty());
 
         app_settings::set(&app, RECENT_KEY, "not json").unwrap();
         assert!(recent(&app).unwrap().is_empty());

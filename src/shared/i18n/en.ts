@@ -129,6 +129,13 @@ export const en = {
       `The ${name} folder can't be found. It may have been moved or deleted.`,
     locate: "Locate…",
     retry: "Look Again",
+    pickerLabel: (name: string) => `Project: ${name}`,
+    folderMissing: "Folder Not Found",
+    clearRecent: "Clear Recent Projects",
+    missingTitle: (name: string) => `The ${name} folder can't be found`,
+    missingBody: (path: string) =>
+      `It isn't at ${path}. If you moved it, choose where it is now.`,
+    removeRecent: "Remove from Recent",
     menu: "Project menu",
     reveal: "Show in Finder",
     revealWin: "Show in Explorer",

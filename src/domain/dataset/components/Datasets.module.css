@@ -1051,3 +1051,12 @@ button.item:active {
   color: var(--text-muted);
   font-size: var(--type-caption-size);
 }
+
+/* Mac: no head row, the picker sits in the top bar (D1 1). */
+:global(:root:not([data-os="win"])) .nav {
+  padding-top: var(--space-1);
+}
+
+:global(:root:not([data-os="win"])) .nav > .group:first-child {
+  padding-top: var(--space-3);
+}

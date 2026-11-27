@@ -131,6 +131,15 @@ pub fn forget_recent_project(state: State<AppState>, path: String) -> AppResult<
     super::forget_recent(&state.db.lock().unwrap(), &path)
 }
 
+#[tauri::command]
+pub fn clear_recent_projects(state: State<AppState>) -> AppResult<()> {
+    let keep = super::with_conn(&state.workspace, |ws, _| Ok(ws.root.clone())).ok();
+    super::clear_recent(
+        &state.db.lock().unwrap(),
+        keep.as_deref().map(|p| p.to_string_lossy()).as_deref(),
+    )
+}
+
 /// Reveal in Finder / Show in Explorer for the open project.
 #[tauri::command]
 pub fn reveal_project(state: State<AppState>) -> AppResult<()> {

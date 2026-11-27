@@ -11,12 +11,37 @@
   gap: var(--space-2);
 }
 
-/* macOS: right end of the window's top row (native.md 5). */
+/* macOS: right end of the top bar (D1 3): 32×28, icon 20, the dot 21 in and 4 down. */
 .bell {
-  position: absolute;
-  top: 50%;
-  right: var(--space-2);
-  transform: translateY(-50%);
+  position: relative;
+  display: flex;
+  flex: none;
+  margin-left: auto;
+}
+
+.bell button {
+  width: var(--titlebar-button-width);
+  height: var(--titlebar-button-height);
+  padding: 0;
+  border-radius: var(--radius-md);
+}
+
+.bell button svg {
+  width: var(--icon-md);
+  height: var(--icon-md);
+}
+
+.bell button > span {
+  top: var(--space-1);
+  left: 21px;
+}
+
+/* Opens 4px under the bar, not under the button. */
+.bell > .panel {
+  top: calc(
+    100% + (var(--titlebar-height) - var(--titlebar-button-height)) / 2 +
+      var(--space-1)
+  );
 }
 
 /* Windows: at the sidebar foot next to Settings; the panel opens upward. */

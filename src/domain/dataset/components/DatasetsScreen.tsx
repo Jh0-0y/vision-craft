@@ -77,14 +77,12 @@ import {
   useEngineStatus,
 } from "@/domain/engine/queries/engine";
 import { openSettings } from "@/domain/settings/apis/settings";
-import { revealProject } from "@/domain/workspace/apis/workspace";
 import NewProjectSheet from "@/domain/workspace/components/NewProjectSheet";
+import ProjectPicker from "@/domain/workspace/components/ProjectPicker";
 import PickDataset from "@/domain/workspace/components/PickDataset";
 import SetupComponents from "@/domain/workspace/components/SetupComponents";
 import {
-  useOpenProject,
   usePickWorkspace,
-  useRecentProjects,
   useWorkspace,
 } from "@/domain/workspace/queries/workspace";
 import { takeJustMade } from "@/domain/workspace/store/justMade";
@@ -105,7 +103,6 @@ import call from "@/shared/api";
 import { formatBytes } from "@/utils/bytes";
 import { errorMessage } from "@/utils/errorMessage";
 
-import { Menu } from "@tauri-apps/api/menu";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 
@@ -183,8 +180,6 @@ export default function DatasetsScreen({
   const { datasets } = useDatasets(session);
   const project = useProject(session);
   const { pick } = usePickWorkspace();
-  const { open } = useOpenProject();
-  const recent = useRecentProjects();
   const { workspace } = useWorkspace();
   const projectPath = workspace?.kind === "open" ? workspace.path : "";
   const selected = datasets.find((d) => d.id === selectedId) ?? datasets[0];
@@ -469,41 +464,6 @@ export default function DatasetsScreen({
     }
   });
 
-  const p = t.project;
-  const projectName = baseName(projectPath);
-  // UI-04: this project and the other recent ones, then New / Open / Start from YOLO, Reveal.
-  const projectMenu = async () => {
-    const others = recent.filter((r) => r.path !== projectPath && !r.missing);
-    const menu = await Menu.new({
-      items: [
-        { id: "current", text: projectName, checked: true, enabled: false },
-        ...others.map((r) => ({
-          id: `recent:${r.path}`,
-          text: r.name,
-          action: () => open(r.path),
-        })),
-        { item: "Separator" as const },
-        {
-          id: "new",
-          text: p.newProject,
-          action: () => setProjectSheet("empty"),
-        },
-        { id: "open", text: p.openProject, action: () => pick() },
-        {
-          id: "yolo",
-          text: p.fromYolo,
-          action: () => setProjectSheet("yolo"),
-        },
-        { item: "Separator" as const },
-        {
-          id: "reveal",
-          text: isWindows ? p.revealWin : p.reveal,
-          action: () => void revealProject(),
-        },
-      ],
-    });
-    await menu.popup();
-  };
   // A new empty project still missing something starts at Components (UI-02), like Create
   // Project. Decided once, on this project's first statuses (adjusted while rendering).
   const [setupDecided, setSetupDecided] = useState(false);
@@ -566,23 +526,35 @@ export default function DatasetsScreen({
 
   return (
     <div className={styles.window}>
-      <TitleBar>{!isWindows && <NotificationBell />}</TitleBar>
+      <TitleBar
+        start={
+          !isWindows && (
+            <ProjectPicker
+              bar
+              windows={false}
+              path={projectPath}
+              onNew={() => setProjectSheet("empty")}
+              onYolo={() => setProjectSheet("yolo")}
+            />
+          )
+        }
+      >
+        {!isWindows && <NotificationBell />}
+      </TitleBar>
       <div className={styles.row}>
         <aside className={styles.side} aria-label={t.datasets.title}>
-          <div className={styles.sideHead}>
-            <button
-              type="button"
-              className={styles.ws}
-              aria-haspopup="menu"
-              aria-label={p.menu}
-              title={projectPath}
-              onClick={() => void projectMenu()}
-            >
-              <Icon name="folder" size="sm" />
-              <span>{projectName}</span>
-              <Icon name="chevron-down" size="sm" />
-            </button>
-          </div>
+          {isWindows && (
+            <div className={styles.sideHead}>
+              <ProjectPicker
+                bar={false}
+                windows
+                className={styles.ws}
+                path={projectPath}
+                onNew={() => setProjectSheet("empty")}
+                onYolo={() => setProjectSheet("yolo")}
+              />
+            </div>
+          )}
           <nav className={styles.nav} aria-label={t.shell.nav}>
             {NAV.map(([group, items]) => (
               <Fragment key={group}>
@@ -1021,7 +993,3 @@ const NAV: ["data" | "train" | "evaluate" | "use", [Section, IconName][]][] = [
     ],
   ],
 ];
-
-function baseName(path: string) {
-  return path.split(/[\\/]/).filter(Boolean).pop() ?? path;
-}
