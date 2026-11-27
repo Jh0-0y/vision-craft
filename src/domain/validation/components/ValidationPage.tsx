@@ -81,7 +81,12 @@ export default function ValidationPage({
     ready.find((s) => s.set.id === choice.setId) ??
     ready.find((s) => s.set.id === model?.setId) ??
     ready[0];
-  const size = choice.size ?? model?.imgsz ?? 640;
+  // Tiles start at the training set's Tile Size (PM H12, H14 2); a whole image at the model's size.
+  const size =
+    choice.size ??
+    (choice.mode === "tiled" ? model?.tileSize : null) ??
+    model?.imgsz ??
+    640;
   const combo: Combo | null =
     model && set
       ? {

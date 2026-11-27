@@ -18,6 +18,7 @@ import {
   overlapAlong,
   fitStride,
   fitOverlap,
+  fitPx,
   overlapOk,
   overlapShare,
   startOverlap,
@@ -251,6 +252,9 @@ test("tile fields elsewhere: overlap rule, start value and the share Rust gets",
   assert.equal(fitOverlap(1280), 640);
   for (let size = 320; size <= 1280; size += 32)
     assert.ok(overlapOk(size, fitOverlap(size)), `${size}`);
+  // H14 3: the Fit button offers its overlap below 1312 and hides from 1312 (past half) to 1920.
+  for (let size = 320; size <= 1920; size += 32)
+    assert.equal(fitPx(size), size < 1312 ? fitOverlap(size) : null, `${size}`);
   for (let size = 320; size <= 1920; size += 32)
     for (let px = 0; px <= size / 2; px++)
       assert.equal(rust(size, overlapShare(size, px)), size - px);

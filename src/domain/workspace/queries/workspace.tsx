@@ -89,6 +89,18 @@ export function usePickWorkspace() {
   return { pick: mutate, isLoading: isPending };
 }
 
+/** Locate… for a gone Recent row: Open Project…, then the old row leaves once a project opens
+ * from another place (H14 5). In the mutation, since the switch remounts the picker. */
+export function useLocateProject() {
+  const { mutate } = useSwitch<string>("locate", async (old) => {
+    const s = await pickWorkspace();
+    if (s?.kind === "open" && s.path !== old) await forgetRecentProject(old);
+    return s;
+  });
+
+  return mutate;
+}
+
 export function useOpenProject() {
   const { mutate, isPending } = useSwitch<string>("open", openProject);
 

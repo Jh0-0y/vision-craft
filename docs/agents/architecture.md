@@ -20,7 +20,7 @@ Rust (domain/engine) ── uv 사이드카 ──▶ 앱 데이터 engine/<변�
 Rust (domain/components) ── HTTPS 받기 ──▶ 앱 데이터 components/
 ```
 
-- 화면은 Rust 명령으로만 데이터를 읽고 쓴다. 화면에는 시스템 권한(`core:default` 밖)을 열지 않는다.
+- 화면은 Rust 명령으로만 데이터를 읽고 쓴다. 화면에는 시스템 권한을 열지 않는다. 열린 권한은 `core:default`, 창 끌기, 설정 창의 닫기(`core:window:allow-close`)뿐이다.
 - Rust는 두 층이다. `app/`은 앱 껍데기(창, 트레이, macOS 메뉴, 자동 실행, 자동 업데이트, 공유 상태)이고 도메인이 아니다. `domain/<이름>/`은 기능이다. 공용 기반은 `shared/`(DB, 오류)다.
 - 프런트도 같은 이름으로 나눈다: `src/domain/<이름>/`이 Rust의 `domain/<이름>/`과 짝이다.
 - 창은 `main`과 `settings` 두 개가 `tauri.conf.json`에 있다. 두 창 모두 `src/app/App.tsx`를 불러오고, 창 이름(`settings`)을 보고 설정 화면 또는 메인 화면을 고른다. 창마다 JS 실행 환경이 따로라, 창 사이 상태는 Rust 이벤트로 맞춘다([events](conventions/events.md)).

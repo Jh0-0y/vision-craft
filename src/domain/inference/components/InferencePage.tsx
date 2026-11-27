@@ -164,8 +164,15 @@ export default function InferencePage({
     })),
   );
   const choices = [...mine, ...partial, ...official];
+  // Why there is no model of this project (H14 1): runs that left none, or none yet. A running
+  // one never gets here; the page waits for it.
+  const noMine = runs.some((r) => r.state !== "running" && r.state !== "done")
+    ? ti.noModelRunsText
+    : ti.noModelText;
   const model = choices.find((m) => m.id === modelId) ?? choices[0];
-  const size = view.size ?? model?.imgsz ?? 640;
+  // Tiles start at the training set's Tile Size (PM H12, H14 2); a whole image at the model's size.
+  const size =
+    view.size ?? (slice ? model?.tileSize : null) ?? model?.imgsz ?? 640;
   const overlap = view.overlap ?? startOverlap(size, model);
   const [more, setMore] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -344,8 +351,7 @@ export default function InferencePage({
         <EmptyState
           icon="layers"
           title={ti.noModelTitle}
-          // Runs that left no model (failed, stopped before a val) say where to go next.
-          text={runs.length > 0 ? ti.noModelRunsText : ti.noModelText}
+          text={noMine}
           actions={
             <>
               <ImportModel
@@ -704,6 +710,7 @@ export default function InferencePage({
               )}
             </Select>
           </Field>
+          {mine.length + partial.length === 0 && <Note>{noMine}</Note>}
           <div className={styles.setRow}>
             <span className={ev.lab}>{t.evaluate.mode}</span>
             <Segmented

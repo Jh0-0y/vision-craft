@@ -4,7 +4,7 @@ import { NumberInput } from "@/shared/components/ui/Field";
 import Icon from "@/shared/components/ui/Icon";
 import Term from "@/shared/components/ui/Term";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
-import { fitOverlap, overlapOk, tileAxes } from "@/utils/trainingSet";
+import { fitPx, overlapOk, tileAxes } from "@/utils/trainingSet";
 
 const tileOk = (size: number, max: number) =>
   Number.isInteger(size) && size >= 320 && size <= max && size % 32 === 0;
@@ -26,14 +26,8 @@ function FitButton({
   onOverlap: (v: number) => void;
 }>) {
   const ns = useI18n().t.trainingSets.sheet;
-  // No button when the fit overlap is past half the tile (Tile Size 1312 and up).
-  if (
-    !tileOk(size, max) ||
-    fitOverlap(size) === overlap ||
-    !overlapOk(size, fitOverlap(size))
-  )
-    return null;
-  const px = fitOverlap(size);
+  const px = fitPx(size);
+  if (!tileOk(size, max) || px === null || px === overlap) return null;
   const axes = tileAxes(1920, 1080, size, size - px);
   return (
     <Button variant="plain" onClick={() => onOverlap(px)}>

@@ -5,6 +5,7 @@ import styles from "@/domain/workspace/components/Workspace.module.css";
 import {
   useClearRecent,
   useForgetRecent,
+  useLocateProject,
   useOpenProject,
   useOpeningProject,
   usePickWorkspace,
@@ -43,6 +44,7 @@ export default function ProjectPicker({
   const { open } = useOpenProject();
   const { pick } = usePickWorkspace();
   const forget = useForgetRecent();
+  const locate = useLocateProject();
   const clear = useClearRecent();
   const opening = useOpeningProject();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -114,6 +116,12 @@ export default function ProjectPicker({
         disabled={bar && !!opening}
         title={bar ? (opening ?? path) : path}
         onClick={() => void showMenu()}
+        // H14 5: ↓ opens the menu like a menu button.
+        onKeyDown={(e) => {
+          if (e.key !== "ArrowDown") return;
+          e.preventDefault();
+          void showMenu();
+        }}
       >
         {bar && opening ? (
           <span className={styles.pickerSpin} aria-hidden="true" />
@@ -143,7 +151,7 @@ export default function ProjectPicker({
                 variant="primary"
                 onClick={() => {
                   setLost(null);
-                  pick();
+                  locate(lost.path);
                 }}
               >
                 {p.locate}

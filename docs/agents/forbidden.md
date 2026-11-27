@@ -14,7 +14,7 @@ description: 하면 안 되는 것. 작업을 시작하기 전에, 커밋·PR을
 - 배포된 마이그레이션 파일을 고치지 않는다. 새 파일을 뒤에 더한다([sqlite-migrations](conventions/sqlite-migrations.md)).
 - 서명 키, 암호, 인증서, API 키를 커밋하지 않는다([configuration](configuration.md)).
 - 화면이 파일을 경로로 읽게 하지 않는다. 작업 폴더 파일은 `vcmedia`의 ID 주소로만 보인다. asset 프로토콜을 켜지 않는다([media-protocol](conventions/media-protocol.md)).
-- 화면에 플러그인 권한을 열지 않는다(`capabilities/default.json`은 `core:default`만).
+- 화면에 플러그인 권한을 열지 않는다(`capabilities/default.json`은 `core:default`와 창 끌기 `core:window:allow-start-dragging`만).
   - 예외: 설정 창에만 `core:window:allow-close`를 `capabilities/settings.json`에 둔다(⌘.·Ctrl+W 닫기, 대표님 승인 2026-11-26).
 - 가져온 YOLO 데이터셋의 YAML을 Ultralytics에 넘기거나 그 경로를 따라가지 않는다. `names`만 읽는다([labels](conventions/labels.md)).
 - 넣은 사용자 이미지를 다시 인코딩하거나 다시 저장하지 않는다. 바이트 그대로 `media/`에 복사하고 읽기 전용으로 둔다. 썸네일은 `cache/`에 따로 만든다.

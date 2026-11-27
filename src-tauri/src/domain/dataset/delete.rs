@@ -76,7 +76,8 @@ pub struct Summary {
     pub images: u64,
     pub labeled: u64,
     pub videos: u64,
-    /// Files under `media/<dataset>/` and the dataset's video files, links not followed.
+    /// Files under `media/<dataset>/`, the dataset's video files, its images' thumbnails and their
+    /// files in built set folders (H14 4); links not followed, a hardlinked file counted once.
     pub bytes: u64,
     /// Training sets made from the dataset and runs with a model: these stay.
     pub sets: u64,
@@ -101,10 +102,38 @@ pub fn summary(conn: &Connection, root: &Path, dataset_id: &str) -> AppResult<Su
     let n = |sql: &str| -> AppResult<u64> {
         Ok(conn.query_row(sql, [dataset_id], |r| r.get::<_, i64>(0))? as u64)
     };
-    let mut bytes = own_dir(root, dataset_id).map_or(0, |d| workspace::tree_bytes(&d));
-    for p in video_files(conn, root, dataset_id)? {
-        bytes += std::fs::symlink_metadata(&p).map_or(0, |m| m.len());
+    let mut size = Size::default();
+    if let Some(d) = own_dir(root, dataset_id) {
+        size.tree(&d);
     }
+    for p in video_files(conn, root, dataset_id)? {
+        size.file(&p);
+    }
+    let ids: HashSet<String> = conn
+        .prepare("SELECT id FROM images WHERE dataset_id = ?1")?
+        .query_map([dataset_id], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    for id in ids.iter().filter(|id| one_part(id)) {
+        if let Ok(p) = workspace::resolve_inside(root, &format!("{THUMBS_DIR}/{id}.jpg")) {
+            size.file(&p);
+        }
+    }
+    let sets: Vec<String> = conn
+        .prepare(
+            "SELECT DISTINCT s.set_id FROM training_set_images s
+               JOIN images i ON i.id = s.image_id WHERE i.dataset_id = ?1",
+        )?
+        .query_map([dataset_id], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    // Each set folder read once, not once per image as deleting does.
+    for set in sets {
+        for p in set_files_by(root, &set, |stem| {
+            ids.contains(stem.split_once('_').map_or(stem, |(id, _)| id))
+        }) {
+            size.file(&p);
+        }
+    }
+    let bytes = size.bytes;
     Ok(Summary {
         images: n("SELECT COUNT(*) FROM images WHERE dataset_id = ?1")?,
         labeled: n("SELECT COUNT(*) FROM images WHERE dataset_id = ?1 AND label_state <> 'none'")?,
@@ -166,6 +195,46 @@ pub fn delete_dataset(conn: &mut Connection, root: &Path, dataset_id: &str) -> A
         }
     }
     Ok(())
+}
+
+/// Bytes that go when files are deleted: regular files only, never through a symlink, and a file
+/// with several hardlinks (a set built with links) once.
+#[derive(Default)]
+struct Size {
+    bytes: u64,
+    #[cfg_attr(not(unix), allow(dead_code))]
+    seen: HashSet<(u64, u64)>,
+}
+
+impl Size {
+    fn file(&mut self, p: &Path) {
+        let Ok(m) = std::fs::symlink_metadata(p) else {
+            return;
+        };
+        if !m.is_file() {
+            return;
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            if m.nlink() > 1 && !self.seen.insert((m.dev(), m.ino())) {
+                return;
+            }
+        }
+        // shortcut: Windows counts each hardlink (no stable file id in std), over by a linked
+        // set's size; use the file index once it is stable.
+        self.bytes += m.len();
+    }
+
+    fn tree(&mut self, dir: &Path) {
+        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            match e.file_type() {
+                Ok(t) if t.is_dir() => self.tree(&e.path()),
+                Ok(t) if t.is_file() => self.file(&e.path()),
+                _ => {}
+            }
+        }
+    }
 }
 
 /// `media/<dataset>/` when it is a real folder inside the workspace and no shared one.
@@ -362,10 +431,17 @@ fn restore(root: &Path, dir: &Path) -> bool {
 /// The image's files in a built set folder: `<split>/<id>.<ext>` and `<split>/<id>_<tile>.<ext>`
 /// under `images/` and `labels/`, none of them reached through a symlink.
 fn set_files(root: &Path, set_id: &str, image_id: &str) -> Vec<PathBuf> {
+    let tile = format!("{image_id}_");
+    set_files_by(root, set_id, |stem| {
+        stem == image_id || stem.starts_with(&tile)
+    })
+}
+
+/// Files in a built set folder whose name before the first `.` passes `owns`.
+fn set_files_by(root: &Path, set_id: &str, owns: impl Fn(&str) -> bool) -> Vec<PathBuf> {
     if !one_part(set_id) {
         return Vec::new();
     }
-    let tile = format!("{image_id}_");
     let mut out = Vec::new();
     for kind in ["images", "labels"] {
         let Ok(splits) =
@@ -390,7 +466,7 @@ fn set_files(root: &Path, set_id: &str, image_id: &str) -> Vec<PathBuf> {
                     .to_str()
                     .and_then(|n| n.split('.').next())
                     .unwrap_or("");
-                if stem == image_id || stem.starts_with(&tile) {
+                if owns(stem) {
                     out.push(e.path());
                 }
             }
@@ -610,13 +686,36 @@ mod tests {
         let s = set(&e, None);
         files::build(&e.root(), &e.db, &s, true, &fake_tiler).unwrap();
         hide_with_video(&e);
-        assert_eq!(
-            summary(&e.db.lock().unwrap(), &e.root(), &e.ds)
+        // A thumbnail, and a set image hardlinked to its media file (counted once, H14 4).
+        let thumbs = e.root().join(THUMBS_DIR);
+        std::fs::create_dir_all(&thumbs).unwrap();
+        std::fs::write(thumbs.join("a.jpg"), "thumb").unwrap();
+        let linked = e
+            .root()
+            .join(files::DIR)
+            .join(&s)
+            .join("images/train/a_x.png");
+        std::fs::create_dir_all(linked.parent().unwrap()).unwrap();
+        let file: String =
+            e.db.lock()
                 .unwrap()
-                .sets,
-            1
-        );
+                .query_row("SELECT file FROM images WHERE id = 'a'", [], |r| r.get(0))
+                .unwrap();
+        std::fs::hard_link(e.root().join(file), &linked).unwrap();
+        let on_disk = || {
+            let mut z = Size::default();
+            for d in [MEDIA_DIR, THUMBS_DIR, files::DIR] {
+                z.tree(&e.root().join(d));
+            }
+            z.bytes
+        };
+        let before = on_disk();
+        let sum = summary(&e.db.lock().unwrap(), &e.root(), &e.ds).unwrap();
+        assert_eq!(sum.sets, 1);
         del_ds(&e).unwrap();
+        // The alert's bytes are what the deletion frees.
+        assert_eq!(sum.bytes, before - on_disk());
+        assert!(!linked.exists() && !thumbs.join("a.jpg").exists());
         assert_eq!(count(&e, "SELECT COUNT(*) FROM images"), 0);
         assert_eq!(count(&e, "SELECT COUNT(*) FROM training_sets"), 1);
         assert_eq!(count(&e, "SELECT COUNT(*) FROM training_set_images"), 0);
