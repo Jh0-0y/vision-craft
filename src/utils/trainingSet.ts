@@ -146,14 +146,23 @@ export function overlapAlong(
   return Math.max(0, ...near.map((v) => size - Math.abs(start - v)));
 }
 
-/** Overlap for one 1920×1080 photo (H13, 대표님 640 → 200 · 4×2): each side that needs tiles gets
- * the overlap `fitStride` fits it with exactly, and the smaller one is used — the larger would add
- * a line on the other side. 0 when the tile covers the whole photo. */
+/** Overlap for one 1920×1080 photo (H17, 대표님 640 → 200 · 4×2): each side that needs tiles takes
+ * the fewest lines (from 2) whose exact-fit overlap is 20 % … half the tile, and the smaller of the
+ * two sides is used — the larger would add a line on the other side. When no side has such a line
+ * count (1024) it falls back to H13's fit (`fitStride`). 0 when the tile covers the whole photo. */
 export function fitOverlap(size: number, w = 1920, h = 1080) {
-  const fits = [w, h]
-    .filter((side) => side > size)
-    .map((side) => size - fitStride(size, side));
-  return fits.length ? Math.min(...fits) : 0;
+  const sides = [w, h].filter((side) => side > size);
+  if (!sides.length) return 0;
+  const fits = sides.flatMap((side) => {
+    for (let n = 2; (n * size - side) / (n - 1) <= size / 2; n++) {
+      const o = (n * size - side) / (n - 1);
+      if (o >= size * 0.2) return [Math.floor(o)];
+    }
+    return [];
+  });
+  return Math.min(
+    ...(fits.length ? fits : sides.map((side) => size - fitStride(size, side))),
+  );
 }
 
 /** Stride that fits `side` (1920 on the sheet) exactly: as many tiles as the suggested stride

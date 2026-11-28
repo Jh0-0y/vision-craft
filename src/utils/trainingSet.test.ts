@@ -224,17 +224,21 @@ test("tile fields elsewhere: overlap rule, start value and the share Rust gets",
     [512, 255],
   ])
     assert.equal(rust(size, overlapShare(size, px)), size - px);
-  // H13 (대표님): one 1920×1080 photo at 640 → overlap 200, 4 × 2 = 8 tiles. Each side's exact
-  // fit (across 213, down 200), the smaller one; 213 would make 3 lines down.
+  // H17 (대표님 Q59, PM table): one 1920×1080 photo; per side the fewest lines whose exact-fit
+  // overlap is 20 % … half the tile, the smaller side. 640 → 200, 4 × 2 = 8 tiles (213 across
+  // would make 3 lines down); 544 no longer fits with 8px. 1024 has none and keeps H13's 128.
   for (const [size, px, x, y] of [
     [320, 66, 8, 4],
-    [448, 132, 6, 3],
-    [544, 8, 4, 2],
-    [576, 72, 4, 2],
+    [416, 84, 6, 3],
+    [512, 160, 5, 3],
+    [544, 200, 5, 3],
+    [608, 136, 4, 2],
     [640, 200, 4, 2],
-    [768, 192, 3, 2],
+    [704, 298, 4, 2],
+    [800, 240, 3, 2],
+    [896, 384, 3, 2],
+    [960, 480, 3, 2],
     [1024, 128, 2, 2],
-    [1088, 256, 2, 1],
     [1280, 640, 2, 1],
   ]) {
     assert.equal(fitOverlap(size), px, `${size}`);
@@ -246,7 +250,7 @@ test("tile fields elsewhere: overlap rule, start value and the share Rust gets",
   }
   assert.deepEqual(tileAxes(1920, 1080, 640, 640 - 213), { x: 4, y: 3 });
   assert.equal(fitOverlap(1920), 0);
-  // Fit 1920px stays within half the tile: 1024 fits with 1 step (0, 896), not 2 (576px).
+  // No side fits 20 % … half: H13's fit, within half the tile (1024: 1 step, not 2 at 576px).
   assert.equal(fitOverlap(1024), 128);
   assert.equal(fitOverlap(992), 64);
   assert.equal(fitOverlap(1280), 640);
