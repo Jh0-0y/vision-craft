@@ -1,0 +1,418 @@
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+
+import { setUsageWatch } from "@/domain/monitor/apis/monitor";
+import type {
+  JobKind,
+  MonitorJob,
+  Tick,
+  Usage,
+} from "@/domain/monitor/apis/monitor.dto";
+import styles from "@/domain/monitor/components/JobChip.module.css";
+import { useMonitor } from "@/domain/monitor/queries/monitor";
+import Button, { IconButton } from "@/shared/components/ui/Button";
+import { ProgressBar } from "@/shared/components/ui/Feedback";
+import Icon, { type IconName } from "@/shared/components/ui/Icon";
+import { useI18n } from "@/shared/providers/i18n/I18nProvider";
+import { useStore } from "@/shared/store/rootStore";
+import {
+  elapsed,
+  fraction,
+  gib,
+  memPct,
+  pct,
+  warnToAnnounce,
+} from "@/utils/monitor";
+
+const KIND_ICON: Record<JobKind, IconName> = {
+  train: "chart-line",
+  val: "scan-eye",
+  autolabel: "wand",
+  infer: "scan-eye",
+};
+
+type T = ReturnType<typeof useI18n>["t"]["monitor"];
+
+const count = (j: MonitorJob) =>
+  j.done !== null && j.total !== null ? `${j.done}/${j.total}` : null;
+
+/** "에포크 12/100", "준비 중" or "멈추는 중…". */
+function stepText(m: T, j: MonitorJob) {
+  if (j.stopping) return m.stopping;
+  if (j.done === null || j.total === null) return m.preparing;
+  return m.units[j.unit](j.done, j.total);
+}
+
+/** "지금 도는 작업" (H16, D2): a chip next to the bell (macOS) or a row above Settings
+ * (Windows, `side`), a gauge button with no job. Either opens the job and usage popover. */
+export default function JobChip({
+  side = false,
+  onOpenJob,
+  onStopJob,
+}: Readonly<{
+  side?: boolean;
+  onOpenJob: (j: MonitorJob) => void;
+  onStopJob: (j: MonitorJob) => void;
+}>) {
+  const { t } = useI18n();
+  const m = t.monitor;
+  const tick = useMonitor();
+  const notify = useStore((s) => s.notify);
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const announced = useRef(new Set<string>());
+  const { job, usage, warn } = tick;
+
+  // With no job, usage is read only while the popover is open.
+  useEffect(() => {
+    void setUsageWatch(open);
+  }, [open]);
+  useEffect(() => () => void setUsageWatch(false), []);
+
+  // D2 ⑤: toast and inbox once per job, no OS notification.
+  const onWarn = useEffectEvent(() => {
+    const id = warnToAnnounce(warn, job, announced.current);
+    if (!id || !job) return;
+    announced.current.add(id);
+    notify(
+      {
+        tone: "warn",
+        title: m.warnTitle,
+        text: m.warnText(job.kind === "train"),
+      },
+      { os: false },
+    );
+  });
+  const jobId = job?.id;
+  useEffect(() => {
+    if (warn) onWarn();
+  }, [warn, jobId]);
+
+  const close = (refocus: boolean) => {
+    setOpen(false);
+    if (refocus) box.current?.querySelector("button")?.focus();
+  };
+
+  // A press outside closes it, like the bell's.
+  useEffect(() => {
+    if (!open) return;
+    const down = (e: PointerEvent) => {
+      if (!box.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", down);
+    return () => document.removeEventListener("pointerdown", down);
+  }, [open]);
+
+  const mem = memPct(usage);
+  const name = job ? m.kinds[job.kind] : m.usageTitle;
+  const label = job
+    ? m.chipLabel(name, job.stopping ? m.stopping : count(job), mem)
+    : m.usageTitle;
+  const toggle = () => setOpen((o) => !o);
+
+  let face;
+  if (!job) {
+    face = (
+      <IconButton
+        icon="gauge"
+        label={m.usageTitle}
+        variant="bar"
+        pressed={open}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={toggle}
+      />
+    );
+  } else if (side) {
+    face = (
+      <button
+        type="button"
+        className={`${styles.row} ${warn ? styles.warn : ""}`}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-label={label}
+        onClick={toggle}
+      >
+        <Icon name={warn ? "alert-triangle" : KIND_ICON[job.kind]} size="sm" />
+        <span className={styles.rowName}>{m.running[job.kind]}</span>
+        <span>{job.stopping ? m.stopping : (count(job) ?? m.preparing)}</span>
+        {mem !== null && <span className={styles.rowMem}>{m.memory(mem)}</span>}
+        <span className={styles.rowBar}>
+          <ProgressBar value={fraction(job) * 100} max={100} label={name} />
+        </span>
+      </button>
+    );
+  } else {
+    face = (
+      <button
+        type="button"
+        className={`${styles.chip} ${warn ? styles.warn : ""} ${job.stopping ? styles.stopping : ""}`}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-label={label}
+        onClick={toggle}
+      >
+        {job.stopping ? (
+          <>
+            <span className={styles.spin} aria-hidden="true" />
+            <span className={styles.name}>{m.stopping}</span>
+          </>
+        ) : (
+          <>
+            <Icon
+              name={warn ? "alert-triangle" : KIND_ICON[job.kind]}
+              size="sm"
+            />
+            <span className={styles.name}>{name}</span>
+            {count(job) ? (
+              <span>{count(job)}</span>
+            ) : (
+              <span className={styles.mem}>{m.preparing}</span>
+            )}
+            {count(job) && mem !== null && (
+              <span className={styles.wide}>
+                <span className={styles.dot} aria-hidden="true" />
+                <span className={styles.mem}>{m.memory(mem)}</span>
+              </span>
+            )}
+            <span className={styles.bar} aria-hidden="true">
+              <i style={{ width: `${fraction(job) * 100}%` }} />
+            </span>
+          </>
+        )}
+      </button>
+    );
+  }
+
+  return (
+    <div
+      ref={box}
+      className={`${styles.box} ${job ? "" : styles.gauge} ${side ? (job ? styles.sideRow : styles.sideGauge) : ""}`}
+    >
+      {face}
+      {open && (
+        <Popover
+          tick={tick}
+          onClose={close}
+          onOpenJob={(j) => {
+            close(false);
+            onOpenJob(j);
+          }}
+          onStopJob={(j) => {
+            close(false);
+            onStopJob(j);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function Popover({
+  tick,
+  onClose,
+  onOpenJob,
+  onStopJob,
+}: Readonly<{
+  tick: Tick;
+  onClose: (refocus: boolean) => void;
+  onOpenJob: (j: MonitorJob) => void;
+  onStopJob: (j: MonitorJob) => void;
+}>) {
+  const { t } = useI18n();
+  const m = t.monitor;
+  const panel = useRef<HTMLDivElement>(null);
+  const first = useRef<HTMLButtonElement>(null);
+  const { job, usage, warn } = tick;
+
+  // Focus goes to Go to Job (or the panel); Tab stays inside; Esc closes back to the chip.
+  useEffect(() => {
+    (first.current ?? panel.current)?.focus();
+  }, []);
+  const onKey = (e: React.KeyboardEvent) => {
+    if (e.key === "Escape") {
+      e.stopPropagation();
+      onClose(true);
+      return;
+    }
+    if (e.key !== "Tab") return;
+    const items = [
+      ...(panel.current?.querySelectorAll<HTMLElement>("button") ?? []),
+    ];
+    if (items.length === 0) {
+      e.preventDefault();
+      return;
+    }
+    const at = items.indexOf(document.activeElement as HTMLElement);
+    const next = e.shiftKey
+      ? at <= 0
+        ? items.length - 1
+        : at - 1
+      : (at + 1) % items.length;
+    e.preventDefault();
+    items[next].focus();
+  };
+
+  return (
+    <div
+      ref={panel}
+      className={styles.pop}
+      role="dialog"
+      aria-label={m.popoverLabel}
+      tabIndex={-1}
+      onKeyDown={onKey}
+    >
+      <div className={styles.head}>
+        {job ? (
+          <>
+            <div className={styles.headTop}>
+              <Icon name={KIND_ICON[job.kind]} size="sm" />
+              {m.running[job.kind]}
+              <span className={styles.step}>{stepText(m, job)}</span>
+            </div>
+            <div className={styles.sub}>
+              {m.elapsed(elapsed(job.elapsedSecs))}
+            </div>
+            <div className={`${styles.headBar} ${warn ? styles.warnBar : ""}`}>
+              <ProgressBar
+                value={fraction(job) * 100}
+                max={100}
+                label={m.running[job.kind]}
+              />
+            </div>
+          </>
+        ) : (
+          <>
+            <div className={styles.headTop}>
+              <Icon name="gauge" size="sm" />
+              {m.usageTitle}
+            </div>
+            <div className={styles.empty}>{m.noJob}</div>
+          </>
+        )}
+      </div>
+      <Rows usage={usage} warn={warn} />
+      {warn && (
+        <div className={styles.warnLine}>
+          <Icon name="alert-triangle" size="sm" />
+          <span>
+            <b>{m.warnTitle}.</b> {m.warnText(job?.kind === "train")}
+          </span>
+        </div>
+      )}
+      <div className={styles.foot}>
+        <span className={styles.cap}>{m.every}</span>
+        {job && (
+          <>
+            <Button ref={first} onClick={() => onOpenJob(job)}>
+              {m.goToJob}
+              <Icon name="arrow-right" size="sm" />
+            </Button>
+            <Button
+              variant="danger"
+              disabled={job.stopping}
+              onClick={() => onStopJob(job)}
+            >
+              {m.stop}
+            </Button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Rows({
+  usage,
+  warn,
+}: Readonly<{ usage: Usage | null; warn: boolean }>) {
+  const { t } = useI18n();
+  const m = t.monitor;
+  if (!usage) {
+    return (
+      <div className={styles.rows}>
+        {(["cpu", "memory", "gpu"] as const).map((k) => (
+          <Row key={k} icon={k} name={m[k === "memory" ? "mem" : k]} />
+        ))}
+      </div>
+    );
+  }
+  const { cpu, memUsed, memTotal, gpu, gpuMemUsed, gpuMemTotal } = usage;
+  if (cpu === null && memUsed === null && gpu === null) {
+    return (
+      <div className={styles.rows}>
+        <span className={styles.note}>{m.unreadable}</span>
+      </div>
+    );
+  }
+  const mp = pct(memUsed, memTotal);
+  const gp = pct(gpuMemUsed, gpuMemTotal);
+  return (
+    <div className={styles.rows}>
+      {cpu !== null && (
+        <Row icon="cpu" name={m.cpu} value={Math.round(cpu)}>
+          {Math.round(cpu)}%
+        </Row>
+      )}
+      {mp !== null && memUsed !== null && memTotal !== null && (
+        <Row icon="memory" name={m.mem} value={mp} warn={warn}>
+          {gib(memUsed)} / {gib(memTotal)} GB <small>{mp}%</small>
+        </Row>
+      )}
+      {gpu !== null ? (
+        <>
+          <Row icon="gpu" name={m.gpu} value={Math.round(gpu)}>
+            {Math.round(gpu)}%
+          </Row>
+          {usage.unified ? (
+            <span className={styles.note}>{m.unified}</span>
+          ) : (
+            gp !== null &&
+            gpuMemUsed !== null &&
+            gpuMemTotal !== null && (
+              <Row icon="gpu" name={m.gpuMem} value={gp}>
+                {gib(gpuMemUsed)} / {gib(gpuMemTotal)} GB <small>{gp}%</small>
+              </Row>
+            )
+          )}
+        </>
+      ) : (
+        <span className={styles.note}>{m.noGpu}</span>
+      )}
+    </div>
+  );
+}
+
+/** One usage line; no `value` = still reading (grey bar, "읽는 중…"). */
+function Row({
+  icon,
+  name,
+  value,
+  warn = false,
+  children,
+}: Readonly<{
+  icon: IconName;
+  name: string;
+  value?: number;
+  warn?: boolean;
+  children?: React.ReactNode;
+}>) {
+  const { t } = useI18n();
+  return (
+    <>
+      <Icon name={icon} size="sm" />
+      <span>{name}</span>
+      {value === undefined ? (
+        <span className={styles.skel} />
+      ) : (
+        <span className={`${styles.meter} ${warn ? styles.warnBar : ""}`}>
+          <i style={{ width: `${Math.min(100, value)}%` }} />
+        </span>
+      )}
+      <span
+        className={`${styles.value} ${value === undefined ? styles.muted : ""} ${warn ? styles.warnValue : ""}`}
+      >
+        {value === undefined ? t.monitor.reading : children}
+      </span>
+    </>
+  );
+}

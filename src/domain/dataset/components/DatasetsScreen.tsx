@@ -90,6 +90,14 @@ import ErrorAlert from "@/shared/components/error/ErrorAlert";
 import Icon, { type IconName } from "@/shared/components/ui/Icon";
 import { NotificationBell } from "@/shared/components/ui/NotificationCenter";
 import TitleBar from "@/shared/components/ui/TitleBar";
+import JobChip from "@/domain/monitor/components/JobChip";
+import { useMonitor } from "@/domain/monitor/queries/monitor";
+import {
+  type MonitorJob,
+  OPEN_JOB_EVENT,
+  STOP_JOB_EVENT,
+} from "@/domain/monitor/apis/monitor.dto";
+import { stopJob } from "@/domain/training/apis/training";
 import useMenuEvent, { MENU } from "@/shared/hooks/useMenuEvent";
 import useNotifyOnce from "@/shared/hooks/useNotifyOnce";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
@@ -103,6 +111,7 @@ import call from "@/shared/api";
 import { formatBytes } from "@/utils/bytes";
 import { errorMessage } from "@/utils/errorMessage";
 
+import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 
@@ -336,6 +345,52 @@ export default function DatasetsScreen({
     setPage("datasets");
     setTab("train");
   };
+  // H16 job chip and tray: go to the running job, or ask to stop it the way its screen does.
+  const monitor = useMonitor();
+  const [trainStopAsked, setTrainStopAsked] = useState(false);
+  const [autolabelStopAsked, setAutolabelStopAsked] = useState(false);
+  const openJob = (j: MonitorJob) => {
+    setPage("datasets");
+    if (j.kind === "train") {
+      const run = runs.find((r) => r.id === j.id);
+      openTraining(allSets.find((i) => i.set.id === run?.setId)?.set.datasetId);
+      setRunOpen(j.id);
+    } else if (j.kind === "val") {
+      setTab(validation.live?.source === "compare" ? "compare" : "val");
+    } else if (j.kind === "autolabel") {
+      const id = autolabel.live?.datasetId;
+      if (id) setSelectedId(id);
+      setTab("images");
+    } else {
+      setTab("infer");
+    }
+  };
+  const askStopJob = (j: MonitorJob) => {
+    if (j.kind === "train") {
+      openJob(j);
+      setTrainStopAsked(true);
+    } else if (j.kind === "autolabel") {
+      setAutolabelStopAsked(true);
+    } else if (j.kind === "val") {
+      void (validation.live?.source === "compare"
+        ? compare.stop()
+        : validation.stop());
+    } else {
+      // Inference stops without asking, as on its screen (H16 decision ③).
+      void stopJob();
+    }
+  };
+  const onTrayJob = useEffectEvent((stop: boolean) => {
+    if (monitor.job) (stop ? askStopJob : openJob)(monitor.job);
+  });
+  useEffect(() => {
+    const a = listen(OPEN_JOB_EVENT, () => onTrayJob(false));
+    const b = listen(STOP_JOB_EVENT, () => onTrayJob(true));
+    return () => {
+      void a.then((f) => f());
+      void b.then((f) => f());
+    };
+  }, []);
   useRunEndNotes(runs, (r) =>
     openTraining(allSets.find((i) => i.set.id === r.setId)?.set.datasetId),
   );
@@ -539,6 +594,7 @@ export default function DatasetsScreen({
           )
         }
       >
+        {!isWindows && <JobChip onOpenJob={openJob} onStopJob={askStopJob} />}
         {!isWindows && <NotificationBell />}
       </TitleBar>
       <div className={styles.row}>
@@ -587,6 +643,9 @@ export default function DatasetsScreen({
             ))}
           </nav>
           <div className={styles.sideBottom}>
+            {isWindows && monitor.job && (
+              <JobChip side onOpenJob={openJob} onStopJob={askStopJob} />
+            )}
             <div className={styles.footRow}>
               <button
                 type="button"
@@ -596,6 +655,9 @@ export default function DatasetsScreen({
                 <Icon name="settings" size="sm" />
                 <span className={styles.label}>{t.shell.settings}</span>
               </button>
+              {isWindows && !monitor.job && (
+                <JobChip side onOpenJob={openJob} onStopJob={askStopJob} />
+              )}
               {isWindows && <NotificationBell side />}
             </div>
           </div>
@@ -617,6 +679,8 @@ export default function DatasetsScreen({
                 live={autolabel.live}
                 onStop={() => void autolabel.stop()}
                 onClose={autolabel.clear}
+                stopAsked={autolabelStopAsked}
+                onStopAsked={() => setAutolabelStopAsked(false)}
               />
             )}
           {!(
@@ -669,6 +733,8 @@ export default function DatasetsScreen({
                 askAutolabel(selected.id);
               }}
               initialRun={runOpen}
+              stopAsked={trainStopAsked}
+              onStopAsked={() => setTrainStopAsked(false)}
               onOpenModel={(m) => {
                 setModelOpen(m.id);
                 setTab("models");

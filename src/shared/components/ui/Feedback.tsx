@@ -61,6 +61,7 @@ const TOAST_ICON = {
   ok: "check-circle",
   err: "alert-circle",
   info: "info",
+  warn: "alert-triangle",
 } as const;
 
 /** Card in the `Toaster` stack. The close X is always there when `onClose` is given.
@@ -74,7 +75,7 @@ export function Toast({
   ms,
   onClose,
 }: Readonly<{
-  tone?: "ok" | "err" | "info";
+  tone?: "ok" | "err" | "info" | "warn";
   title: ReactNode;
   text?: ReactNode;
   actions?: ReactNode;

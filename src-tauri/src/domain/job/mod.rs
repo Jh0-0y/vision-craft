@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// One protocol line, newline excluded.
 pub const MAX_LINE: usize = 1 << 20;
@@ -120,6 +120,8 @@ impl Ending {
 pub struct Runner {
     cur: Arc<Mutex<Option<Arc<Live>>>>,
     grace: fn(Option<Duration>) -> Option<Duration>,
+    /// Bumped when a job starts, is asked to stop or ends; see [`Runner::wait_change`].
+    changed: Arc<(Mutex<u64>, Condvar)>,
 }
 
 impl Default for Runner {
@@ -127,8 +129,25 @@ impl Default for Runner {
         Self {
             cur: Arc::default(),
             grace: kill_after,
+            changed: Arc::default(),
         }
     }
+}
+
+/// The running job as the job chip and tray show it (H16).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Snapshot {
+    pub kind: String,
+    pub id: String,
+    /// Every `progress` line so far merged (newer keys win), `None` before the first.
+    pub progress: Option<serde_json::Map<String, serde_json::Value>>,
+    pub stopping: bool,
+    pub elapsed: Duration,
+}
+
+fn bump(changed: &(Mutex<u64>, Condvar)) {
+    *changed.0.lock().unwrap() += 1;
+    changed.1.notify_all();
 }
 
 struct Live {
@@ -147,6 +166,8 @@ struct Live {
     /// Set after the final status callback returned.
     finished: (Mutex<bool>, Condvar),
     kind: String,
+    started: Instant,
+    last_progress: Arc<Mutex<Option<serde_json::Map<String, serde_json::Value>>>>,
 }
 
 impl Live {
@@ -216,6 +237,19 @@ impl Runner {
             .and_then(|k| k.as_str())
             .unwrap_or("")
             .to_owned();
+        let last_progress = Arc::new(Mutex::new(None));
+        let on_event = {
+            let last = last_progress.clone();
+            move |e: Event| {
+                if let Event::Progress(m) = &e {
+                    // Merged: a training epoch-end line has no `epochs`, the batch lines do.
+                    let mut last = last.lock().unwrap();
+                    let last: &mut serde_json::Map<_, _> = last.get_or_insert_default();
+                    last.extend(m.iter().map(|(k, v)| (k.clone(), v.clone())));
+                }
+                on_event(e)
+            }
+        };
         let live = Arc::new(Live {
             stdin: Mutex::new(child.stdin.take()),
             child: Mutex::new(child),
@@ -229,11 +263,14 @@ impl Runner {
             exited: Arc::default(),
             finished: (Mutex::new(false), Condvar::new()),
             kind,
+            started: Instant::now(),
+            last_progress,
         });
         *cur = Some(live.clone());
+        bump(&self.changed);
         (live.on_event)(Event::Status(Status::Starting));
 
-        let slot = self.cur.clone();
+        let (slot, changed) = (self.cur.clone(), self.changed.clone());
         let (expect, start) = (spec.expect, spec.start);
         #[cfg(unix)]
         {
@@ -261,6 +298,7 @@ impl Runner {
             live.ended.1.notify_all();
             // Free the slot before the final status so a listener can start the next job.
             *slot.lock().unwrap() = None;
+            bump(&changed);
             (live.on_event)(Event::Status(status));
             *live.finished.0.lock().unwrap() = true;
             live.finished.1.notify_all();
@@ -276,6 +314,7 @@ impl Runner {
         if live.stop_requested.swap(true, Ordering::SeqCst) {
             return;
         }
+        bump(&self.changed);
         (live.on_event)(Event::Status(Status::Stopping));
         let Some(grace) = (self.grace)(live.longest_batch()) else {
             live.kill();
@@ -301,6 +340,32 @@ impl Runner {
     /// The running job's `kind` (`train`, `tile`, `hello`, …).
     pub fn kind(&self) -> Option<String> {
         self.cur.lock().unwrap().as_ref().map(|l| l.kind.clone())
+    }
+
+    pub fn snapshot(&self) -> Option<Snapshot> {
+        let cur = self.cur.lock().unwrap();
+        let live = cur.as_ref()?;
+        Some(Snapshot {
+            kind: live.kind.clone(),
+            id: live.id.clone(),
+            progress: live.last_progress.lock().unwrap().clone(),
+            stopping: live.stop_requested.load(Ordering::SeqCst),
+            elapsed: live.started.elapsed(),
+        })
+    }
+
+    /// Wakes [`Runner::wait_change`] callers without a job change.
+    pub fn poke(&self) {
+        bump(&self.changed);
+    }
+
+    /// Blocks until a job starts, is asked to stop or ends, or `timeout` passes. `seen` is
+    /// the count this caller saw last; the new count comes back.
+    pub fn wait_change(&self, seen: u64, timeout: Duration) -> u64 {
+        let (n, cv) = &*self.changed;
+        *cv.wait_timeout_while(n.lock().unwrap(), timeout, |n| *n == seen)
+            .unwrap()
+            .0
     }
 
     /// Blocks until the running job (if any) ended and its final status was reported.
@@ -544,6 +609,7 @@ pub(crate) mod tests {
         Runner {
             cur: Arc::default(),
             grace: |_| Some(Duration::from_millis(200)),
+            changed: Arc::default(),
         }
     }
 
@@ -871,12 +937,19 @@ case "$line" in *'"type":"stop"'*) echo '{"type":"done","job":"j","seq":2,"resul
             ),
         );
         assert_eq!(runner.kind().as_deref(), Some("hello"));
+        let seen = runner.wait_change(0, Duration::ZERO);
+        assert!(seen >= 1, "start bumps the change count");
         while !matches!(
             rx.recv_timeout(Duration::from_secs(10)).unwrap(),
             Event::Progress(_)
         ) {}
+        let snap = runner.snapshot().unwrap();
+        assert_eq!((snap.kind.as_str(), snap.stopping), ("hello", false));
+        assert!(snap.progress.is_some());
         runner.stop();
+        assert!(runner.wait_change(seen, Duration::from_secs(5)) > seen);
         runner.wait_idle();
+        assert_eq!(runner.snapshot(), None);
         // The final status was already sent when wait_idle returned.
         assert_eq!(
             rx.try_iter()

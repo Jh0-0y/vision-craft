@@ -94,6 +94,8 @@ export default function TrainingPage({
   onAutolabel,
   onOpenModel,
   initialRun,
+  stopAsked = false,
+  onStopAsked,
 }: Readonly<{
   session: string;
   dataset: Dataset;
@@ -123,8 +125,11 @@ export default function TrainingPage({
   onOpenSets: () => void;
   onAutolabel: (m: Model) => void;
   onOpenModel: (m: Model) => void;
-  /** Opens on this run (Models' From link). */
+  /** Opens on this run (Models' From link, the job chip's Go to Job). */
   initialRun?: string | null;
+  /** The job chip's Stop… (H16): the stop confirmation opens; `onStopAsked` when it closes. */
+  stopAsked?: boolean;
+  onStopAsked?: () => void;
 }>) {
   const { t, locale } = useI18n();
   const r = t.runs;
@@ -141,12 +146,23 @@ export default function TrainingPage({
   const nameOf = (id: string) => r.runName(numbers.get(id) ?? 0);
   const nameOfModel = useModelName(session);
   const [selected, setSelected] = useState<string | null>(initialRun ?? null);
+  // A later Go to Job on this page moves to that run too.
+  const [shownRun, setShownRun] = useState(initialRun);
+  if (initialRun !== shownRun) {
+    setShownRun(initialRun);
+    if (initialRun) setSelected(initialRun);
+  }
   const [from, setFrom] = useState<Partial<NewRun>>({});
   const [again, setAgain] = useState<Run | null>(null);
   const [askEngine, setAskEngine] = useState<(() => void) | null>(null);
   const [askUpdate, setAskUpdate] = useState<(() => void) | null>(null);
   const [askBusy, setAskBusy] = useState<Pending | null>(null);
-  const [askStop, setAskStop] = useState(false);
+  const [askStopHere, setAskStopHere] = useState(false);
+  const askStop = askStopHere || stopAsked;
+  const setAskStop = (v: boolean) => {
+    setAskStopHere(v);
+    if (!v) onStopAsked?.();
+  };
   const [freeing, setFreeing] = useState(false);
 
   const running = allRuns.find((x) => x.state === "running");

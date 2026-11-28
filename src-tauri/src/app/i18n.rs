@@ -18,6 +18,26 @@ impl Labels {
 
 /// (id, English, Korean). Menu words follow UI-72·73 (native.md 1·3).
 pub(crate) const TEXTS: &[(&str, &str, &str)] = &[
+    // Tray: the running job (H16, D2-05/06).
+    ("job_train", "Training", "학습 중"),
+    ("job_val", "Validation", "검증 중"),
+    ("job_autolabel", "Auto-label", "오토라벨 중"),
+    ("job_infer", "Inference", "추론 중"),
+    ("unit_epoch", "Epoch", "에포크"),
+    ("unit_image", "Image", "장"),
+    ("unit_batch", "Batch", "배치"),
+    ("job_preparing", "Preparing", "준비 중"),
+    ("job_stopping", "Stopping…", "멈추는 중…"),
+    ("memory", "Memory", "메모리"),
+    ("usage_reading", "Reading…", "읽는 중…"),
+    ("open_job", "Open Job", "작업 화면 열기"),
+    ("stop_job", "Stop Job…", "작업 중지…"),
+    (
+        "mem_warn",
+        "⚠︎ Memory is almost full",
+        "⚠︎ 메모리가 거의 찼습니다",
+    ),
+    ("mem_warn_short", "Memory almost full", "메모리 거의 참"),
     // App menu (macOS) and Windows File's last part.
     ("about", "About VisionCraft", "VisionCraft에 관하여"),
     ("settings", "Settings…", "설정…"),

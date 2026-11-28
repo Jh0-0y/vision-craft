@@ -169,6 +169,10 @@
   color: var(--accent-text);
 }
 
+.ti.warn {
+  color: var(--warning);
+}
+
 .x {
   position: absolute;
   top: var(--space-2);

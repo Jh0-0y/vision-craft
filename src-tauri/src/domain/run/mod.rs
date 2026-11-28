@@ -760,6 +760,24 @@ mod tests {
         )
     }
 
+    #[test]
+    fn usage_keeps_the_peak_and_the_gpu_average_across_resumes() {
+        let t = ready();
+        let (id, _) = begin(&t, &new(&t, pre()));
+        assert_eq!(
+            (get(&t, &id).peak_mem_bytes, get(&t, &id).avg_gpu_pct),
+            (None, None)
+        );
+        let c = t.e.db.lock().unwrap();
+        repository::add_usage(&c, &id, Some(8), 120.0, 2).unwrap();
+        repository::add_usage(&c, &id, Some(5), 30.0, 1).unwrap();
+        repository::add_usage(&c, &id, None, 0.0, 0).unwrap();
+        assert_eq!(repository::usage(&c, &id).unwrap(), (Some(8), 150.0, 3));
+        drop(c);
+        let r = get(&t, &id);
+        assert_eq!((r.peak_mem_bytes, r.avg_gpu_pct), (Some(8), Some(50.0)));
+    }
+
     fn feed(t: &T, tr: &mut Tracker, evs: &[Event]) -> Option<RunState> {
         let c = t.e.db.lock().unwrap();
         evs.iter()

@@ -68,12 +68,14 @@ const ADDED = [
   "image-off",
   "images",
   "merge",
+  "memory",
   "mps",
   "package",
   "pointer",
   "repeat",
   "scan-eye",
   "stop",
+  "wand",
   "weight",
 ];
 

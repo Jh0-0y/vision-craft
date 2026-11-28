@@ -9,6 +9,7 @@ pub mod job;
 pub mod labeling;
 pub mod media;
 pub mod model_import;
+pub mod monitor;
 pub mod run;
 pub mod settings;
 pub mod training;

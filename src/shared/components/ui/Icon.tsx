@@ -80,6 +80,8 @@ export type IconName =
   | "file"
   | "file-text"
   | "gauge"
+  | "memory"
+  | "wand"
   | "history"
   | "list-checks"
   | "maximize"

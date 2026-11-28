@@ -4,8 +4,8 @@ mod shared;
 
 use app::state::AppState;
 use domain::{
-    components, dataset, engine, inference, job, labeling, media, model_import, run, settings,
-    training, validation, video, workspace,
+    components, dataset, engine, inference, job, labeling, media, model_import, monitor, run,
+    settings, training, validation, video, workspace,
 };
 use std::sync::{Mutex, RwLock};
 use tauri::Manager;
@@ -44,6 +44,7 @@ pub fn run() {
         .manage(dataset::commands::Imports::default())
         .manage(dataset::commands::Exports::default())
         .manage(job::Runner::default())
+        .manage(monitor::Monitor::default())
         .manage(video::commands::StagedVideos::default())
         .manage(inference::commands::PreparingVideo::default())
         .manage(inference::commands::SavedResult::default())
@@ -66,6 +67,7 @@ pub fn run() {
             app::window::build_all(app)?;
             app::tray::create(app.handle())?;
             app::updater::spawn_periodic(app.handle().clone());
+            monitor::spawn(app.handle().clone());
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -83,6 +85,8 @@ pub fn run() {
             app::updater::check_update,
             app::updater::get_update_status,
             app::updater::install_update_and_restart,
+            monitor::commands::get_monitor,
+            monitor::commands::set_usage_watch,
             settings::commands::get_greeting,
             settings::commands::get_theme,
             settings::commands::set_theme,

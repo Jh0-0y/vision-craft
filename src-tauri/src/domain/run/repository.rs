@@ -77,7 +77,8 @@ const RUN_COLS: &str = "id, set_id, start_weights, epochs, imgsz, batch, seed, d
       WHERE e.run_id = training_runs.id AND json_extract(e.metrics, '$.mAP50') IS NOT NULL
       ORDER BY 0.1 * json_extract(e.metrics, '$.mAP50')
              + 0.9 * COALESCE(json_extract(e.metrics, '$.\"mAP50-95\"'), 0) DESC, e.epoch DESC
-      LIMIT 1)";
+      LIMIT 1),
+    peak_mem_bytes, CASE WHEN gpu_samples > 0 THEN gpu_pct_sum / gpu_samples END";
 
 fn run_row(r: &Row) -> rusqlite::Result<Run> {
     Ok(Run {
@@ -105,6 +106,8 @@ fn run_row(r: &Row) -> rusqlite::Result<Run> {
             .unwrap_or_default(),
         best_map: r.get(19)?,
         has_best: false,
+        peak_mem_bytes: r.get(20)?,
+        avg_gpu_pct: r.get(21)?,
     })
 }
 
@@ -123,6 +126,44 @@ pub fn list(conn: &Connection) -> AppResult<Vec<Run>> {
         "SELECT {RUN_COLS} FROM training_runs ORDER BY created_at DESC, rowid DESC"
     ))?;
     Ok(st.query_map([], run_row)?.collect::<Result<_, _>>()?)
+}
+
+/// Adds one stretch of a run's resource samples (H16): the peak is the larger one, the GPU
+/// average takes the new samples in. `peak` is `None` when memory was never read.
+pub fn add_usage(
+    conn: &Connection,
+    id: &str,
+    peak: Option<u64>,
+    gpu_sum: f64,
+    gpu_samples: u32,
+) -> AppResult<()> {
+    conn.execute(
+        "UPDATE training_runs SET
+           peak_mem_bytes = CASE WHEN ?2 IS NULL THEN peak_mem_bytes
+                                 ELSE MAX(COALESCE(peak_mem_bytes, 0), ?2) END,
+           gpu_pct_sum = gpu_pct_sum + ?3, gpu_samples = gpu_samples + ?4
+         WHERE id = ?1",
+        params![id, peak.map(|p| p as i64), gpu_sum, gpu_samples],
+    )?;
+    Ok(())
+}
+
+/// A run's usage so far as [`add_usage`] keeps it: peak, GPU sum, GPU samples.
+pub fn usage(conn: &Connection, id: &str) -> AppResult<(Option<u64>, f64, u32)> {
+    Ok(conn
+        .query_row(
+            "SELECT peak_mem_bytes, gpu_pct_sum, gpu_samples FROM training_runs WHERE id = ?1",
+            [id],
+            |r| {
+                Ok((
+                    r.get::<_, Option<i64>>(0)?.map(|p| p as u64),
+                    r.get(1)?,
+                    r.get(2)?,
+                ))
+            },
+        )
+        .optional()?
+        .unwrap_or_default())
 }
 
 pub fn set_ultralytics(conn: &Connection, id: &str, version: &str) -> AppResult<()> {

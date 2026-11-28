@@ -118,7 +118,8 @@
 /* UI-42 summary */
 .rsum {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
   border: var(--border-width) solid var(--border);
   border-radius: var(--radius-lg);
 }

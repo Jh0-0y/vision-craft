@@ -2052,6 +2052,59 @@ export const en = {
     valDone: "Scores measured",
     valFailed: "Could not measure scores",
   },
+  monitor: {
+    kinds: {
+      train: "Training",
+      val: "Validation",
+      autolabel: "Auto-label",
+      infer: "Inference",
+    },
+    running: {
+      train: "Training",
+      val: "Validation",
+      autolabel: "Auto-label",
+      infer: "Inference",
+    },
+    units: {
+      epoch: (n: number, of: number) => `Epoch ${n}/${of}`,
+      image: (n: number, of: number) => `Image ${n}/${of}`,
+      batch: (n: number, of: number) => `Batch ${n}/${of}`,
+    },
+    memory: (p: number) => `Memory ${p}%`,
+    preparing: "Preparing",
+    stopping: "Stopping…",
+    elapsed: (t: string) => `${t} elapsed`,
+    chipLabel: (kind: string, count: string | null, mem: number | null) =>
+      [
+        count ? `${kind} ${count}` : kind,
+        mem === null ? null : `Memory ${mem}%`,
+      ]
+        .filter(Boolean)
+        .join(", "),
+    popoverLabel: "Job and resource usage",
+    usageTitle: "Resource Usage",
+    noJob:
+      "No job is running. Progress shows here when you start training, inference or auto-label.",
+    cpu: "CPU",
+    mem: "Memory",
+    gpu: "GPU",
+    gpuMem: "GPU Memory",
+    every: "Updates every 2 seconds",
+    reading: "Reading…",
+    unified:
+      "On Apple silicon the GPU shares memory. GPU memory is included above.",
+    noGpu: "GPU usage isn't available on this device.",
+    unreadable: "Can't read resource usage.",
+    goToJob: "Go to Job",
+    stop: "Stop…",
+    warnTitle: "Memory is almost full",
+    warnText: (train: boolean) =>
+      `${train ? "Training" : "The job"} may slow down or stop. Use a smaller Batch next time.`,
+    peakMem: "Peak Memory",
+    avgGpu: "Avg GPU Usage",
+    wholeRun: "Whole run",
+    soFar: "So far",
+  },
   shell: {
     nav: "Sections",
     groups: { data: "Data", train: "Train", evaluate: "Evaluate", use: "Use" },

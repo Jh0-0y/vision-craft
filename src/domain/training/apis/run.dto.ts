@@ -71,6 +71,10 @@ export interface Run {
   bestMap: number | null;
   /** Stopped or cut with best.pt on disk: inference can use it as `run:<id>`. */
   hasBest: boolean;
+  /** H16: highest memory in use while it trained (bytes), null = not read. */
+  peakMemBytes: number | null;
+  /** H16: mean GPU usage %, null = not read. */
+  avgGpuPct: number | null;
 }
 
 export interface Model {

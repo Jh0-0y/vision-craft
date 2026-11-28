@@ -42,8 +42,12 @@ zip = { version = "=4.6.1", default-features = false, features = ["deflate-flate
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+# H16 GPU usage (IOKit); already in Cargo.lock through tauri.
+[target.'cfg(target_os = "macos")'.dependencies]
+core-foundation = "0.10"
+
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_JobObjects", "Win32_Storage_FileSystem"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_JobObjects", "Win32_Storage_FileSystem", "Win32_System_SystemInformation", "Win32_System_Threading"] }
 # Loads nvml.dll at run time; no NVIDIA driver just means "no GPU".
 nvml-wrapper = "0.11"
 

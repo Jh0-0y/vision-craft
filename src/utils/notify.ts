@@ -1,6 +1,6 @@
 /** Toasts and the notification center (P6, components.html Toast, UI 67~69). */
 
-export type Tone = "ok" | "err" | "info";
+export type Tone = "ok" | "err" | "info" | "warn";
 
 /** Toasts on screen at once; the oldest leaves first. */
 export const TOAST_LIMIT = 3;

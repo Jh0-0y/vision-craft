@@ -24,7 +24,16 @@ export function AutolabelBanner({
   live,
   onStop,
   onClose,
-}: Readonly<{ live: AutolabelLive; onStop: () => void; onClose: () => void }>) {
+  stopAsked = false,
+  onStopAsked,
+}: Readonly<{
+  live: AutolabelLive;
+  onStop: () => void;
+  onClose: () => void;
+  /** The job chip's Stop… (H16) opens the same confirmation; `onStopAsked` when it closes. */
+  stopAsked?: boolean;
+  onStopAsked?: () => void;
+}>) {
   const { t } = useI18n();
   const al = t.autolabel;
   if (live.end) {
@@ -49,16 +58,35 @@ export function AutolabelBanner({
       </Note>
     );
   }
-  return <Running live={live} onStop={onStop} />;
+  return (
+    <Running
+      live={live}
+      onStop={onStop}
+      stopAsked={stopAsked}
+      onStopAsked={onStopAsked}
+    />
+  );
 }
 
 function Running({
   live,
   onStop,
-}: Readonly<{ live: AutolabelLive; onStop: () => void }>) {
+  stopAsked,
+  onStopAsked,
+}: Readonly<{
+  live: AutolabelLive;
+  onStop: () => void;
+  stopAsked: boolean;
+  onStopAsked?: () => void;
+}>) {
   const { t } = useI18n();
   const al = t.autolabel;
-  const [asking, setAsking] = useState(false);
+  const [askingHere, setAskingHere] = useState(false);
+  const asking = askingHere || stopAsked;
+  const setAsking = (v: boolean) => {
+    setAskingHere(v);
+    if (!v) onStopAsked?.();
+  };
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 1000);

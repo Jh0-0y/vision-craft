@@ -1990,6 +1990,59 @@ export const ko: Dict = {
     valDone: "점수를 쟀습니다",
     valFailed: "점수를 재지 못했습니다",
   },
+  monitor: {
+    kinds: {
+      train: "학습",
+      val: "검증",
+      autolabel: "오토라벨",
+      infer: "추론",
+    },
+    running: {
+      train: "학습 중",
+      val: "검증 중",
+      autolabel: "오토라벨 중",
+      infer: "추론 중",
+    },
+    units: {
+      epoch: (n: number, of: number) => `에포크 ${n}/${of}`,
+      image: (n: number, of: number) => `장 ${n}/${of}`,
+      batch: (n: number, of: number) => `배치 ${n}/${of}`,
+    },
+    memory: (p: number) => `메모리 ${p}%`,
+    preparing: "준비 중",
+    stopping: "멈추는 중…",
+    elapsed: (t: string) => `${t} 지남`,
+    chipLabel: (kind: string, count: string | null, mem: number | null) =>
+      [
+        count ? `${kind} ${count}` : kind,
+        mem === null ? null : `메모리 ${mem}%`,
+      ]
+        .filter(Boolean)
+        .join(", "),
+    popoverLabel: "작업과 자원 사용량",
+    usageTitle: "자원 사용량",
+    noJob:
+      "지금 도는 작업이 없습니다. 학습·추론·오토라벨을 시작하면 진행이 여기에 보입니다.",
+    cpu: "CPU",
+    mem: "메모리",
+    gpu: "GPU",
+    gpuMem: "GPU 메모리",
+    every: "2초마다 새로 읽음",
+    reading: "읽는 중…",
+    unified:
+      "Apple 실리콘은 GPU가 메모리를 함께 씁니다. GPU 메모리는 위 메모리에 들어 있습니다.",
+    noGpu: "이 장비에서는 GPU 사용량을 볼 수 없습니다.",
+    unreadable: "자원 사용량을 읽을 수 없습니다.",
+    goToJob: "작업 화면으로",
+    stop: "중지…",
+    warnTitle: "메모리가 거의 찼습니다",
+    warnText: (train: boolean) =>
+      `${train ? "학습이" : "작업이"} 느려지거나 멈출 수 있습니다. 다음 학습에서는 Batch를 줄이세요.`,
+    peakMem: "최고 메모리",
+    avgGpu: "평균 GPU 사용률",
+    wholeRun: "이 런 전체",
+    soFar: "지금까지",
+  },
   shell: {
     nav: "구역",
     groups: { data: "데이터", train: "학습", evaluate: "평가", use: "사용" },

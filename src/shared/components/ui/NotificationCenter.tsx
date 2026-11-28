@@ -14,6 +14,7 @@ const TONE_ICON: Record<Tone, IconName> = {
   ok: "check-circle",
   err: "alert-circle",
   info: "info",
+  warn: "alert-triangle",
 };
 
 /** The toast stack at the bottom right of the main window (components.html Toast). */

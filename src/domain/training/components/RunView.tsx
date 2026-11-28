@@ -47,6 +47,7 @@ import {
   weightsOf,
   withLoss,
 } from "@/utils/trainingRun";
+import { gib } from "@/utils/monitor";
 
 type Tab = "metrics" | "perClass" | "plots" | "log" | "args";
 const TABS: Tab[] = ["metrics", "perClass", "plots", "log", "args"];
@@ -438,6 +439,21 @@ function Metrics({
               })}
             </small>
           </div>
+          {/* H16 (D2-07): a value never read leaves its cell out. */}
+          {run.peakMemBytes !== null && (
+            <div>
+              <span>{t.monitor.peakMem}</span>
+              <b className={styles.num}>{gib(run.peakMemBytes)} GB</b>
+              <small>{t.monitor.wholeRun}</small>
+            </div>
+          )}
+          {run.avgGpuPct !== null && (
+            <div>
+              <span>{t.monitor.avgGpu}</span>
+              <b className={styles.num}>{Math.round(run.avgGpuPct)}%</b>
+              <small>{t.monitor.wholeRun}</small>
+            </div>
+          )}
         </div>
       )}
       <div className={styles.charts}>

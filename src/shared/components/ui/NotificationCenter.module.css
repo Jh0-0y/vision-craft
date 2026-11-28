@@ -149,6 +149,11 @@
   color: var(--accent-text);
 }
 
+.ico.warn {
+  background: var(--warning-bg);
+  color: var(--warning);
+}
+
 .tx {
   display: grid;
   gap: var(--space-0h);

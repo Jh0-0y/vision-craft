@@ -103,6 +103,10 @@ pub struct Run {
     /// Stopped or cut with `weights/best.pt` on disk: inference can use it as `run:<id>`
     /// (H9). Only `list_training_runs` fills it.
     pub has_best: bool,
+    /// Highest system memory in use while it trained (H16), bytes; `None` = not read.
+    pub peak_mem_bytes: Option<i64>,
+    /// Mean GPU usage % over its samples; `None` = GPU not read.
+    pub avg_gpu_pct: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]

@@ -1,0 +1,404 @@
+/* H16 job chip, popover and Windows job row (D2-01~06). */
+
+.box {
+  position: relative;
+  display: flex;
+  flex: none;
+}
+
+/* macOS chip: 28 high, next to the bell (D2 ①②). */
+.chip {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1h);
+  height: var(--job-chip-height);
+  padding: 0 var(--space-2);
+  overflow: hidden;
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--type-label-size);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--fw-medium);
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.chip svg {
+  flex: none;
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  color: var(--accent-text);
+}
+
+.chip:hover {
+  background: var(--surface-hover);
+}
+
+.chip[aria-expanded="true"] {
+  background: var(--surface-active);
+}
+
+.chip:focus-visible,
+.row:focus-visible {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+.name {
+  max-width: var(--job-chip-name-max);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wide {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1h);
+}
+
+.dot {
+  flex: none;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: var(--text-muted);
+}
+
+.mem {
+  color: var(--text-muted);
+}
+
+/* 2px inside the bottom, 6 in from each side. */
+.bar {
+  position: absolute;
+  right: var(--space-1h);
+  bottom: var(--space-0h);
+  left: var(--space-1h);
+  height: var(--space-0h);
+  overflow: hidden;
+  border-radius: var(--radius-full);
+}
+
+.bar i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+}
+
+.chip.warn {
+  border-color: var(--warning);
+  background: var(--warning-bg);
+}
+
+.chip.warn svg,
+.chip.warn .mem {
+  color: var(--warning);
+}
+
+.chip.warn .bar i {
+  background: var(--warning);
+}
+
+.stopping {
+  color: var(--text-muted);
+}
+
+.spin {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--surface-active);
+  border-top-color: var(--text-muted);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* D2 ⑦: under 1180 (--job-chip-compact-below) the memory value goes. */
+@media (width < 1180px) {
+  .wide {
+    display: none;
+  }
+}
+
+/* Window not in front: no fill, icon and bar dimmed (D2-04). */
+:global(:root[data-inactive]) .chip {
+  background: transparent;
+}
+
+:global(:root[data-inactive]) .chip svg {
+  color: var(--text-muted);
+}
+
+:global(:root[data-inactive]) .chip .bar i {
+  background: var(--text-muted);
+}
+
+/* Gauge button: the bell's 32×28 with a 20 icon. */
+.gauge button {
+  width: var(--titlebar-button-width);
+  height: var(--titlebar-button-height);
+  padding: 0;
+  border-radius: var(--radius-md);
+}
+
+.gauge button svg {
+  width: var(--icon-md);
+  height: var(--icon-md);
+}
+
+/* Windows row above Settings (D2-06). */
+.sideRow {
+  display: block;
+  margin: 0 var(--space-2) var(--space-2);
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 16px 1fr auto;
+  align-items: center;
+  gap: 2px var(--space-2);
+  width: 100%;
+  padding: var(--space-2);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--type-label-size);
+  font-variant-numeric: tabular-nums;
+  line-height: 16px;
+  text-align: left;
+}
+
+.row svg {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  color: var(--accent-text);
+}
+
+.row[aria-expanded="true"] {
+  background: var(--surface-active);
+}
+
+.rowName {
+  overflow: hidden;
+  font-weight: var(--fw-semibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rowMem {
+  grid-column: 2 / 4;
+  color: var(--text-muted);
+}
+
+.rowBar {
+  display: flex;
+  grid-column: 1 / 4;
+  margin-top: var(--space-1);
+}
+
+.row.warn {
+  border-color: var(--warning);
+  background: var(--warning-bg);
+}
+
+.row.warn svg,
+.row.warn .rowMem {
+  color: var(--warning);
+}
+
+.row.warn .rowBar i {
+  background: var(--warning);
+}
+
+/* Popover: 360 wide, 4 under the bar, right edge on the bar's 12 padding (D2-02). */
+.pop {
+  position: absolute;
+  top: calc(
+    100% + (var(--titlebar-height) - var(--job-chip-height)) / 2 +
+      var(--space-1)
+  );
+  right: 0;
+  z-index: var(--z-popover);
+  width: var(--job-popover-width);
+  border-radius: var(--radius-lg);
+  outline: var(--border-width) solid var(--border);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+  color: var(--text);
+  font-size: var(--type-body-size);
+  font-weight: var(--fw-regular);
+  text-align: left;
+  white-space: normal;
+}
+
+.pop:focus {
+  outline: var(--border-width) solid var(--border);
+}
+
+/* Windows: out of the sidebar's right side, its bottom on the row's bottom. */
+.sideRow > .pop {
+  top: auto;
+  right: auto;
+  bottom: 0;
+  left: calc(100% + var(--space-2) + var(--space-1));
+}
+
+/* Windows with no job: up from the gauge next to the bell, like the inbox. */
+.sideGauge > .pop {
+  top: auto;
+  right: auto;
+  bottom: calc(100% + var(--space-1));
+  left: 0;
+}
+
+.head {
+  padding: var(--space-3) var(--space-4);
+  border-bottom: var(--border-width) solid var(--border);
+}
+
+.headTop {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: var(--fw-semibold);
+}
+
+.headTop svg {
+  flex: none;
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  color: var(--accent-text);
+}
+
+.step {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--fw-medium);
+}
+
+.sub,
+.empty {
+  margin-top: var(--space-0h);
+  color: var(--text-muted);
+  font-size: var(--type-caption-size);
+  line-height: 16px;
+}
+
+.headBar {
+  display: flex;
+  margin-top: var(--space-2);
+}
+
+.rows {
+  display: grid;
+  grid-template-columns: 20px 84px 1fr auto;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-3) var(--space-4);
+}
+
+.rows > svg {
+  display: block;
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  color: var(--text-muted);
+}
+
+.meter {
+  height: var(--job-meter-height);
+  overflow: hidden;
+  border-radius: var(--radius-full);
+  background: var(--surface-active);
+}
+
+.meter i {
+  display: block;
+  height: 100%;
+  border-radius: var(--radius-full);
+  background: var(--accent);
+}
+
+.warnBar i {
+  background: var(--warning);
+}
+
+.skel {
+  height: 10px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-active);
+}
+
+.value {
+  min-width: 92px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.value small {
+  color: var(--text-muted);
+  font-size: var(--type-caption-size);
+}
+
+.muted {
+  color: var(--text-muted);
+}
+
+.warnValue {
+  color: var(--warning);
+  font-weight: var(--fw-semibold);
+}
+
+.note {
+  grid-column: 1 / -1;
+  color: var(--text-muted);
+  font-size: var(--type-caption-size);
+  line-height: 16px;
+}
+
+.warnLine {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: 0 var(--space-4) var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--warning-bg);
+  color: var(--warning);
+  line-height: 18px;
+}
+
+.warnLine svg {
+  flex: none;
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  margin-top: 1px;
+}
+
+.warnLine b {
+  font-weight: var(--fw-semibold);
+}
+
+.foot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-top: var(--border-width) solid var(--border);
+}
+
+.cap {
+  margin-right: auto;
+  color: var(--text-muted);
+  font-size: var(--type-caption-size);
+}
