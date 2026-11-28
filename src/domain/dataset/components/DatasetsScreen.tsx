@@ -349,6 +349,11 @@ export default function DatasetsScreen({
   const monitor = useMonitor();
   const [trainStopAsked, setTrainStopAsked] = useState(false);
   const [autolabelStopAsked, setAutolabelStopAsked] = useState(false);
+  // A job that ends with its stop confirmation open must not open the next job's.
+  if (!monitor.job && (trainStopAsked || autolabelStopAsked)) {
+    setTrainStopAsked(false);
+    setAutolabelStopAsked(false);
+  }
   const openJob = (j: MonitorJob) => {
     setPage("datasets");
     if (j.kind === "train") {

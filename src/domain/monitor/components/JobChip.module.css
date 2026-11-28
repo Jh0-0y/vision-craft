@@ -228,7 +228,8 @@
     100% + (var(--titlebar-height) - var(--job-chip-height)) / 2 +
       var(--space-1)
   );
-  right: 0;
+  /* The bell (and the gap before it) sits to the right of the chip. */
+  right: calc(-1 * (var(--titlebar-button-width) + var(--job-chip-gap)));
   z-index: var(--z-popover);
   width: var(--job-popover-width);
   border-radius: var(--radius-lg);

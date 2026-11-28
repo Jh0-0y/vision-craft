@@ -25,7 +25,8 @@ const EVERY: Duration = Duration::from_secs(2);
 /// Memory warning (H16, measured on an M2 16 GB, see the H16 report): used share of all memory.
 pub const WARN_USED_PCT: f64 = 90.0;
 /// macOS only: `kern.memorystatus_level`, the free share the kernel's memory pressure uses.
-pub const WARN_FREE_LEVEL: u32 = 15;
+/// Measured: swap grew 1.4 GB as it fell from 65 to 19–23 (used 78–88 %), so used % alone missed it.
+pub const WARN_FREE_LEVEL: u32 = 30;
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]

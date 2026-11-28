@@ -105,7 +105,11 @@ export default function JobChip({
   const mem = memPct(usage);
   const name = job ? m.kinds[job.kind] : m.usageTitle;
   const label = job
-    ? m.chipLabel(name, job.stopping ? m.stopping : count(job), mem)
+    ? m.chipLabel(
+        name,
+        job.stopping ? m.stopping : (count(job) ?? m.preparing),
+        mem,
+      )
     : m.usageTitle;
   const toggle = () => setOpen((o) => !o);
 
