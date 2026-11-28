@@ -3,6 +3,7 @@ import { test } from "node:test";
 
 import type { Epoch, Run } from "../domain/training/apis/run.dto.ts";
 import {
+  advancedChanged,
   advancedDefaults,
   advancedProblems,
   advancedToSend,
@@ -282,4 +283,16 @@ test("advanced: only what Ultralytics wouldn't do on its own is sent", () => {
     }),
     ["patience", "workers", "lr0", "degrees"],
   );
+});
+
+test("advancedChanged counts fields, optimizer and seed that left the defaults", () => {
+  const v = advancedDefaults();
+  assert.equal(advancedChanged(v, 0, 0), 0);
+  assert.equal(
+    advancedChanged({ ...v, patience: 10, optimizer: "SGD" }, 0, 0),
+    2,
+  );
+  assert.equal(advancedChanged(v, 7, 0), 1);
+  // A run brought back with Ultralytics' own patience counts as changed.
+  assert.equal(advancedChanged(advancedDefaults({ patience: 100 }), 0, 0), 1);
 });

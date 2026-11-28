@@ -73,10 +73,17 @@
   color: var(--danger);
 }
 
-.btn:disabled,
-.ico:disabled {
-  opacity: 0.45;
+/* D3 ④: grey fill and dim text, not opacity (a faded blue primary was hard to read). */
+.btn:disabled {
+  border-color: var(--border);
+  background: var(--surface-sunken);
+  color: var(--text-disabled);
   pointer-events: none;
+}
+
+.plain:disabled {
+  border-color: transparent;
+  background: transparent;
 }
 
 /* Loading: label hidden, width kept, spinner in the middle. */
@@ -101,6 +108,11 @@
 
 .primary .spin {
   border-color: var(--on-accent);
+  border-right-color: transparent;
+}
+
+.btn:disabled .spin {
+  border-color: var(--text-disabled);
   border-right-color: transparent;
 }
 

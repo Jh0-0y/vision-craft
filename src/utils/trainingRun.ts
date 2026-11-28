@@ -349,3 +349,17 @@ export function advancedToSend(v: AdvancedValues): Advanced {
   if (v.optimizer !== "auto") out.optimizer = v.optimizer;
   return out;
 }
+
+/** D3 folded head: how many advanced fields (and Seed) differ from the defaults. */
+export function advancedChanged(
+  v: AdvancedValues,
+  seed: number,
+  defaultSeed: number,
+): number {
+  const d = advancedDefaults();
+  return (
+    ADVANCED_FIELDS.filter((f) => v[f.key] !== d[f.key]).length +
+    (v.optimizer !== d.optimizer ? 1 : 0) +
+    (seed !== defaultSeed ? 1 : 0)
+  );
+}

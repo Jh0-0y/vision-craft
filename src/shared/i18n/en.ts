@@ -1091,6 +1091,44 @@ export const en = {
         `Tiles are cut with the training engine. It's made as soon as the engine is in${size ? ` (${size})` : ""}.`,
       viewComponents: "View Components",
       getNow: (size: string) => (size ? `Get Now · ${size}` : "Get Now"),
+      desc: "Bundles the chosen classes' Reviewed images for training.",
+      stepsLabel: "Steps",
+      steps: [
+        "Name and Data",
+        "Split",
+        "Tiles",
+        "Background",
+        "Advanced and Review",
+      ],
+      classes: "Classes",
+      splitGroup: "train / val Split",
+      ratio: "Ratio",
+      tileOn: "Cut into Tiles",
+      result: "Result",
+      tiles: "Tiles",
+      tilesValue: (n: string) => n,
+      pickRow: "Pick by Hand",
+      pickBtn: "Pick…",
+      seedHelp: "The same value gives the same split",
+      make: "To Make",
+      images: "Images",
+      off: "Off",
+      tileKv: (size: number, overlap: number) =>
+        `${size}px · overlap ${overlap}px`,
+      bgKv: (picked: string, auto: string) => `${picked} + ${auto} auto`,
+      next: "Next",
+      back: "Back",
+      engineNeed: (size: string) =>
+        size
+          ? `The Training Engine is needed (${size})`
+          : "The Training Engine is needed",
+      engineBand:
+        "Tiles are cut by the Training Engine. You can keep choosing in other steps while it downloads, and make the data once it is in.",
+      engineGetting: (done: string, total: string) =>
+        done && total ? `Downloading · ${done} / ${total}` : "Downloading…",
+      engineFirst: "You can make it once the engine is in",
+      valShortShort: "val is too small",
+      fix: (n: number) => (n === 1 ? "1 thing to fix" : `${n} things to fix`),
     },
     pick: {
       title: "Pick Background",
@@ -1109,7 +1147,8 @@ export const en = {
       fill: (n: string) =>
         `with "Fill the rest automatically" on, ${n} more are filled in`,
       reset: "Reset",
-      done: "Done",
+      done: "Done Picking",
+      backTo: "Back to Background",
       emptyLabel: "Empty",
       noneTitle: "No Reviewed image is without the chosen classes",
       noneText: (names: string) =>
@@ -1234,8 +1273,10 @@ export const en = {
     toList: "Training Data List",
     retry: "Try Again",
     copyTitle: "Copy the originals?",
-    copyText: (needed: string, free: string) =>
-      `Originals can't be linked on this disk, so they must be copied: about ${needed} needed, ${free} free.`,
+    copyText:
+      "Originals can't be linked on this disk, so they are copied into the training data folder.",
+    copyNeeded: (b: string) => `About ${b} needed`,
+    copyFree: (b: string) => `${b} free`,
     copyConfirm: "Copy and Make",
     // S09
     back: "List",
@@ -1307,6 +1348,52 @@ export const en = {
     // UI-37
     sheetTitle: "Start Training",
     sheetFoot: "Runs with the same values as the yolo CLI",
+    form: {
+      desc: "Pick the training data and the model to start from, then check the settings.",
+      dataModel: "Data and Model",
+      settings: "Training Settings",
+      set: "Training Data",
+      setHelp: (train: string, val: string, tile: number | null) =>
+        `train ${train} · val ${val} · ${tile === null ? "no tiles" : `tile ${tile}`}`,
+      base: "Start From",
+      got: "downloaded",
+      notGot: "not downloaded yet",
+      mine: "my model",
+      imported: "imported model",
+      epochsHelp: "How many times to go through all the data",
+      imgszHelp: "The side length used for training",
+      batchHelp: "Images seen at once · Auto fits the memory",
+      device: "Device",
+      deviceHelp: (d: string) =>
+        d === "mps"
+          ? "MPS = Apple GPU"
+          : d === "cuda"
+            ? "CUDA = NVIDIA GPU"
+            : "",
+      advanced: (n: number) => `${n} Advanced Settings`,
+      unchanged: "All defaults",
+      changed: (n: number) => `${n} changed`,
+      patienceHelp: "Epochs to wait without improvement before stopping",
+      lr0Help: "Optimizer Auto picks it",
+      summary: "Summary",
+      epochsBig: (n: number) => `${n} epochs`,
+      summaryLine: (base: string, imgsz: number, batch: string) =>
+        `From ${base} · ${imgsz}px · Batch ${batch}`,
+      split: (train: string, val: string) => `train ${train} · val ${val}`,
+      classes: "Classes",
+      classCount: (n: number) => `${n}`,
+      adv: "Advanced",
+      advDefault: "Defaults",
+      noWeightsTitle: (name: string) => `${name} isn't downloaded yet`,
+      noWeightsText:
+        "Get it in Settings › Components or right here. Training can't start while it downloads.",
+      noFilesTitle: "The set's files are missing",
+      noFilesText:
+        "They were deleted or moved. You can make them again with the same settings on the Training Data screen.",
+      noFilesRow: "The set's files are missing. Make the training data again.",
+      fix: (n: number) => (n === 1 ? "1 thing to fix" : `${n} things to fix`),
+      getFirst: "You can start once the model is downloaded",
+    },
     set: "Training Set",
     base: "Base Model",
     official: "Official Weights",
@@ -1411,13 +1498,13 @@ export const en = {
       `${name} · ${state} ${n} / ${total}`,
     hasWeights: (w: string) => `${w}.pt kept`,
     resume: (n: number) => `Resume from Epoch ${n}`,
-    resumeText: (n: number) => `Continue from Epoch ${n}`,
+    resumeText: () => "Picks up where it stopped, with the same settings.",
     newFrom: "New Training from These Weights",
     newFromText: (w: string) =>
-      `A new run with this run's ${w}.pt as the Base Model`,
+      `Opens a new run that starts from this run's ${w}.pt.`,
     same: "Train Again the Same Way",
     sameText:
-      "Same Training Set and settings, from the start. Kept as a new record.",
+      "Same training data and settings, from the start. Kept as a new record.",
     whyEngine: "The engine changed, so it can't continue.",
     whyNot: "This run can't continue.",
     continue: "Continue",

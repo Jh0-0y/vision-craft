@@ -9,7 +9,6 @@ import { swatch } from "@/domain/labeling/components/ClassPanel";
 import type { Candidate, SetItem } from "@/domain/training/apis/training.dto";
 import Button from "@/shared/components/ui/Button";
 import { Chip } from "@/shared/components/ui/Chip";
-import Dialog from "@/shared/components/ui/Dialog";
 import { EmptyState } from "@/shared/components/ui/Feedback";
 import Icon from "@/shared/components/ui/Icon";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
@@ -20,19 +19,19 @@ import { addPicked } from "@/utils/trainingSet";
 const windows = navigator.userAgent.includes("Windows");
 type Filter = "all" | "empty" | "other" | "checked";
 
-/** UI-33: Background picked by hand from the Reviewed images without a chosen class.
- *  Done keeps the checks; Esc and Cancel drop them. */
-export default function BgPickSheet({
+/** UI-33 inside D3-03's step 4: Background picked by hand from the Reviewed images without
+ *  a chosen class. The sheet holds the draft and its footer (Reset · Done Picking);
+ *  Back and Esc drop the draft. */
+export default function BgPick({
   session,
   datasetId,
   candidates,
   classes,
   chosen,
-  picked: first,
-  target,
+  picked,
+  setPicked,
   pastSets,
-  onDone,
-  onCancel,
+  onBack,
 }: Readonly<{
   session: string;
   datasetId: string;
@@ -41,11 +40,9 @@ export default function BgPickSheet({
   /** Names of the chosen classes (the empty state). */
   chosen: string[];
   picked: string[];
-  /** Background the auto fill aims at; 0 when it is off. */
-  target: number;
+  setPicked: (f: (p: string[]) => string[]) => void;
   pastSets: SetItem[];
-  onDone: (picked: string[]) => void;
-  onCancel: () => void;
+  onBack: () => void;
 }>) {
   const { t, locale } = useI18n();
   const pk = t.trainingSets.pick;
@@ -54,8 +51,6 @@ export default function BgPickSheet({
     () => new Set(candidates.map((c) => c.imageId)),
     [candidates],
   );
-  // A picked image that stopped being a candidate drops out here, as Rust drops it.
-  const [picked, setPicked] = useState(() => first.filter((id) => ids.has(id)));
   const [filter, setFilter] = useState<Filter>("all");
   const { images } = useImages(session, datasetId, "");
   const byId = useMemo(() => new Map(images.map((i) => [i.id, i])), [images]);
@@ -106,29 +101,18 @@ export default function BgPickSheet({
     await menu.popup();
   };
 
-  const short = Math.max(0, target - picked.length);
-
   return (
-    <Dialog
-      width="var(--sheet-width-wide)"
-      title={pk.title}
-      description={pk.sub(fmt(candidates.length))}
-      onClose={onCancel}
-      footer={
-        <>
-          <span className={styles.sum}>
-            <b className={styles.num}>{pk.count(fmt(picked.length))}</b>
-            {target > 0 && ` · ${pk.fill(fmt(short))}`}
-          </span>
-          <Button disabled={picked.length === 0} onClick={() => setPicked([])}>
-            {pk.reset}
-          </Button>
-          <Button variant="primary" onClick={() => onDone(picked)}>
-            {pk.done}
-          </Button>
-        </>
-      }
-    >
+    <>
+      <Button
+        variant="plain"
+        icon="arrow-left"
+        className={styles.backTo}
+        autoFocus
+        onClick={onBack}
+      >
+        {pk.backTo}
+      </Button>
+      <p className={styles.muted}>{pk.sub(fmt(candidates.length))}</p>
       <div className={styles.pickBar}>
         <Chip
           pressed={filter === "all"}
@@ -235,6 +219,6 @@ export default function BgPickSheet({
           )}
         </ul>
       )}
-    </Dialog>
+    </>
   );
 }

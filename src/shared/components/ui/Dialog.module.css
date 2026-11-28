@@ -133,8 +133,167 @@
   margin-top: var(--space-2);
 }
 
-.icon {
+.iconWrap {
+  position: relative;
   flex: none;
+  align-self: flex-start;
   width: 40px;
   height: 40px;
+}
+
+.icon {
+  display: block;
+  width: 40px;
+  height: 40px;
+}
+
+/* D3 alert: a 20px mark at the icon's lower right. */
+.badge {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--radius-full);
+  background: var(--surface);
+}
+
+.badge.warning {
+  color: var(--warning);
+}
+
+.badge.danger {
+  color: var(--danger);
+}
+
+/* ---- D3 frame (Dialog `size`): four widths, ruled head, footer status line. ---- */
+.framed {
+  max-height: calc(100vh - var(--dialog-max-height-gap));
+}
+
+.size-alert {
+  width: var(--dialog-width-alert);
+}
+
+.size-sm {
+  width: var(--dialog-width-sm);
+}
+
+.size-md {
+  width: var(--dialog-width-md);
+}
+
+.size-lg {
+  width: var(--dialog-width-lg);
+}
+
+.framed.sheet .head {
+  padding: var(--dialog-head-pad-top) var(--dialog-pad-x)
+    var(--dialog-head-pad-bottom);
+  border-bottom: var(--border-width) solid var(--border);
+}
+
+.framed.sheet .body {
+  gap: var(--dialog-group-gap);
+  padding: var(--space-5) var(--dialog-pad-x) var(--space-6);
+}
+
+.framed.sheet .foot {
+  align-items: center;
+  padding: var(--dialog-foot-pad-y) var(--dialog-pad-x);
+}
+
+.framed.alert .head {
+  gap: var(--space-2);
+}
+
+.framed.alert .iconWrap {
+  margin-bottom: var(--space-1);
+}
+
+/* Rail · body · summary side by side; only the body scrolls. */
+.columns {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.columns > .body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.aside {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--space-4);
+  width: var(--dialog-aside-width);
+  padding: var(--space-5);
+  overflow-y: auto;
+  border-left: var(--border-width) solid var(--border);
+  background: var(--surface-sunken);
+}
+
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1h);
+  min-width: 0;
+  margin-right: auto;
+  color: var(--text-muted);
+}
+
+.status svg {
+  flex: none;
+}
+
+.status.warning {
+  color: var(--warning);
+}
+
+.status.danger {
+  color: var(--danger);
+}
+
+.status.ok {
+  color: var(--success);
+}
+
+.buttons {
+  display: flex;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+
+.framed .buttons > button {
+  min-width: var(--dialog-button-min-width);
+}
+
+/* Windows (Fluent): grey footer, the status on its own line, equal buttons with the main one first.
+   The DOM keeps Cancel … main, so Enter still presses the last button. */
+:global(:root[data-os="win"]) .framed .foot {
+  flex-wrap: wrap;
+  background: var(--surface-sunken);
+}
+
+:global(:root[data-os="win"]) .framed .status {
+  flex-basis: 100%;
+}
+
+:global(:root[data-os="win"]) .framed .buttons {
+  flex: 1 1 100%;
+  flex-direction: row-reverse;
+}
+
+:global(:root[data-os="win"]) .framed .buttons > button {
+  flex: 1 1 0;
+}
+
+:global(:root[data-os="win"]) .framed.alert .foot {
+  margin: var(--space-2) calc(var(--space-5) * -1) calc(var(--space-5) * -1);
+  padding: var(--space-4) var(--space-5);
+  border-top: var(--border-width) solid var(--border);
 }

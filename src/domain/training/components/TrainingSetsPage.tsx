@@ -27,6 +27,7 @@ import type { AppError } from "@/shared/api/common.dto";
 import Button, { IconButton } from "@/shared/components/ui/Button";
 import { Badge } from "@/shared/components/ui/Chip";
 import Dialog from "@/shared/components/ui/Dialog";
+import { Conseq } from "@/shared/components/ui/DialogParts";
 import {
   EmptyState,
   ProgressBar,
@@ -601,12 +602,10 @@ export default function TrainingSetsPage({
       )}
       {confirm?.kind === "copy" && (
         <Dialog
-          kind="alert"
+          size="alert"
           title={ts.copyTitle}
-          description={ts.copyText(
-            formatBytes(confirm.needed),
-            formatBytes(confirm.free),
-          )}
+          description={ts.copyText}
+          warn={confirm.needed > confirm.free ? "warning" : undefined}
           onClose={() => {
             // Over the sheet, Cancel drops the record made for the question and goes back to it.
             if (confirm.sheet) deleteSet(confirm.id).catch(showError);
@@ -635,7 +634,20 @@ export default function TrainingSetsPage({
               </Button>
             </>
           }
-        />
+        >
+          <Conseq
+            rows={[
+              {
+                icon: "hard-drive",
+                text: ts.copyNeeded(formatBytes(confirm.needed)),
+              },
+              {
+                icon: "database",
+                text: ts.copyFree(formatBytes(confirm.free)),
+              },
+            ]}
+          />
+        </Dialog>
       )}
       {exporting && (
         <ExportSheet

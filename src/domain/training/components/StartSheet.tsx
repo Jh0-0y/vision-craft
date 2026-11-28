@@ -9,19 +9,28 @@ import type {
   StartWeights,
 } from "@/domain/training/apis/run.dto";
 import type { Defaults, SetItem } from "@/domain/training/apis/training.dto";
-import ErrorNote from "@/domain/training/components/ErrorNote";
 import { useModelName, useStartCheck } from "@/domain/training/queries/run";
 import type { AppError } from "@/shared/api/common.dto";
 import Button from "@/shared/components/ui/Button";
 import Dialog from "@/shared/components/ui/Dialog";
-import { Note } from "@/shared/components/ui/Feedback";
+import {
+  Advanced,
+  Band,
+  Group,
+  Heading,
+  Kv,
+  RatioBar,
+  Row,
+} from "@/shared/components/ui/DialogParts";
 import { NumberInput, Select } from "@/shared/components/ui/Field";
-import Icon from "@/shared/components/ui/Icon";
+import Segmented from "@/shared/components/ui/Segmented";
 import Term from "@/shared/components/ui/Term";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
+import { errorMessage } from "@/utils/errorMessage";
 import { shortName } from "@/utils/scores";
 import {
   ADVANCED_FIELDS,
+  advancedChanged,
   type AdvancedValues,
   advancedDefaults,
   advancedProblems,
@@ -86,7 +95,7 @@ export default function StartSheet({
   onOpenSets: () => void;
   onClose: () => void;
 }>) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const r = t.runs;
   const usable = sets.filter((s) => s.set.files !== "building");
   const [setId, setSetId] = useState(
@@ -162,10 +171,6 @@ export default function StartSheet({
   const valMixed = check.warnings.find((x) => x.kind === "valMixed");
   const mine = models.filter((m) => m.runId !== null && m.kind === "best");
   const imported = models.filter((m) => m.source === "imported");
-  const advSummary = `Patience ${adv.patience} · Workers ${adv.workers} · Optimizer ${
-    adv.optimizer === "auto" ? r.optimizerAuto : adv.optimizer
-  } · lr0 ${adv.lr0} · Mosaic ${adv.mosaic}`;
-
   const blocked =
     !n ||
     pending ||
@@ -173,26 +178,134 @@ export default function StartSheet({
     check.error !== null ||
     (pickedWeight !== undefined && pickedWeight.installed !== "yes");
 
-  const row = (label: React.ReactNode, body: React.ReactNode) => (
-    <>
-      <span className={styles.lab}>{label}</span>
-      <div className={styles.val}>{body}</div>
-    </>
-  );
+  const f = r.form;
+  const fmt = (x: number) => x.toLocaleString(locale);
+  const picked = usable.find((s) => s.set.id === setId);
+  const family = pickedWeight
+    ? byFamily(weights).find(([, ws]) => ws.includes(pickedWeight))?.[0]
+    : undefined;
+  const baseName = pickedWeight
+    ? pickedWeight.name
+    : model
+      ? shortName(nameOfModel(model))
+      : lent
+        ? `${runName(lent.id)} · last.pt`
+        : "";
+  const changed = advancedChanged(adv, seed, defaults.trainSeed);
+  const advNote = changed === 0 ? f.unchanged : f.changed(changed);
+  const noWeights =
+    pickedWeight !== undefined && pickedWeight.installed !== "yes";
+  const setError =
+    code === "SET_FILES_MISSING"
+      ? f.noFilesRow
+      : code === "NO_TRAIN_BOXES"
+        ? r.noBoxes
+        : undefined;
+  const otherError =
+    error ??
+    (check.error &&
+    !["SET_FILES_MISSING", "NO_TRAIN_BOXES"].includes(check.error.code) &&
+    !(code === "WEIGHTS_MISSING" && noWeights)
+      ? check.error
+      : null);
+  const fixes =
+    Object.values(bad).filter(Boolean).length +
+    advBad.length +
+    (setError ? 1 : 0);
+  const status = pending
+    ? null
+    : fixes > 0
+      ? { tone: "danger" as const, text: f.fix(fixes) }
+      : noWeights
+        ? { tone: "warning" as const, text: f.getFirst }
+        : null;
+  const batchText = batch === -1 ? t.training.batchAuto : String(batch);
+  const advRow = (
+    key: (typeof ADVANCED_FIELDS)[number]["key"],
+    help?: string,
+  ) => {
+    const fd = ADVANCED_FIELDS.find((x) => x.key === key)!;
+    return (
+      <Row
+        key={key}
+        label={advLabel[key]}
+        help={help}
+        error={advBad.includes(key) ? r.outOfRange(fd.min, fd.max) : undefined}
+      >
+        <NumberInput
+          label={advLabel[key]}
+          value={Number.isNaN(adv[key]) ? null : adv[key]}
+          min={fd.min}
+          max={fd.max}
+          step={fd.step}
+          invalid={advBad.includes(key)}
+          // Optimizer auto picks its own lr0 (Ultralytics), so the field says nothing then.
+          disabled={key === "lr0" && adv.optimizer === "auto"}
+          onChange={(v) => setAdv({ ...adv, [key]: round3(v) })}
+          onClear={() => setAdv({ ...adv, [key]: NaN })}
+        />
+      </Row>
+    );
+  };
 
   return (
     <Dialog
-      width="var(--sheet-width-wide)"
+      size="lg"
       title={r.sheetTitle}
+      description={f.desc}
+      busy={pending}
       onClose={onClose}
+      status={status}
+      aside={
+        <>
+          <Heading>{f.summary}</Heading>
+          <div className={styles.sumHead}>
+            <b className={styles.big}>
+              {f.epochsBig(Number.isNaN(epochs) ? 0 : epochs)}
+            </b>
+            <span className={styles.help}>
+              {f.summaryLine(
+                baseName,
+                Number.isNaN(imgsz) ? 0 : imgsz,
+                batchText,
+              )}
+            </span>
+          </div>
+          {picked && (
+            <div className={styles.sumHead}>
+              <RatioBar
+                train={picked.trainImages}
+                val={picked.valImages}
+                label={f.split(fmt(picked.trainImages), fmt(picked.valImages))}
+              />
+              <span className={styles.help}>
+                {f.split(fmt(picked.trainImages), fmt(picked.valImages))}
+              </span>
+            </div>
+          )}
+          <Kv
+            rows={[
+              [f.set, picked?.set.name ?? ""],
+              [f.classes, f.classCount(picked?.set.classes.length ?? 0)],
+              [f.device, dev.toUpperCase()],
+              [f.adv, changed === 0 ? f.advDefault : f.changed(changed)],
+            ]}
+          />
+          <span className={`${styles.help} ${styles.sumFoot}`}>
+            {r.sheetFoot}
+          </span>
+        </>
+      }
       footer={
         <>
-          <span className={styles.foot}>{r.sheetFoot}</span>
-          <Button onClick={onClose}>{r.cancel}</Button>
+          <Button disabled={pending} onClick={onClose}>
+            {r.cancel}
+          </Button>
           <Button
             variant="primary"
             icon="play"
-            disabled={blocked}
+            busy={pending}
+            disabled={blocked && !pending}
             onClick={() => n && onStart(n)}
           >
             {r.startNow}
@@ -200,113 +313,133 @@ export default function StartSheet({
         </>
       }
     >
-      <div className={styles.form}>
-        {row(
-          r.set,
-          <>
-            <Select
-              aria-label={r.set}
-              value={setId}
-              onChange={(e) => {
-                setSetId(e.target.value);
-                const s = usable.find((x) => x.set.id === e.target.value);
-                if (s?.set.tile) setImgsz(s.set.tile.size);
-              }}
+      {code === "SET_FILES_MISSING" && (
+        <Band
+          tone="danger"
+          title={f.noFilesTitle}
+          action={<Button onClick={onOpenSets}>{r.buildAgain}</Button>}
+        >
+          {f.noFilesText}
+        </Band>
+      )}
+      {code === "NO_TRAIN_BOXES" && <Band tone="danger" title={r.noBoxes} />}
+      {otherError && (
+        <Band tone="danger" title={errorMessage(otherError, t.errors)} />
+      )}
+      {noWeights && (
+        <Band
+          tone="warning"
+          title={f.noWeightsTitle(pickedWeight.name)}
+          action={
+            <Button
+              icon="download"
+              disabled={getting.includes(pickedWeight.name)}
+              onClick={() => onGetWeights(pickedWeight.name)}
             >
-              {usable.map((s) => (
-                <option key={s.set.id} value={s.set.id}>
-                  {t.training.setOption(s.set.name, s.trainImages, s.valImages)}
-                </option>
-              ))}
-            </Select>
-            {code === "SET_FILES_MISSING" && (
-              <Note
-                tone="danger"
-                actions={<Button onClick={onOpenSets}>{r.buildAgain}</Button>}
-              >
-                {r.noFiles}
-              </Note>
-            )}
-            {code === "NO_TRAIN_BOXES" && (
-              <Note tone="danger">{r.noBoxes}</Note>
-            )}
-          </>,
-        )}
-        {row(
-          r.base,
-          <>
-            <Select
-              aria-label={r.base}
-              value={w}
-              onChange={(e) => setW(e.target.value)}
-            >
-              {lent && (
-                <option value={w}>{`${runName(lent.id)} · last.pt`}</option>
-              )}
-              {byFamily(weights).map(([family, ws]) => (
-                <optgroup key={family} label={family}>
-                  {ws.map((c) => (
-                    // Weight components are named after their file (components.json).
-                    <option key={c.name} value={`pretrained:${c.name}.pt`}>
-                      {c.installed === "yes"
-                        ? c.name
-                        : `${c.name} · ${r.notDownloaded}`}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-              {mine.length > 0 && (
-                <optgroup label={r.mine}>
-                  {mine.map((m) => (
-                    <option key={m.id} value={`model:${m.id}`}>
-                      {nameOfModel(m)}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-              {imported.length > 0 && (
-                <optgroup label={r.imported}>
-                  {imported.map((m) => (
-                    <option key={m.id} value={`model:${m.id}`}>
-                      {shortName(nameOfModel(m))}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-            </Select>
-            {pickedWeight && pickedWeight.installed !== "yes" && (
-              <Note
-                tone="warning"
-                actions={
-                  <Button
-                    icon="download"
-                    disabled={getting.includes(pickedWeight.name)}
-                    onClick={() => onGetWeights(pickedWeight.name)}
-                  >
-                    {r.getNow}
-                  </Button>
-                }
-              >
-                {r.noWeights}
-              </Note>
-            )}
+              {r.getNow}
+            </Button>
+          }
+        >
+          {f.noWeightsText}
+        </Band>
+      )}
+      {valMixed && <Band tone="warning" title={r.valMixed(valMixed.images)} />}
+      {model && model.source === "imported" && (
+        <Band tone="warning" title={r.importedVal} />
+      )}
+      {namesDiffer && <Band tone="info" title={r.namesDiffer} />}
+
+      <Group title={f.dataModel}>
+        <Row
+          label={f.set}
+          help={
+            picked &&
+            f.setHelp(
+              fmt(picked.trainImages),
+              fmt(picked.valImages),
+              picked.set.tile?.size ?? null,
+            )
+          }
+          error={setError}
+        >
+          <Select
+            aria-label={f.set}
+            value={setId}
+            onChange={(e) => {
+              setSetId(e.target.value);
+              const s = usable.find((x) => x.set.id === e.target.value);
+              if (s?.set.tile) setImgsz(s.set.tile.size);
+            }}
+          >
+            {usable.map((s) => (
+              <option key={s.set.id} value={s.set.id}>
+                {t.training.setOption(s.set.name, s.trainImages, s.valImages)}
+              </option>
+            ))}
+          </Select>
+        </Row>
+        <Row
+          label={f.base}
+          help={
+            pickedWeight
+              ? `${family ?? ""} · ${pickedWeight.installed === "yes" ? f.got : f.notGot}`
+              : lent
+                ? r.fromLast(lent.checkpointEpoch ?? lent.epochsDone)
+                : model?.runId
+                  ? r.fromBest
+                  : model
+                    ? f.imported
+                    : undefined
+          }
+        >
+          <Select
+            aria-label={f.base}
+            value={w}
+            onChange={(e) => setW(e.target.value)}
+          >
             {lent && (
-              <span className={styles.help}>
-                {r.fromLast(lent.checkpointEpoch ?? lent.epochsDone)}
-              </span>
+              <option value={w}>{`${runName(lent.id)} · last.pt`}</option>
             )}
-            {model?.runId && <span className={styles.help}>{r.fromBest}</span>}
-            {namesDiffer && <Note tone="info">{r.namesDiffer}</Note>}
-            {valMixed && (
-              <Note tone="warning">{r.valMixed(valMixed.images)}</Note>
+            {byFamily(weights).map(([fam, ws]) => (
+              <optgroup key={fam} label={fam}>
+                {ws.map((c) => (
+                  // Weight components are named after their file (components.json).
+                  <option key={c.name} value={`pretrained:${c.name}.pt`}>
+                    {c.installed === "yes"
+                      ? c.name
+                      : `${c.name} · ${r.notDownloaded}`}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+            {mine.length > 0 && (
+              <optgroup label={r.mine}>
+                {mine.map((m) => (
+                  <option key={m.id} value={`model:${m.id}`}>
+                    {nameOfModel(m)}
+                  </option>
+                ))}
+              </optgroup>
             )}
-            {model && model.source === "imported" && (
-              <Note tone="warning">{r.importedVal}</Note>
+            {imported.length > 0 && (
+              <optgroup label={r.imported}>
+                {imported.map((m) => (
+                  <option key={m.id} value={`model:${m.id}`}>
+                    {shortName(nameOfModel(m))}
+                  </option>
+                ))}
+              </optgroup>
             )}
-          </>,
-        )}
-        {row(
-          <Term id="epochs" />,
+          </Select>
+        </Row>
+      </Group>
+
+      <Group title={f.settings}>
+        <Row
+          label={<Term id="epochs" />}
+          help={f.epochsHelp}
+          error={bad.epochs ? r.outOfRange(1, 10000) : undefined}
+        >
           <NumberInput
             label={t.terms.epochs.name}
             value={Number.isNaN(epochs) ? null : epochs}
@@ -315,37 +448,32 @@ export default function StartSheet({
             invalid={bad.epochs}
             onChange={setEpochs}
             onClear={() => setEpochs(NaN)}
-          />,
-        )}
-        {row(
-          <Term id="imageSize" />,
-          <>
-            <span className={styles.inline}>
-              <NumberInput
-                label={t.terms.imageSize.name}
-                value={Number.isNaN(imgsz) ? null : imgsz}
-                min={320}
-                max={1280}
-                step={32}
-                invalid={bad.imgsz}
-                onChange={setImgsz}
-                onClear={() => setImgsz(NaN)}
-              />
-              <span className={styles.muted}>px</span>
-            </span>
-            {bad.imgsz ? (
-              <span className={styles.bad}>{t.training.problems.imgsz}</span>
-            ) : set?.tile ? (
-              <span className={styles.help}>
-                {set.tile.size === imgsz
-                  ? r.sameTile(imgsz)
-                  : r.imgszNotTile(imgsz, set.tile.size)}
-              </span>
-            ) : null}
-          </>,
-        )}
-        {row(
-          <Term id="batch" />,
+          />
+        </Row>
+        <Row
+          label={<Term id="imageSize" />}
+          help={
+            set?.tile && !bad.imgsz
+              ? set.tile.size === imgsz
+                ? r.sameTile(imgsz)
+                : r.imgszNotTile(imgsz, set.tile.size)
+              : f.imgszHelp
+          }
+          error={bad.imgsz ? t.training.problems.imgsz : undefined}
+        >
+          <NumberInput
+            label={t.terms.imageSize.name}
+            value={Number.isNaN(imgsz) ? null : imgsz}
+            min={320}
+            max={1280}
+            step={32}
+            invalid={bad.imgsz}
+            onChange={setImgsz}
+            onClear={() => setImgsz(NaN)}
+          />
+          <span className={styles.muted}>px</span>
+        </Row>
+        <Row label={<Term id="batch" />} help={f.batchHelp}>
           <Select
             aria-label={t.terms.batch.name}
             value={batch}
@@ -357,104 +485,60 @@ export default function StartSheet({
                 {b === -1 ? t.training.batchAuto : b}
               </option>
             ))}
-          </Select>,
-        )}
-        {row(
-          r.device,
-          <Select
-            aria-label={r.device}
+          </Select>
+        </Row>
+        <Row label={f.device} help={f.deviceHelp(dev) || undefined}>
+          <Segmented
+            label={f.device}
             value={dev}
-            onChange={(e) => setDev(e.target.value)}
-          >
-            {[...new Set([device, "cpu"])].map((d) => (
-              <option key={d} value={d}>
-                {d.toUpperCase()}
-              </option>
-            ))}
-          </Select>,
-        )}
-        <span />
-        <button
-          type="button"
-          className={styles.advBtn}
-          aria-expanded={more}
-          onClick={() => setMore((m) => !m)}
+            options={[...new Set([device, "cpu"])].map((d) => ({
+              value: d,
+              label: d.toUpperCase(),
+            }))}
+            onChange={setDev}
+          />
+        </Row>
+      </Group>
+
+      <Advanced
+        title={f.advanced(ADVANCED_FIELDS.length + 2)}
+        note={advNote}
+        open={more}
+        onToggle={() => setMore((m) => !m)}
+      >
+        {advRow("patience", f.patienceHelp)}
+        {advRow("workers")}
+        <Row label="Optimizer">
+          <Segmented
+            label="Optimizer"
+            value={adv.optimizer}
+            options={[
+              { value: "auto", label: r.optimizerAuto },
+              { value: "SGD", label: "SGD" },
+              { value: "AdamW", label: "AdamW" },
+            ]}
+            onChange={(v) => setAdv({ ...adv, optimizer: v })}
+          />
+        </Row>
+        {ADVANCED_FIELDS.filter(
+          (x) => x.key !== "patience" && x.key !== "workers",
+        ).map((x) => advRow(x.key, x.key === "lr0" ? f.lr0Help : undefined))}
+        <Row
+          label={<Term id="seed" />}
+          error={
+            bad.seed ? r.outOfRange(0, Number.MAX_SAFE_INTEGER) : undefined
+          }
         >
-          <Icon name={more ? "chevron-down" : "chevron-right"} size="sm" />
-          <b>{r.advanced}</b>
-          {!more && <span className={styles.muted}>{advSummary}</span>}
-        </button>
-        {more && (
-          <>
-            <span />
-            <div className={styles.adv}>
-              {ADVANCED_FIELDS.map((f) => (
-                <label key={f.key}>
-                  <span>{advLabel[f.key]}</span>
-                  <NumberInput
-                    label={advLabel[f.key]}
-                    value={Number.isNaN(adv[f.key]) ? null : adv[f.key]}
-                    min={f.min}
-                    max={f.max}
-                    step={f.step}
-                    invalid={advBad.includes(f.key)}
-                    // Optimizer auto picks its own lr0 (Ultralytics), so the field says nothing then.
-                    disabled={f.key === "lr0" && adv.optimizer === "auto"}
-                    onChange={(v) => setAdv({ ...adv, [f.key]: round3(v) })}
-                    onClear={() => setAdv({ ...adv, [f.key]: NaN })}
-                  />
-                </label>
-              ))}
-              <label>
-                <span>Optimizer</span>
-                <Select
-                  value={adv.optimizer}
-                  onChange={(e) =>
-                    setAdv({
-                      ...adv,
-                      optimizer: e.target.value as AdvancedValues["optimizer"],
-                    })
-                  }
-                >
-                  <option value="auto">{r.optimizerAuto}</option>
-                  <option value="SGD">SGD</option>
-                  <option value="AdamW">AdamW</option>
-                </Select>
-              </label>
-              <label>
-                <Term id="seed" />
-                <NumberInput
-                  label={t.terms.seed.name}
-                  value={Number.isNaN(seed) ? null : seed}
-                  min={0}
-                  invalid={bad.seed}
-                  onChange={setSeed}
-                  onClear={() => setSeed(NaN)}
-                />
-              </label>
-              {advBad.length > 0 && (
-                <span className={styles.bad} role="alert">
-                  {advBad
-                    .map((k) => {
-                      const f = ADVANCED_FIELDS.find((x) => x.key === k)!;
-                      return `${advLabel[k]} ${r.outOfRange(f.min, f.max)}`;
-                    })
-                    .join(" · ")}
-                </span>
-              )}
-            </div>
-          </>
-        )}
-      </div>
-      {(error ??
-        (check.error &&
-          !["SET_FILES_MISSING", "NO_TRAIN_BOXES"].includes(check.error.code) &&
-          !(
-            code === "WEIGHTS_MISSING" &&
-            pickedWeight &&
-            pickedWeight.installed !== "yes"
-          ) &&
-          check.error)) && <ErrorNote error={(error ?? check.error)!} />}
+          <NumberInput
+            label={t.terms.seed.name}
+            value={Number.isNaN(seed) ? null : seed}
+            min={0}
+            invalid={bad.seed}
+            onChange={setSeed}
+            onClear={() => setSeed(NaN)}
+          />
+        </Row>
+      </Advanced>
     </Dialog>
   );
 }

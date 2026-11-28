@@ -4,6 +4,7 @@ import styles from "@/domain/training/components/Runs.module.css";
 import type { Run } from "@/domain/training/apis/run.dto";
 import Button from "@/shared/components/ui/Button";
 import Dialog from "@/shared/components/ui/Dialog";
+import { Band, Group } from "@/shared/components/ui/DialogParts";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 import { againChoices, runBanner, runChip } from "@/utils/trainingRun";
 
@@ -40,7 +41,7 @@ export default function AgainSheet({
   const opts: [Again, string, string][] = [
     ...(c.resume !== null
       ? [
-          ["resume", r.resume(c.resume), r.resumeText(c.resume)] as [
+          ["resume", r.resume(c.resume), r.resumeText()] as [
             Again,
             string,
             string,
@@ -61,38 +62,40 @@ export default function AgainSheet({
 
   return (
     <Dialog
+      size="sm"
       title={r.againTitle}
       description={`${r.againSub(name, r.chip[runChip(run)], n, run.epochs)}${
         c.newFrom ? ` · ${r.hasWeights(c.newFrom)}` : ""
       }`}
+      busy={pending}
       onClose={onClose}
       footer={
         <>
-          <Button onClick={onClose}>{r.cancel}</Button>
-          <Button
-            variant="primary"
-            disabled={pending}
-            onClick={() => onPick(pick)}
-          >
+          <Button disabled={pending} onClick={onClose}>
+            {r.cancel}
+          </Button>
+          <Button variant="primary" busy={pending} onClick={() => onPick(pick)}>
             {r.continue}
           </Button>
         </>
       }
     >
-      {why && <p className={styles.why}>{why}</p>}
-      <div className={styles.opts} role="radiogroup" aria-label={r.againTitle}>
-        {opts.map(([k, title, text]) => (
-          <label key={k} className={styles.opt}>
-            <input
-              type="radio"
-              name="again"
-              checked={pick === k}
-              onChange={() => setPick(k)}
-            />
-            <b>{title}</b>
-            <span>{text}</span>
-          </label>
-        ))}
+      {why && <Band tone="neutral" title={why} />}
+      <div role="radiogroup" aria-label={r.againTitle}>
+        <Group>
+          {opts.map(([k, title, text]) => (
+            <label key={k} className={styles.choice}>
+              <input
+                type="radio"
+                name="again"
+                checked={pick === k}
+                onChange={() => setPick(k)}
+              />
+              <b>{title}</b>
+              <span>{text}</span>
+            </label>
+          ))}
+        </Group>
       </div>
     </Dialog>
   );

@@ -1066,6 +1066,36 @@ export const ko: Dict = {
         `타일 자르기는 학습 엔진으로 합니다. 받으면 바로 만듭니다${size ? `(${size})` : ""}.`,
       viewComponents: "구성 요소 보기",
       getNow: (size: string) => (size ? `지금 받기 · ${size}` : "지금 받기"),
+      desc: "고른 클래스의 검수된 이미지로 학습용 묶음을 만듭니다.",
+      stepsLabel: "단계",
+      steps: ["이름과 데이터", "나누기", "타일", "Background", "고급과 확인"],
+      classes: "클래스",
+      splitGroup: "train / val 나누기",
+      ratio: "비율",
+      tileOn: "타일로 자르기",
+      result: "결과",
+      tiles: "타일 수",
+      tilesValue: (n: string) => `${n}개`,
+      pickRow: "직접 고르기",
+      pickBtn: "고르기…",
+      seedHelp: "같은 값이면 같은 나누기가 나옵니다",
+      make: "만들 것",
+      images: "이미지",
+      off: "끔",
+      tileKv: (size: number, overlap: number) =>
+        `${size}px · 겹침 ${overlap}px`,
+      bgKv: (picked: string, auto: string) => `${picked}장 + 자동 ${auto}장`,
+      next: "다음",
+      back: "뒤로",
+      engineNeed: (size: string) =>
+        size ? `학습 엔진이 필요합니다 (${size})` : "학습 엔진이 필요합니다",
+      engineBand:
+        "타일 자르기는 학습 엔진으로 합니다. 받는 동안 다른 단계를 계속 고를 수 있고, 다 받으면 만들 수 있습니다.",
+      engineGetting: (done: string, total: string) =>
+        done && total ? `받는 중 · ${done} / ${total}` : "받는 중…",
+      engineFirst: "엔진을 받은 뒤 만들 수 있습니다",
+      valShortShort: "val이 모자랍니다",
+      fix: (n: number) => `고칠 것 ${n}개`,
     },
     pick: {
       title: "Background 직접 고르기",
@@ -1084,7 +1114,8 @@ export const ko: Dict = {
       fill: (n: string) =>
         `"나머지를 자동으로 채우기"가 켜져 있으면 모자란 ${n}장을 자동으로 채웁니다`,
       reset: "되돌리기",
-      done: "완료",
+      done: "고르기 끝",
+      backTo: "Background로 돌아가기",
       emptyLabel: "비어 있음",
       noneTitle: "고른 클래스가 없는 검수된 이미지가 없습니다",
       noneText: (names: string) =>
@@ -1206,9 +1237,11 @@ export const ko: Dict = {
     stepStopped: "멈춤",
     toList: "학습 데이터 목록",
     retry: "다시 시도",
-    copyTitle: "원본을 복사합니다",
-    copyText: (needed: string, free: string) =>
-      `이 디스크에서는 원본을 연결할 수 없어 복사해야 합니다. 필요한 공간 약 ${needed}, 남은 공간 ${free}.`,
+    copyTitle: "원본을 복사해서 만들까요?",
+    copyText:
+      "이 디스크에서는 원본을 연결할 수 없어 학습 데이터 폴더로 복사합니다.",
+    copyNeeded: (b: string) => `필요한 공간 약 ${b}`,
+    copyFree: (b: string) => `남은 공간 ${b}`,
     copyConfirm: "복사해서 만들기",
     back: "목록",
     readOnly: "보기 전용",
@@ -1280,6 +1313,53 @@ export const ko: Dict = {
     deletedSet: "(지워짐)",
     sheetTitle: "학습 시작",
     sheetFoot: "yolo CLI와 같은 값으로 돌립니다",
+    form: {
+      desc: "학습 데이터와 시작 모델을 고르고 학습 설정을 확인합니다.",
+      dataModel: "데이터와 모델",
+      settings: "학습 설정",
+      set: "학습 데이터",
+      setHelp: (train: string, val: string, tile: number | null) =>
+        `train ${train}장 · val ${val}장 · ${tile === null ? "타일 없음" : `타일 ${tile}`}`,
+      base: "시작 모델",
+      got: "받아 둠",
+      notGot: "아직 받지 않음",
+      mine: "내 모델",
+      imported: "가져온 모델",
+      epochsHelp: "데이터 전체를 몇 번 볼지",
+      imgszHelp: "학습에 쓰는 한 변 크기",
+      batchHelp: "한 번에 보는 이미지 수 · 자동이면 메모리에 맞춤",
+      device: "장치",
+      deviceHelp: (d: string) =>
+        d === "mps"
+          ? "MPS = Apple GPU"
+          : d === "cuda"
+            ? "CUDA = NVIDIA GPU"
+            : "",
+      advanced: (n: number) => `고급 설정 ${n}개`,
+      unchanged: "기본값 그대로",
+      changed: (n: number) => `${n}개 바꿈`,
+      patienceHelp: "나아지지 않으면 멈출 때까지 기다릴 epoch",
+      lr0Help: "Optimizer가 Auto면 정해 줍니다",
+      summary: "요약",
+      epochsBig: (n: number) => `${n} epochs`,
+      summaryLine: (base: string, imgsz: number, batch: string) =>
+        `${base}에서 시작 · ${imgsz}px · Batch ${batch}`,
+      split: (train: string, val: string) => `train ${train} · val ${val}`,
+      classes: "클래스",
+      classCount: (n: number) => `${n}개`,
+      adv: "고급",
+      advDefault: "기본값",
+      noWeightsTitle: (name: string) =>
+        `시작 모델 ${name}을 아직 받지 않았습니다`,
+      noWeightsText:
+        "Settings › 구성요소에서 받거나 여기서 바로 받습니다. 받는 동안 시작할 수 없습니다.",
+      noFilesTitle: "세트 파일이 없습니다",
+      noFilesText:
+        "파일을 지웠거나 옮긴 것 같습니다. 학습 데이터 화면에서 같은 설정으로 다시 만들 수 있습니다.",
+      noFilesRow: "세트 파일이 없습니다. 학습 데이터를 다시 만드세요.",
+      fix: (n: number) => `고칠 것 ${n}개`,
+      getFirst: "시작 모델을 받으면 시작할 수 있습니다",
+    },
     set: "Training Set",
     base: "Base Model",
     official: "Official Weights",
@@ -1379,11 +1459,12 @@ export const ko: Dict = {
       `${name} · ${state} ${n} / ${total}`,
     hasWeights: (w: string) => `${w}.pt 있음`,
     resume: (n: number) => `Epoch ${n}부터 이어서`,
-    resumeText: (n: number) => `Epoch ${n}부터 이어서 학습합니다`,
+    resumeText: () => "멈춘 곳부터 같은 설정으로 이어 갑니다.",
     newFrom: "이 가중치로 새 학습",
-    newFromText: (w: string) => `이 학습의 ${w}.pt를 Base Model로 새 학습`,
+    newFromText: (w: string) =>
+      `이 학습의 ${w}.pt를 시작 모델로 삼아 새 학습을 엽니다.`,
     same: "같은 설정으로 다시 학습",
-    sameText: "같은 Training Set·같은 설정으로 처음부터. 새 기록으로 남음",
+    sameText: "같은 학습 데이터·설정으로 처음부터. 새 기록으로 남습니다.",
     whyEngine: "엔진이 바뀌어 이어서 할 수 없습니다.",
     whyNot: "이 학습은 이어서 할 수 없습니다.",
     continue: "계속",

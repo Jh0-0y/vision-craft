@@ -7,6 +7,7 @@ import {
   buildNeedsEngine,
   canBuild,
   formProblems,
+  stepProblems,
   isBanner,
   missingInVal,
   pct,
@@ -277,4 +278,28 @@ test("warnings: banner ones, val misses and background", () => {
   assert.equal(backgroundHigh([...ws], "val", true), false);
   assert.equal(pct(32, 826), 3.9);
   assert.equal(pct(0, 0), 0);
+});
+
+test("stepProblems puts each problem on its step", () => {
+  assert.deepEqual(stepProblems([], false, false), [
+    false,
+    false,
+    false,
+    false,
+    false,
+  ]);
+  assert.deepEqual(stepProblems(["name", "overlap", "seed"], false, false), [
+    true,
+    false,
+    true,
+    false,
+    true,
+  ]);
+  assert.deepEqual(stepProblems(["autoPct"], true, true), [
+    true,
+    true,
+    false,
+    true,
+    false,
+  ]);
 });

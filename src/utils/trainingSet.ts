@@ -264,3 +264,28 @@ export const backgroundHigh = (
       "split" in w &&
       w.split === split,
   );
+
+/** D3-03's five steps: name and data · split · tiles · Background · advanced and check. */
+export const SET_STEPS = 5;
+const STEP_OF: Record<FormProblem, number> = {
+  name: 0,
+  classes: 0,
+  trainPct: 1,
+  tileSize: 2,
+  overlap: 2,
+  autoPct: 3,
+  seed: 4,
+};
+
+/** Which steps show a red number: the form's problems, no images (step 1), a short val (step 2). */
+export function stepProblems(
+  problems: readonly FormProblem[],
+  noImages: boolean,
+  valShort: boolean,
+): boolean[] {
+  const out = Array.from({ length: SET_STEPS }, () => false);
+  for (const p of problems) out[STEP_OF[p]] = true;
+  if (noImages) out[0] = true;
+  if (valShort) out[1] = true;
+  return out;
+}
