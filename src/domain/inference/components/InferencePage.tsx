@@ -229,7 +229,9 @@ export default function InferencePage({
     vrun.preparing === null &&
     okSettings;
 
-  const runVideo = (v: ProbeVideo | null = video) => {
+  // Runs only from the button, with this render's model and settings (H18).
+  const runVideo = () => {
+    const v = video;
     if (!model || !v || busy || !okSettings) return;
     showFrame(0);
     vrun.start({ ...request(), videoId: v.id }, keyOf(v.id));
@@ -245,13 +247,13 @@ export default function InferencePage({
         } else {
           set({ video: p.video });
           vrun.clear();
-          runVideo(p.video);
         }
       },
       (e: AppError) => setPickError(e),
     );
   };
-  const run = (img: ProbeImage | null = image) => {
+  const run = () => {
+    const img = image;
     if (!model || !img || busy || !okSettings) return;
     const key = keyOf(img.id);
     predictor.predict({ ...request(), imageId: img.id }).then(
@@ -264,7 +266,6 @@ export default function InferencePage({
     setRejected(null);
     setImage(img);
     setShown(null);
-    run(img);
   };
   const openMenu = async () => {
     const menu = await Menu.new({
