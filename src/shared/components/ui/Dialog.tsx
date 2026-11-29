@@ -98,6 +98,7 @@ export default function Dialog({
     styles[alert ? "alert" : "sheet"],
     framed && styles.framed,
     framed && styles[`size-${size}`],
+    framed && rail && styles.steps,
   ]
     .filter(Boolean)
     .join(" ");

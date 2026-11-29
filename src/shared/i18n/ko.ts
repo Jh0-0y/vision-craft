@@ -1,4 +1,5 @@
 import type { Dict } from "@/shared/i18n/en";
+import { josa } from "@/utils/josa";
 
 export const ko: Dict = {
   settings: {
@@ -83,9 +84,9 @@ export const ko: Dict = {
       videos: number,
       size: string,
     ) =>
-      `이미지 ${images.toLocaleString("ko-KR")}장(라벨 있는 것 ${labeled.toLocaleString("ko-KR")}장)` +
+      `작업 폴더와 프로젝트에서 지웁니다: 이미지 ${images.toLocaleString("ko-KR")}장(라벨 있는 것 ${labeled.toLocaleString("ko-KR")}장)` +
       (videos ? ` · 동영상 ${videos}개` : "") +
-      ` · ${size}를 작업 폴더와 프로젝트에서 지웁니다. 지운 것은 되살릴 수 없습니다. 가져올 때 고른 원래 파일은 그대로 남습니다.`,
+      ` · ${size}. 지운 것은 되살릴 수 없습니다. 가져올 때 고른 원래 파일은 그대로 남습니다.`,
     deleteHiddenKeeps: (sets: number, models: number) =>
       `이 데이터로 만든 학습 데이터 ${sets}개` +
       (models ? `와 모델 ${models}개` : "") +
@@ -257,7 +258,7 @@ export const ko: Dict = {
     tools: "이미지 거르기",
     chips: {
       all: "전체",
-      objects: "객체 있음",
+      objects: "박스 있음",
       empty: "비어 있음",
       reviewed: "검수함",
       nr: "미검수",
@@ -266,7 +267,7 @@ export const ko: Dict = {
       all: "",
       objects: "검수했고 박스가 있음",
       empty: "검수했고 박스가 없음",
-      reviewed: "사람이 확인함(객체 있음 + 비어 있음)",
+      reviewed: "사람이 확인함(박스 있음 + 비어 있음)",
       nr: "아직 사람이 확인하지 않음",
     },
     source: (v: string) => `출처: ${v}`,
@@ -679,7 +680,7 @@ export const ko: Dict = {
       noMatch: (name: string) => `“${name}”와 맞는 클래스가 없습니다.`,
       create: (name: string) => `“${name}” 만들기`,
       exists: (name: string) =>
-        `이미 있는 클래스입니다. ↵로 ${name}을(를) 고릅니다.`,
+        `이미 있는 클래스입니다. ↵로 ${name}${josa(name, "을/를")} 고릅니다.`,
       first: "첫 클래스입니다. 이름을 치고 ↵",
       strip: (name: string, n: number) =>
         `${name} · ${n.toLocaleString("ko-KR")}장`,
@@ -710,8 +711,8 @@ export const ko: Dict = {
     zoomLevel: "확대 비율",
     fit: "맞춤",
     fitHint: "화면에 맞춤 (⌘0)",
-    showInspector: "보조 패널 보기",
-    hideInspector: "보조 패널 숨기기",
+    showInspector: "정보 패널 보기",
+    hideInspector: "정보 패널 숨기기",
     imageSize: (w: number, h: number) => `${w} × ${h} px`,
     hint: "박스 그리기 · 숫자 1~9로 클래스",
     selectedBox: "선택한 박스",
@@ -728,7 +729,8 @@ export const ko: Dict = {
     changeColor: (name: string) => `${name} 색 바꾸기`,
     deleteClass: (name: string) => `${name} 지우기`,
     merge: "합치기…",
-    mergeTitle: (name: string) => `“${name}”을(를) 다른 클래스로 합치기`,
+    mergeTitle: (name: string) =>
+      `“${name}”${josa(name, "을/를")} 다른 클래스로 합치기`,
     mergeTarget: "합칠 곳",
     mergeButton: "합치기",
     deleteTitle: (name: string) => `“${name}” 클래스를 지울까요?`,
@@ -784,7 +786,7 @@ export const ko: Dict = {
     deleteWithBoxes: (n: number) =>
       n > 0 ? `${n.toLocaleString("ko-KR")}개 박스와 함께 지우기` : "지우기",
     confirmMerge: (from: string, into: string, n: number) =>
-      `“${from}”을(를) “${into}”에 합칠까요? 이미지 ${n}장이 바뀝니다.`,
+      `“${from}”${josa(from, "을/를")} “${into}”에 합칠까요? 이미지 ${n}장이 바뀝니다.`,
     imageCount: (n: number) => `${n}장`,
   },
   exporting: {
@@ -856,7 +858,7 @@ export const ko: Dict = {
     mergeText: (n: number, into: string) =>
       `박스 ${n.toLocaleString("ko-KR")}개가 “${into}” 클래스로 바뀝니다.`,
     mergeButton: "클래스 합치기",
-    deleteTitle: (name: string) => `“${name}”을(를) 지울까요?`,
+    deleteTitle: (name: string) => `“${name}”${josa(name, "을/를")} 지울까요?`,
     deleteText: (n: number) =>
       `박스 ${n.toLocaleString("ko-KR")}개가 지워집니다.`,
     deleteButton: (n: number) =>
@@ -985,7 +987,7 @@ export const ko: Dict = {
       "학습 엔진이 GPU(MPS)를 쓰려면 macOS 15 이상이어야 합니다. macOS를 업데이트한 뒤 다시 열어 주세요. 이미지 넣기와 라벨링은 지금도 쓸 수 있습니다.",
     oldGpu: "이 GPU로는 학습할 수 없어 CPU로 학습합니다.",
     oldGpuNote: (gpu: string) =>
-      `${gpu}은(는) 지금 학습 엔진이 지원하는 GPU 세대보다 오래되었습니다. CPU로도 학습·추론은 모두 되지만 훨씬 느립니다.`,
+      `${gpu}${josa(gpu, "은/는")} 지금 학습 엔진이 지원하는 GPU 세대보다 오래되었습니다. CPU로도 학습·추론은 모두 되지만 훨씬 느립니다.`,
     oldDriver: "NVIDIA 드라이버가 오래되었습니다(580 이상 필요).",
     oldDriverNote:
       "드라이버를 업데이트한 뒤 앱을 다시 열면 GPU용으로 받을 수 있습니다. 지금 바로 쓰려면 CPU용으로 받으세요(나중에 GPU용으로 바꿀 수 있습니다).",
@@ -1042,7 +1044,7 @@ export const ko: Dict = {
     updateCancelNote:
       "업데이트를 취소하면 지금 엔진도 지워집니다. 다시 받기 전에는 학습·추론을 할 수 없습니다.",
     doneEngine: "학습 엔진을 설치했습니다",
-    doneComponent: (name: string) => `${name}을(를) 받았습니다`,
+    doneComponent: (name: string) => `${name}${josa(name, "을/를")} 받았습니다`,
   },
   trainingSets: {
     deleteSetGone: (size: string) => `만든 이미지·라벨 파일 ${size}`,
@@ -1051,7 +1053,8 @@ export const ko: Dict = {
     deleteFilesGone: (size: string) => `타일 PNG와 학습용 파일 ${size}`,
     deleteFilesKeep:
       "기록(나누기, 타일 설정, 번호표) · 필요할 때 같은 파일을 다시 만듭니다",
-    inUseTitleOf: (name: string) => `${name}을(를) 지울 수 없습니다`,
+    inUseTitleOf: (name: string) =>
+      `${name}${josa(name, "을/를")} 지울 수 없습니다`,
     inUseHint:
       "이 학습 데이터를 쓰는 학습 기록을 먼저 지우면 지울 수 있습니다.",
     tileOverlapValue: (size: number, overlap: number, long = false) =>
@@ -1113,7 +1116,8 @@ export const ko: Dict = {
           : ` 이웃 칸과 가로 ${x}px · 세로 ${y}px 겹침`),
     },
     built: "만들었습니다",
-    buildFailed: (name: string) => `${name}을(를) 만들지 못했습니다`,
+    buildFailed: (name: string) =>
+      `${name}${josa(name, "을/를")} 만들지 못했습니다`,
     startTraining: "학습 시작…",
     export: "내보내기…",
     duplicate: "복제",
@@ -1306,7 +1310,7 @@ export const ko: Dict = {
     deleteFilesText: (size: string) =>
       `타일 PNG와 학습용 파일 ${size}를 지웁니다. 기록(나누기, 타일 설정, 번호표)은 남고, 필요할 때 같은 파일을 다시 만듭니다.`,
     deleteFilesConfirm: (size: string) => `${size} 지우기`,
-    deleteSetTitle: (name: string) => `${name}을(를) 지울까요?`,
+    deleteSetTitle: (name: string) => `${name}${josa(name, "을/를")} 지울까요?`,
     deleteSetText: (size: string) =>
       `만든 이미지·라벨 파일(${size})을 지웁니다. 원본 이미지와 라벨은 그대로입니다. 되돌릴 수 없습니다.`,
     deleteSetConfirm: "지우기",
@@ -1363,7 +1367,8 @@ export const ko: Dict = {
     },
     create: "만들기",
     making: (name: string) => `${name} 만드는 중`,
-    failedTitle: (name: string) => `${name}을(를) 만들지 못했습니다`,
+    failedTitle: (name: string) =>
+      `${name}${josa(name, "을/를")} 만들지 못했습니다`,
     stepSnapshot: "스냅샷 남김",
     stepSplit: (train: number, val: number) =>
       `train / val 나눔 · ${train.toLocaleString()} / ${val.toLocaleString()}`,
@@ -1397,7 +1402,7 @@ export const ko: Dict = {
       valEmptyText:
         "점수를 잴 수 없습니다. val 비율을 올리거나 이미지를 더 넣어 새로 만드세요.",
       classMissingInVal: (name: string) =>
-        `"${name}"은(는) val에 하나도 없습니다`,
+        `"${name}"${josa(name, "은/는")} val에 하나도 없습니다`,
       classMissingInValText:
         "이 클래스의 점수는 믿기 어렵습니다. 시드나 val 비율을 바꿔 새로 만들거나, 이 클래스의 이미지를 더 넣으세요.",
       noValNegatives:
@@ -2271,12 +2276,14 @@ export const ko: Dict = {
     kinds: {
       train: "학습",
       val: "검증",
+      compare: "모델 비교",
       autolabel: "오토라벨",
       infer: "추론",
     },
     running: {
       train: "학습 중",
       val: "검증 중",
+      compare: "모델 비교 중",
       autolabel: "오토라벨 중",
       infer: "추론 중",
     },

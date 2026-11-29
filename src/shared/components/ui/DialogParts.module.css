@@ -283,7 +283,8 @@
   height: 20px;
   border: var(--border-width) solid var(--border-strong);
   border-radius: var(--radius-full);
-  font-size: 11px;
+  font-size: var(--type-label-size);
+  line-height: var(--type-label-line-height);
   font-weight: var(--fw-semibold);
 }
 

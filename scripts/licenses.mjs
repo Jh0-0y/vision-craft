@@ -97,28 +97,9 @@ function crates() {
 const uvVersion = /const VERSION = "([^"]+)"/.exec(
   read(join(ROOT, "scripts/fetch-uv.mjs")),
 )[1];
-// shortcut: uv's archive ships no license file; this is uv's LICENSE-MIT as published in its repo.
-const UV_MIT = `MIT License
-
-Copyright (c) 2025 Astral Software Inc.
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.`;
+// uv's archive ships no license file: these are LICENSE-MIT and LICENSE-APACHE copied verbatim
+// from https://github.com/astral-sh/uv at the tag in fetch-uv.mjs (recopy when it changes).
+const UV_LICENSE = licenseText(join(ROOT, "scripts/uv-license"));
 
 const sections = {
   "npm packages": npmPackages(),
@@ -134,7 +115,7 @@ const sections = {
       name: "uv (sidecar, by Astral)",
       version: uvVersion,
       license: "MIT OR Apache-2.0",
-      text: UV_MIT,
+      text: UV_LICENSE,
     },
   ],
 };

@@ -85,15 +85,13 @@
   --sidebar-width: 240px;
   --sidebar-width-narrow: 200px;
   --sheet-offset-top: 12px;
-  --sheet-width: 600px;
-  --sheet-width-wide: 720px;
-  --alert-width: 420px;
   --dialog-width-alert: 420px;
   --dialog-width-sm: 480px;
   --dialog-width-md: 640px;
   --dialog-width-lg: 880px;
   --dialog-aside-width: 272px;
   --dialog-steps-width: 184px;
+  --dialog-steps-height: 520px;
   --dialog-pad-x: 24px;
   --dialog-head-pad-top: 20px;
   --dialog-head-pad-bottom: 16px;

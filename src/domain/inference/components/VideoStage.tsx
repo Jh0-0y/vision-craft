@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 import styles from "@/domain/inference/components/Inference.module.css";
 import type { Box, ProbeVideo } from "@/domain/inference/apis/inference.dto";
+import { tagShape } from "@/domain/inference/components/tag";
 import { IconButton } from "@/shared/components/ui/Button";
 import Icon from "@/shared/components/ui/Icon";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
@@ -53,7 +54,6 @@ export default function VideoStage({
   // Paused at the ready edge; plays on by itself when more frames are ready.
   const [waiting, setWaiting] = useState(false);
   const [unit, setUnit] = useState(1);
-  const font = 12 * unit;
   // Boxes go straight into the SVG, not through React state: in the frame callback they show with
   // the frame itself; a re-render would show them a rendering step late (PM P6 J-1).
   const draw = (k: number) => {
@@ -73,12 +73,21 @@ export default function VideoStage({
         ] as const)
           rect.setAttribute(a, String(v));
         rect.setAttribute("class", styles.box);
-        const tag = document.createElementNS(SVG, "text");
-        tag.setAttribute("x", String(x1));
-        tag.setAttribute("y", String(Math.max(font, y1 - font * 0.3)));
-        tag.setAttribute("font-size", String(font));
+        const label = name(b.cls);
+        const shape = tagShape(x1, y1, label, unit);
+        const tag = document.createElementNS(SVG, "g");
         tag.setAttribute("class", styles.tag);
-        tag.textContent = name(b.cls);
+        for (const [el, attrs] of [
+          ["rect", shape.rect],
+          ["circle", shape.dot],
+          ["text", shape.text],
+        ] as const) {
+          const n = document.createElementNS(SVG, el);
+          for (const [a, v] of Object.entries(attrs))
+            n.setAttribute(a === "fontSize" ? "font-size" : a, String(v));
+          if (el === "text") n.textContent = label;
+          tag.append(n);
+        }
         one.append(rect, tag);
         return one;
       }),

@@ -2345,12 +2345,14 @@ export const en = {
     kinds: {
       train: "Training",
       val: "Validation",
+      compare: "Compare Models",
       autolabel: "Auto-label",
       infer: "Inference",
     },
     running: {
       train: "Training",
       val: "Validation",
+      compare: "Compare Models",
       autolabel: "Auto-label",
       infer: "Inference",
     },

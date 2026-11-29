@@ -612,7 +612,13 @@ export default function DatasetsScreen({
           )
         }
       >
-        {!isWindows && <JobChip here={jobHere} onOpenJob={openJob} />}
+        {!isWindows && (
+          <JobChip
+            here={jobHere}
+            compare={validation.live?.source === "compare"}
+            onOpenJob={openJob}
+          />
+        )}
         {!isWindows && <NotificationBell />}
       </TitleBar>
       <div className={styles.row}>
@@ -662,7 +668,12 @@ export default function DatasetsScreen({
           </nav>
           <div className={styles.sideBottom}>
             {isWindows && monitor.job && (
-              <JobChip side here={jobHere} onOpenJob={openJob} />
+              <JobChip
+                side
+                here={jobHere}
+                compare={validation.live?.source === "compare"}
+                onOpenJob={openJob}
+              />
             )}
             <div className={styles.footRow}>
               <button
@@ -674,7 +685,12 @@ export default function DatasetsScreen({
                 <span className={styles.label}>{t.shell.settings}</span>
               </button>
               {isWindows && !monitor.job && (
-                <JobChip side here={jobHere} onOpenJob={openJob} />
+                <JobChip
+                  side
+                  here={jobHere}
+                  compare={validation.live?.source === "compare"}
+                  onOpenJob={openJob}
+                />
               )}
               {isWindows && <NotificationBell side />}
             </div>

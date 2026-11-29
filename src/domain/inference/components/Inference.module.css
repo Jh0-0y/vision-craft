@@ -81,13 +81,20 @@
   vector-effect: non-scaling-stroke;
 }
 
-.tag {
+/* Name chip (D4-3): white chip, class color dot, plain text. Sizes come from tag.ts. */
+.tag rect {
+  fill: var(--surface);
+}
+
+.tag circle {
   fill: currentColor;
-  stroke: var(--surface);
-  stroke-width: 0.25em;
-  paint-order: stroke;
+}
+
+.tag text {
+  fill: var(--text);
   font-family: var(--font-sans);
   font-weight: var(--type-label-weight);
+  dominant-baseline: central;
 }
 
 .busy {

@@ -18,6 +18,7 @@ import type {
   ProbeVideo,
 } from "@/domain/inference/apis/inference.dto";
 import VideoStage from "@/domain/inference/components/VideoStage";
+import { tagShape } from "@/domain/inference/components/tag";
 import {
   type Inference,
   usePickProbe,
@@ -463,7 +464,6 @@ export default function InferencePage({
   const h = done?.height ?? image?.height ?? 1;
   const fpsOf = (v: ProbeVideo) =>
     (v.fps[0] / v.fps[1]).toFixed(2).replace(/\.?0+$/, "");
-  const font = 12 * unit;
   const running = isVideo ? vRunning : predictor.isPending;
   if (!running && stopAsked) setStopAsked(false);
   const stopping =
@@ -541,14 +541,7 @@ export default function InferencePage({
                 height={y2 - y1}
                 className={styles.box}
               />
-              <text
-                x={x1}
-                y={Math.max(font, y1 - font * 0.3)}
-                fontSize={font}
-                className={styles.tag}
-              >
-                {name(b.cls)}
-              </text>
+              <BoxTag x1={x1} y1={y1} label={name(b.cls)} unit={unit} />
             </g>
           );
         })}
@@ -1103,5 +1096,22 @@ function DatasetPicker({
         </div>
       )}
     </Dialog>
+  );
+}
+
+/** A box's name chip (D4-3). */
+function BoxTag({
+  x1,
+  y1,
+  label,
+  unit,
+}: Readonly<{ x1: number; y1: number; label: string; unit: number }>) {
+  const t = tagShape(x1, y1, label, unit);
+  return (
+    <g className={styles.tag}>
+      <rect {...t.rect} />
+      <circle {...t.dot} />
+      <text {...t.text}>{label}</text>
+    </g>
   );
 }

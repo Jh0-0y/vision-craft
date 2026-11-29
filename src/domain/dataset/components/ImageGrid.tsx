@@ -1117,6 +1117,15 @@ export default function ImageGrid({
           </dd>
         </dl>
         <Button onClick={() => open(img.id)}>{im.open}</Button>
+        {/* D4-6: the right-click delete, findable; no shortcut (too easy to hit). */}
+        <Button
+          variant="danger"
+          icon="trash"
+          className={styles.inspDelete}
+          onClick={() => setDeleting([img])}
+        >
+          {im.delete}
+        </Button>
       </>
     );
   }

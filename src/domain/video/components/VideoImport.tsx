@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   type ComponentRow,
@@ -166,6 +166,11 @@ function FileOnly({
 }>) {
   const { t } = useI18n();
   const v = t.video;
+  const choose = useRef<HTMLButtonElement>(null);
+  // D4-12: once the file can't be opened, the next thing to do is choose another.
+  useEffect(() => {
+    if (!reading) choose.current?.focus();
+  }, [reading]);
   return (
     <Dialog
       size="md"
@@ -195,6 +200,7 @@ function FileOnly({
           error={reading ? undefined : v.rejected}
         >
           <Button
+            ref={choose}
             busy={reading}
             disabled={!onChoose}
             onClick={() => onChoose?.()}

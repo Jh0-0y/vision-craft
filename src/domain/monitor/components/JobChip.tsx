@@ -23,9 +23,13 @@ import {
   warnToAnnounce,
 } from "@/utils/monitor";
 
-const KIND_ICON: Record<JobKind, IconName> = {
+/** A validation job run by Compare Models reads as "compare" (D4-13). */
+type ShownKind = JobKind | "compare";
+
+const KIND_ICON: Record<ShownKind, IconName> = {
   train: "chart-line",
-  val: "scan-eye",
+  val: "gauge",
+  compare: "chart-bar",
   autolabel: "wand",
   infer: "scan-eye",
 };
@@ -51,10 +55,13 @@ const announced = new Set<string>();
 export default function JobChip({
   side = false,
   here = false,
+  compare = false,
   onOpenJob,
 }: Readonly<{
   side?: boolean;
   here?: boolean;
+  /** The running validation is Compare Models'. */
+  compare?: boolean;
   onOpenJob: (j: MonitorJob) => void;
 }>) {
   const { t } = useI18n();
@@ -106,7 +113,12 @@ export default function JobChip({
   }, [open]);
 
   const mem = memPct(usage);
-  const name = job ? m.kinds[job.kind] : m.usageTitle;
+  const kind: ShownKind | null = job
+    ? compare && job.kind === "val"
+      ? "compare"
+      : job.kind
+    : null;
+  const name = kind ? m.kinds[kind] : m.usageTitle;
   const label = job
     ? m.chipLabel(
         name,
@@ -139,8 +151,8 @@ export default function JobChip({
         aria-label={label}
         onClick={toggle}
       >
-        <Icon name={warn ? "alert-triangle" : KIND_ICON[job.kind]} size="sm" />
-        <span className={styles.rowName}>{m.running[job.kind]}</span>
+        <Icon name={warn ? "alert-triangle" : KIND_ICON[kind!]} size="sm" />
+        <span className={styles.rowName}>{m.running[kind!]}</span>
         <span>{job.stopping ? m.stopping : (count(job) ?? m.preparing)}</span>
         {mem !== null && <span className={styles.rowMem}>{m.memory(mem)}</span>}
         <span className={styles.rowBar}>
@@ -165,10 +177,7 @@ export default function JobChip({
           </>
         ) : (
           <>
-            <Icon
-              name={warn ? "alert-triangle" : KIND_ICON[job.kind]}
-              size="sm"
-            />
+            <Icon name={warn ? "alert-triangle" : KIND_ICON[kind!]} size="sm" />
             <span className={styles.name}>{name}</span>
             {count(job) ? (
               <span>{count(job)}</span>
@@ -200,6 +209,7 @@ export default function JobChip({
         <Popover
           tick={tick}
           here={here}
+          kind={kind}
           onClose={close}
           onOpenJob={(j) => {
             close(false);
@@ -214,11 +224,13 @@ export default function JobChip({
 function Popover({
   tick,
   here,
+  kind,
   onClose,
   onOpenJob,
 }: Readonly<{
   tick: Tick;
   here: boolean;
+  kind: ShownKind | null;
   onClose: (refocus: boolean) => void;
   onOpenJob: (j: MonitorJob) => void;
 }>) {
@@ -269,8 +281,8 @@ function Popover({
         {job ? (
           <>
             <div className={styles.headTop}>
-              <Icon name={KIND_ICON[job.kind]} size="sm" />
-              {m.running[job.kind]}
+              <Icon name={KIND_ICON[kind!]} size="sm" />
+              {m.running[kind!]}
               <span className={styles.step}>{stepText(m, job)}</span>
             </div>
             <div className={styles.sub}>
@@ -280,7 +292,7 @@ function Popover({
               <ProgressBar
                 value={fraction(job) * 100}
                 max={100}
-                label={m.running[job.kind]}
+                label={m.running[kind!]}
               />
             </div>
           </>
@@ -307,13 +319,13 @@ function Popover({
         <span className={styles.cap}>{m.every}</span>
         {job && !here && (
           <Button ref={first} variant="primary" onClick={() => onOpenJob(job)}>
-            {m.goTo(m.kinds[job.kind])}
+            {m.goTo(m.kinds[kind!])}
             <Icon name="arrow-right" size="sm" />
           </Button>
         )}
       </div>
       {job && !here && (
-        <div className={styles.hint}>{m.stopThere(m.kinds[job.kind])}</div>
+        <div className={styles.hint}>{m.stopThere(m.kinds[kind!])}</div>
       )}
     </div>
   );

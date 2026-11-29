@@ -30,14 +30,14 @@
 
 /* Mac sheet: 12px under the title bar, centred on the window, slides down 8px. */
 .sheet {
-  width: var(--sheet-width);
+  width: var(--dialog-width-md);
   margin: calc(var(--titlebar-height) + var(--sheet-offset-top)) auto auto;
   animation-name: sheet-in;
 }
 
 /* Alert: same place as a sheet (components.html .overlay.center > .alert). */
 .alert {
-  width: var(--alert-width);
+  width: var(--dialog-width-alert);
   margin: calc(var(--titlebar-height) + var(--sheet-offset-top)) auto auto;
   animation-name: sheet-in;
 }
@@ -211,6 +211,11 @@
 
 .framed.alert .iconWrap {
   margin-bottom: var(--space-1);
+}
+
+/* D4-9: a step sheet keeps one height across steps so the footer stays put; max-height wins. */
+.steps {
+  height: var(--dialog-steps-height);
 }
 
 /* Rail · body · summary side by side; only the body scrolls. */

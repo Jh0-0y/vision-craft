@@ -169,13 +169,14 @@
   align-items: center;
   gap: var(--space-1);
   height: 18px;
-  padding: 0 var(--space-1h);
+  padding: 0 var(--space-1h) 0 var(--space-1);
   border-radius: var(--radius-sm);
   background: var(--surface);
   color: var(--text);
   box-shadow: var(--shadow-sm);
-  font-size: var(--type-caption-size);
-  font-weight: var(--fw-semibold);
+  font-size: var(--type-label-size);
+  line-height: var(--type-label-line-height);
+  font-weight: var(--type-label-weight);
   white-space: nowrap;
   pointer-events: none;
   transform: translate(-1px, calc(-100% - var(--space-0h)));
@@ -189,7 +190,7 @@
   flex: none;
   width: 8px;
   height: 8px;
-  border-radius: var(--radius-xs);
+  border-radius: 50%;
   background: var(--c);
 }
 
