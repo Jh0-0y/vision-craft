@@ -6,11 +6,7 @@ import {
   useState,
 } from "react";
 
-import type {
-  ModelRef,
-  NewAutolabel,
-  Scope,
-} from "@/domain/autolabel/apis/autolabel.dto";
+import type { ModelRef, Scope } from "@/domain/autolabel/apis/autolabel.dto";
 import AutolabelSheet from "@/domain/autolabel/components/AutolabelSheet";
 import type { useAutolabel } from "@/domain/autolabel/queries/autolabel";
 import { useComponents } from "@/domain/components/queries/components";
@@ -103,6 +99,8 @@ export default function ImageGrid({
   busy,
   training,
   engineReady,
+  engineInstalling,
+  engineDone,
   engineSize,
   onGetEngine,
   onViewComponents,
@@ -131,7 +129,10 @@ export default function ImageGrid({
   /** The engine's download size, "" when unknown. */
   engineSize: string;
   /** UI-16 Get Now: install the engine, then start this run. */
-  onGetEngine: (n: NewAutolabel, label: string) => void;
+  engineInstalling: boolean;
+  engineDone: string;
+  /** Installs the engine; the open sheet's Start lights up once it is in. */
+  onGetEngine: () => void;
   onViewComponents: () => void;
   /** Starts the video import for this dataset; the flow lives above the grid. */
   onImportVideo: () => void;
@@ -975,11 +976,10 @@ export default function ImageGrid({
           pending={autolabel.isPending}
           error={autolabel.error}
           engineReady={engineReady}
+          engineInstalling={engineInstalling}
+          engineDone={engineDone}
           engineSize={engineSize}
-          onGetEngine={(n, label) => {
-            onGetEngine(n, label);
-            closeSheet();
-          }}
+          onGetEngine={onGetEngine}
           onViewComponents={() => {
             closeSheet();
             onViewComponents();

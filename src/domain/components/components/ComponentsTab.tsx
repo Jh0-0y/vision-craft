@@ -20,6 +20,7 @@ import styles from "@/domain/settings/components/SettingsScreen.module.css";
 import Button from "@/shared/components/ui/Button";
 import { Badge } from "@/shared/components/ui/Chip";
 import Dialog from "@/shared/components/ui/Dialog";
+import { DeleteConseq } from "@/shared/components/ui/DialogParts";
 import { ProgressBar } from "@/shared/components/ui/Feedback";
 import Icon from "@/shared/components/ui/Icon";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
@@ -224,15 +225,11 @@ function Cards({ engine }: Readonly<{ engine: EngineStatus }>) {
       )}
       {confirm && confirm !== "gpu" && (
         <Dialog
-          kind="alert"
+          size="alert"
+          warn="danger"
           title={
-            confirm.row.key === "engine"
-              ? s.removeEngineTitle
-              : s.removeFfmpegTitle
+            confirm.row.key === "engine" ? s.removeEngineAsk : s.removeFfmpegAsk
           }
-          description={[confirm.row.name, confirm.meta]
-            .filter(Boolean)
-            .join(" · ")}
           onClose={() => setConfirm(null)}
           footer={
             <>
@@ -247,11 +244,24 @@ function Cards({ engine }: Readonly<{ engine: EngineStatus }>) {
                   setConfirm(null);
                 }}
               >
-                {s.removeConfirm}
+                {confirm.row.key === "engine"
+                  ? s.removeEngineButton
+                  : s.removeFfmpegButton}
               </Button>
             </>
           }
-        />
+        >
+          <DeleteConseq
+            gone={[
+              [confirm.row.name, confirm.meta].filter(Boolean).join(" · "),
+            ]}
+            keep={[
+              confirm.row.key === "engine"
+                ? s.removeEngineKeep
+                : s.removeFfmpegKeep,
+            ]}
+          />
+        </Dialog>
       )}
     </>
   );

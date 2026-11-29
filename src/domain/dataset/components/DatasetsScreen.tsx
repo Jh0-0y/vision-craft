@@ -868,14 +868,16 @@ export default function DatasetsScreen({
               busy={busy !== null}
               training={runs.some((r) => r.state === "running")}
               engineReady={engineReady}
+              engineInstalling={engineInstall.line !== null}
+              engineDone={
+                engineInstall.done > 0 ? formatBytes(engineInstall.done) : ""
+              }
               engineSize={
                 engine?.downloadBytes ? formatBytes(engine.downloadBytes) : ""
               }
-              onGetEngine={(n, label) => {
-                afterEngine.current = { n, label };
-                engineInstall.install(engine?.installed?.variant);
-                toast({ tone: "info", title: t.autolabel.engineGetting });
-              }}
+              onGetEngine={() =>
+                engineInstall.install(engine?.installed?.variant)
+              }
               onViewComponents={() => void openSettings("components")}
               onImportVideo={() => video.pick(selected.id)}
               onImportImages={() => askImages(false)}

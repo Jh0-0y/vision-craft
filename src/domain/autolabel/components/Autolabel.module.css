@@ -224,3 +224,21 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+
+/* D3-05 summary column and the band's text button. */
+.sumHead {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1h);
+}
+
+.big {
+  font-size: var(--type-title-size);
+  line-height: var(--type-title-line-height);
+  font-weight: var(--fw-semibold);
+}
+
+.inlineBtn {
+  height: auto;
+  padding: 0;
+}

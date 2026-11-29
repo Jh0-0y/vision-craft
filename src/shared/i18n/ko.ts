@@ -2,6 +2,35 @@ import type { Dict } from "@/shared/i18n/en";
 
 export const ko: Dict = {
   settings: {
+    switchDesc: "프로젝트는 데이터 하나를 씁니다. 바꿀 데이터를 고르세요.",
+    switchCurrent: "지금 쓰는 데이터",
+    switchHidden: "숨긴 데이터",
+    switchToHidden: "숨김으로",
+    switchStatus: "지금 데이터는 지우지 않고 숨깁니다",
+    switchFailTitle: "데이터를 바꾸지 못했습니다",
+    switchFailed: "바꾸지 못함",
+    deleteHiddenGone: (
+      images: number,
+      labeled: number,
+      videos: number,
+      size: string,
+    ) =>
+      `이미지 ${images.toLocaleString("ko-KR")}장(라벨 ${labeled.toLocaleString("ko-KR")}장)` +
+      (videos ? ` · 동영상 ${videos}개` : "") +
+      ` · ${size}`,
+    deleteHiddenKeep: (sets: number, models: number) =>
+      `이 데이터로 만든 학습 데이터 ${sets}개` +
+      (models ? `와 모델 ${models}개` : "") +
+      "(지운 이미지만 빠짐)",
+    deleteHiddenButton: (size: string) => `${size} 지우기`,
+    removeEngineAsk: "학습 엔진을 지울까요?",
+    removeFfmpegAsk: "FFmpeg를 지울까요?",
+    removeEngineKeep:
+      "지우면 학습·오토라벨·검증을 할 수 없습니다. 언제든 다시 받을 수 있습니다",
+    removeFfmpegKeep:
+      "지우면 동영상을 넣을 수 없습니다. 언제든 다시 받을 수 있습니다",
+    removeEngineButton: "엔진 지우기",
+    removeFfmpegButton: "FFmpeg 지우기",
     languageHelp:
       "고를 것: 한국어(기본) · English · 시스템. 한국어에서도 헷갈리는 기술 용어(예: mAP50-95, Epoch)는 영어로 둡니다. 전부 영어로 보려면 English",
     title: "설정",
@@ -132,6 +161,7 @@ export const ko: Dict = {
     changing: "바꾸는 중…",
   },
   project: {
+    imageCount: (n: number) => `${n.toLocaleString()}장`,
     welcomeBody: "프로젝트는 이미지·라벨·학습 기록을 담는 폴더 하나입니다.",
     steps: ["프로젝트", "구성 요소", "데이터 넣기"],
     stepsLabel: "시작 단계",
@@ -203,6 +233,16 @@ export const ko: Dict = {
     importLabeled: "라벨링된 데이터 넣기…",
   },
   images: {
+    deleteGone: (n: number, labeled: number) =>
+      n === 1
+        ? labeled
+          ? "작업 폴더의 이미지 파일과 라벨"
+          : "작업 폴더의 이미지 파일"
+        : labeled
+          ? `작업 폴더의 이미지 ${n.toLocaleString("ko-KR")}장과 라벨(${labeled.toLocaleString("ko-KR")}장에 있음)`
+          : `작업 폴더의 이미지 ${n.toLocaleString("ko-KR")}장`,
+    deleteGoneSets: "학습 데이터에서도 빠집니다",
+    deleteKeep: "가져올 때 고른 원래 파일",
     title: "이미지",
     tools: "이미지 거르기",
     chips: {
@@ -736,6 +776,9 @@ export const ko: Dict = {
     revealWin: "탐색기에서 보기",
   },
   classes: {
+    deleteGone: (n: number) =>
+      n > 0 ? `클래스와 박스 ${n.toLocaleString("ko-KR")}개` : "클래스",
+    deleteKeep: "이미지",
     title: "클래스",
     table: (n: number) => `클래스 ${n}개`,
     newClass: "새 클래스",
@@ -772,6 +815,19 @@ export const ko: Dict = {
       n > 0 ? `박스 ${n.toLocaleString("ko-KR")}개와 함께 지우기` : "지우기",
   },
   video: {
+    desc: "동영상에서 프레임을 뽑아 이미지로 넣습니다.",
+    method: "뽑는 방법",
+    result: "결과",
+    resultCount: "뽑힐 이미지",
+    rateHelpShort: "기본은 초당 1장",
+    similarHelp: "거의 같은 장면을 빼서 장수를 줄입니다",
+    resultSimilar: "비슷한 프레임을 건너뛰면 더 적어집니다",
+    readingStatus: "파일을 읽는 중",
+    rejectedStatus: "열 수 없는 파일",
+    needTitle: "필요한 구성 요소",
+    getContinue: "받고 계속",
+    gettingStatus: "받는 중…",
+    fix: (n: number) => `고칠 것 ${n}개`,
     title: "동영상 넣기",
     file: "파일",
     choose: "고르기…",
@@ -922,6 +978,15 @@ export const ko: Dict = {
     doneComponent: (name: string) => `${name}을(를) 받았습니다`,
   },
   trainingSets: {
+    deleteSetGone: (size: string) => `만든 이미지·라벨 파일 ${size}`,
+    deleteSetKeep: "원본 이미지와 라벨",
+    deleteSetButton: "학습 데이터 지우기",
+    deleteFilesGone: (size: string) => `타일 PNG와 학습용 파일 ${size}`,
+    deleteFilesKeep:
+      "기록(나누기, 타일 설정, 번호표) · 필요할 때 같은 파일을 다시 만듭니다",
+    inUseTitleOf: (name: string) => `${name}을(를) 지울 수 없습니다`,
+    inUseHint:
+      "이 학습 데이터를 쓰는 학습 기록을 먼저 지우면 지울 수 있습니다.",
     tileOverlapValue: (size: number, overlap: number, long = false) =>
       `${long ? "Tile " : ""}${size}px · 겹침 ${overlap}px`,
     detail: {
@@ -1693,6 +1758,9 @@ export const ko: Dict = {
       "클래스 이름이 달라 같은 번호의 이전 클래스에서 시작합니다. 뜻이 다른 클래스라면 기본 가중치에서 시작하세요.",
   },
   modelsPage: {
+    deleteRunGone: (size: string) => `best.pt와 last.pt ${size}`,
+    deleteRunKeep: "학습 기록과 점수",
+    deleteImportedGone: (file: string, size: string) => `${file} ${size}`,
     cols: {
       model: "모델",
       from: "출처",
@@ -1962,6 +2030,27 @@ export const ko: Dict = {
       `${done.toLocaleString()} / ${total.toLocaleString()}`,
   },
   autolabel: {
+    modelsHelpShort: "크기는 모델마다. 처음 값은 Trained Size",
+    desc: "모델로 박스를 미리 달아 두고, 사람이 검수합니다.",
+    classMatch: "클래스 맞추기",
+    advancedN: (n: number) => `고급 설정 ${n}개`,
+    mode2: "방식",
+    newClasses: "새 클래스",
+    ignored: "넣지 않음",
+    countOf: (n: number, names: string) => (n ? `${n}개 · ${names}` : "없음"),
+    scopeNote: "결과는 미검수로 들어갑니다",
+    engineNeed: (size: string) =>
+      size ? `학습 엔진이 필요합니다 (${size})` : "학습 엔진이 필요합니다",
+    engineBand:
+      "오토라벨은 학습 엔진으로 돕니다. 받는 동안 다른 칸을 계속 고를 수 있고, 다 받으면 시작할 수 있습니다.",
+    engineBandGetting: (done: string, size: string) =>
+      done && size ? `받는 중 · ${done} / ${size}` : "받는 중…",
+    engineFirst: "엔진을 받은 뒤 시작할 수 있습니다",
+    noModelsStatus: "모델을 하나 이상 더하세요",
+    fix: (n: number) => `고칠 것 ${n}개`,
+    stopDone: (n: number) => `끝난 ${n.toLocaleString()}장은 남습니다`,
+    stopLeft: (n: number) => `남은 ${n.toLocaleString()}장은 하지 않습니다`,
+    keepGoing: "계속하기",
     open: "오토라벨",
     openSelected: "고른 이미지 오토라벨",
     openMenu: "오토라벨…",
@@ -2270,5 +2359,11 @@ export const ko: Dict = {
       empty: "비어 있음",
       class: "클래스",
     },
+  },
+  dialog: {
+    cantUndo: "지운 것은 되살릴 수 없습니다.",
+    busyTitle: "작업이 진행 중입니다",
+    busyText: "학습·오토라벨·가져오기 같은 작업이 끝나면 지울 수 있습니다.",
+    ok: "확인",
   },
 };

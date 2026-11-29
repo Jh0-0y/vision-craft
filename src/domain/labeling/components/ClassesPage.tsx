@@ -13,6 +13,7 @@ import {
 } from "@/domain/labeling/queries/labeling";
 import Button from "@/shared/components/ui/Button";
 import Dialog from "@/shared/components/ui/Dialog";
+import { DeleteConseq } from "@/shared/components/ui/DialogParts";
 import { EmptyState, Note, Skeleton } from "@/shared/components/ui/Feedback";
 import Icon from "@/shared/components/ui/Icon";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
@@ -324,16 +325,15 @@ export default function ClassesPage({
       </div>
       {ask && (
         <Dialog
-          kind="alert"
+          size="alert"
+          warn={ask.kind === "delete" ? "danger" : undefined}
           title={
             ask.kind === "delete"
               ? c.deleteTitle(ask.cls.name)
               : c.mergeTitle(ask.cls.name, ask.into.name)
           }
           description={
-            ask.kind === "delete"
-              ? c.deleteText(ask.cls.boxCount)
-              : c.mergeText(ask.cls.boxCount, ask.into.name)
+            ask.kind === "merge" && c.mergeText(ask.cls.boxCount, ask.into.name)
           }
           onClose={() => setAsk(null)}
           footer={
@@ -349,7 +349,15 @@ export default function ClassesPage({
               </Button>
             </>
           }
-        />
+        >
+          {ask.kind === "delete" && (
+            <DeleteConseq
+              gone={[c.deleteGone(ask.cls.boxCount)]}
+              keep={[c.deleteKeep]}
+              note={t.dialog.cantUndo}
+            />
+          )}
+        </Dialog>
       )}
     </div>
   );

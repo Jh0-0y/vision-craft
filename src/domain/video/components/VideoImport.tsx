@@ -12,13 +12,9 @@ import type { VideoInfo } from "@/domain/video/apis/video.dto";
 import type { VideoImport as Video } from "@/domain/video/queries/video";
 import Button from "@/shared/components/ui/Button";
 import Dialog from "@/shared/components/ui/Dialog";
-import { ProgressBar, Skeleton } from "@/shared/components/ui/Feedback";
-import {
-  Checkbox,
-  Field,
-  NumberInput,
-  TextInput,
-} from "@/shared/components/ui/Field";
+import { Band, Group, Inset, Row } from "@/shared/components/ui/DialogParts";
+import { Note, ProgressBar, Skeleton } from "@/shared/components/ui/Feedback";
+import { Checkbox, NumberInput, TextInput } from "@/shared/components/ui/Field";
 import Icon from "@/shared/components/ui/Icon";
 import Segmented from "@/shared/components/ui/Segmented";
 import useNotifyOnce from "@/shared/hooks/useNotifyOnce";
@@ -36,9 +32,6 @@ import {
   hhmmss,
   parseClock,
 } from "@/utils/video";
-
-/** Sheet width (UI-12 · 13). */
-const WIDTH = 600;
 
 /** UI-12 · 13 sheets: reading, can't open, options, and components still needed. */
 export default function VideoImport({
@@ -158,41 +151,6 @@ export function VideoBand({
   );
 }
 
-/** The File row: name and Choose…, or a spinner while the video is read. */
-function FileRow({
-  name,
-  reading,
-  error,
-  help,
-  onChoose,
-}: Readonly<{
-  name?: string;
-  reading?: boolean;
-  error?: string;
-  help?: string;
-  onChoose: (() => void) | null;
-}>) {
-  const { t } = useI18n();
-  const v = t.video;
-  return (
-    <Field label={v.file} group help={help} error={error}>
-      <span className={styles.pickRow}>
-        <TextInput
-          className={styles.pickName}
-          readOnly
-          busy={reading}
-          aria-label={v.file}
-          aria-invalid={!!error || undefined}
-          value={reading ? v.reading : (name ?? "")}
-        />
-        <Button disabled={!onChoose} onClick={() => onChoose?.()}>
-          {v.choose}
-        </Button>
-      </span>
-    </Field>
-  );
-}
-
 /** UI-12 ① reading, ② can't open: only the File row works. */
 function FileOnly({
   name,
@@ -210,14 +168,18 @@ function FileOnly({
   const v = t.video;
   return (
     <Dialog
+      size="md"
       title={v.title}
-      width={WIDTH}
+      description={v.desc}
+      busy={!onClose}
+      status={
+        reading
+          ? { text: v.readingStatus }
+          : { tone: "danger", text: v.rejectedStatus }
+      }
       onClose={() => onClose?.()}
       footer={
         <>
-          <span className={styles.grow}>
-            {reading && <Skeleton width={80} />}
-          </span>
           <Button disabled={!onClose} onClick={() => onClose?.()}>
             {v.cancel}
           </Button>
@@ -227,13 +189,50 @@ function FileOnly({
         </>
       }
     >
-      <FileRow
-        name={name}
-        reading={reading}
-        error={reading ? undefined : v.rejected}
-        onChoose={onChoose}
-      />
+      <Group title={v.file}>
+        <Row
+          label={reading ? v.reading : (name ?? "")}
+          error={reading ? undefined : v.rejected}
+        >
+          <Button
+            busy={reading}
+            disabled={!onChoose}
+            onClick={() => onChoose?.()}
+          >
+            {v.choose}
+          </Button>
+        </Row>
+      </Group>
     </Dialog>
+  );
+}
+
+/** D3-04 range bar: where the range sits in the whole video (view only). */
+function Timeline({
+  duration,
+  start,
+  end,
+}: Readonly<{ duration: number; start: number; end: number }>) {
+  const share = (x: number) =>
+    duration > 0 ? Math.min(100, Math.max(0, (x / duration) * 100)) : 0;
+  const a = share(start);
+  const b = Math.max(a, share(end));
+  return (
+    <Inset>
+      <div className={styles.timeline} aria-hidden>
+        <div className={styles.track}>
+          <span
+            className={styles.span}
+            style={{ left: `${a}%`, right: `${100 - b}%` }}
+          />
+        </div>
+        <div className={styles.ticks}>
+          <span>{clock(0)}</span>
+          <span>{clock(Math.round(duration / 2))}</span>
+          <span>{clock(Math.ceil(duration))}</span>
+        </div>
+      </div>
+    </Inset>
   );
 }
 
@@ -270,6 +269,7 @@ function Options({
   // `x.ok` fails only on the range or the max.
   const rangeOk = x.ok || !maxOk;
   const count = ok ? x.count : 0;
+  const fixes = [rangeOk, rateOk, maxOk].filter((k) => !k).length;
   const setTime = (i: 0 | 1, text: string) => {
     const next = i === 0 ? [text, range[1]] : [range[0], text];
     setRange(next);
@@ -278,21 +278,22 @@ function Options({
 
   return (
     <Dialog
+      size="md"
       title={v.title}
-      width={WIDTH}
+      description={v.desc}
+      status={
+        !ok
+          ? { tone: "danger", text: v.fix(Math.max(1, fixes)) }
+          : !e.fits
+            ? {
+                tone: "danger",
+                text: v.noSpace(formatBytes(e.bytes), formatBytes(info.free)),
+              }
+            : { text: v.footer(count, upTo) }
+      }
       onClose={onClose}
       footer={
         <>
-          {ok && !e.fits ? (
-            <span className={`${styles.grow} ${styles.exportErr}`} role="alert">
-              <Icon name="alert-circle" size="sm" />
-              {v.noSpace(formatBytes(e.bytes), formatBytes(info.free))}
-            </span>
-          ) : (
-            <span className={`${styles.grow} ${styles.muted}`}>
-              {ok && v.footer(count, upTo)}
-            </span>
-          )}
           <Button onClick={onClose}>{v.cancel}</Button>
           <Button
             variant="primary"
@@ -304,104 +305,115 @@ function Options({
         </>
       }
     >
-      <FileRow
-        name={info.originalName}
-        help={v.fileInfo(
-          clock(Math.ceil(info.duration)),
-          info.fps,
-          info.width,
-          info.height,
-        )}
-        onChoose={onChoose}
-      />
-      <Field label={v.range} group error={rangeOk ? undefined : v.rangeBad}>
-        <span className={styles.rangeRow}>
-          {([0, 1] as const).map((i) => (
-            <TextInput
-              key={i}
-              className={styles.rangeTime}
-              aria-label={i === 0 ? v.rangeStart : v.rangeEnd}
-              aria-invalid={(i === 1 && !rangeOk) || undefined}
-              value={range[i]}
-              onChange={(ev) => setTime(i, ev.target.value)}
-            />
-          ))}
-        </span>
-      </Field>
-      <Field
-        label={v.rate}
-        group
-        help={all ? undefined : v.rateHelp}
-        warning={all ? v.allWarn : undefined}
-      >
-        <span className={styles.rangeRow}>
-          <span className={styles.rateRow}>
-            <NumberInput
-              label={v.rate}
-              value={
-                form.rate === "all"
-                  ? Math.round(info.fps * 100) / 100
-                  : form.rate
-              }
-              min={1}
-              max={Math.max(1, Math.floor(info.fps))}
-              invalid={!rateOk}
-              disabled={all}
-              onChange={(rate) => set({ rate })}
-            />
-            <span className={styles.muted}>{v.fps}</span>
-          </span>
-          <Checkbox
-            label={v.allFrames}
-            checked={all}
-            onChange={(ev) => set({ rate: ev.target.checked ? "all" : 1 })}
-          />
-        </span>
-      </Field>
-      <Field
-        label={v.maxFrames}
-        group
-        help={maxOk ? v.maxHelp : undefined}
-        error={maxOk ? undefined : v.maxBad}
-      >
-        <NumberInput
-          label={v.maxFrames}
-          value={form.max}
-          placeholder={v.noLimit}
-          min={1}
-          invalid={!maxOk}
-          onChange={(max) => set({ max })}
-          onClear={() => set({ max: null })}
-        />
-      </Field>
-      <Field label={v.similar} group>
-        <Segmented<Similar | "off">
-          label={v.similar}
-          value={form.similar ?? "off"}
-          onChange={(s) => set({ similar: s === "off" ? null : s })}
-          options={[
-            { value: "off", label: v.similarOff },
-            { value: "low", label: v.similarLow },
-            { value: "mid", label: v.similarMid },
-            { value: "high", label: v.similarHigh },
-          ]}
-        />
-      </Field>
-      <div className={styles.estimate}>
-        <Icon name="images" />
-        <div className={styles.grow}>
-          <div>
-            {v.estimate} <b>{ok ? v.estimateCount(count, upTo) : "—"}</b>
-          </div>
-          {ok && (upTo || x.capped) && (
-            <div className={styles.muted}>
-              {[upTo && v.estimateSimilar, x.capped && v.estimateCapped]
-                .filter(Boolean)
-                .join(" · ")}
-            </div>
+      <Group title={v.file}>
+        <Row
+          label={info.originalName}
+          help={v.fileInfo(
+            clock(Math.ceil(info.duration)),
+            info.fps,
+            info.width,
+            info.height,
           )}
-        </div>
-      </div>
+        >
+          <Button onClick={onChoose}>{v.choose}</Button>
+        </Row>
+      </Group>
+      <Group title={v.range}>
+        <Row
+          label={`${v.rangeStart} ~ ${v.rangeEnd}`}
+          error={rangeOk ? undefined : v.rangeBad}
+        >
+          <span className={styles.rangeRow}>
+            {([0, 1] as const).map((i) => (
+              <TextInput
+                key={i}
+                className={styles.rangeTime}
+                aria-label={i === 0 ? v.rangeStart : v.rangeEnd}
+                aria-invalid={(i === 1 && !rangeOk) || undefined}
+                value={range[i]}
+                onChange={(ev) => setTime(i, ev.target.value)}
+              />
+            ))}
+          </span>
+        </Row>
+        <Timeline duration={info.duration} start={start} end={end} />
+      </Group>
+      <Group title={v.method}>
+        <Row label={v.rate} help={all ? undefined : v.rateHelpShort}>
+          <span className={styles.rangeRow}>
+            <span className={styles.rateRow}>
+              <NumberInput
+                label={v.rate}
+                value={
+                  form.rate === "all"
+                    ? Math.round(info.fps * 100) / 100
+                    : form.rate
+                }
+                min={1}
+                max={Math.max(1, Math.floor(info.fps))}
+                invalid={!rateOk}
+                disabled={all}
+                onChange={(rate) => set({ rate })}
+              />
+              <span className={styles.muted}>{v.fps}</span>
+            </span>
+            <Checkbox
+              label={v.allFrames}
+              checked={all}
+              onChange={(ev) => set({ rate: ev.target.checked ? "all" : 1 })}
+            />
+          </span>
+        </Row>
+        {all && (
+          <Inset>
+            <Note tone="warning">{v.allWarn}</Note>
+          </Inset>
+        )}
+        <Row
+          label={v.maxFrames}
+          help={maxOk ? v.maxHelp : undefined}
+          error={maxOk ? undefined : v.maxBad}
+        >
+          <NumberInput
+            label={v.maxFrames}
+            value={form.max}
+            placeholder={v.noLimit}
+            min={1}
+            invalid={!maxOk}
+            onChange={(max) => set({ max })}
+            onClear={() => set({ max: null })}
+          />
+        </Row>
+        <Row label={v.similar} help={v.similarHelp}>
+          <Segmented<Similar | "off">
+            label={v.similar}
+            value={form.similar ?? "off"}
+            onChange={(s) => set({ similar: s === "off" ? null : s })}
+            options={[
+              { value: "off", label: v.similarOff },
+              { value: "low", label: v.similarLow },
+              { value: "mid", label: v.similarMid },
+              { value: "high", label: v.similarHigh },
+            ]}
+          />
+        </Row>
+      </Group>
+      <Group title={v.result}>
+        <Row
+          label={v.resultCount}
+          help={
+            ok && (upTo || x.capped)
+              ? [upTo && v.resultSimilar, x.capped && v.estimateCapped]
+                  .filter(Boolean)
+                  .join(" · ")
+              : undefined
+          }
+        >
+          <b className={styles.resultBig}>
+            {ok ? v.estimateCount(count, upTo) : "—"}
+          </b>
+        </Row>
+      </Group>
     </Dialog>
   );
 }
@@ -434,6 +446,8 @@ function Need({
   );
   const ready = loaded && need.length === 0;
   const toGet = need.filter((r) => r.state === "get" || r.state === "err");
+  const failed = need.some((r) => r.state === "err");
+  const getting = need.some((r) => r.state === "run");
 
   useEffect(() => {
     if (ready) onReady();
@@ -445,66 +459,58 @@ function Need({
 
   return (
     <Dialog
+      size="md"
       title={v.title}
-      width={WIDTH}
+      description={v.desc}
+      status={failed ? { tone: "danger", text: v.getFailed } : null}
       onClose={onClose}
-      footer={<Button onClick={onClose}>{v.cancel}</Button>}
+      footer={
+        <>
+          <Button onClick={onClose}>{v.cancel}</Button>
+          <Button
+            variant="primary"
+            icon="download"
+            busy={getting && toGet.length === 0}
+            disabled={toGet.length === 0}
+            onClick={() => toGet.forEach((r) => r.get())}
+          >
+            {failed ? t.install.retry : v.getContinue}
+          </Button>
+        </>
+      }
     >
-      <div className={styles.needBanner}>
-        <Icon name="info" size="sm" />
-        <span className={styles.grow}>
-          {both
-            ? v.needBoth
-            : v.needFfmpeg(ffmpeg ? formatBytes(ffmpeg.bytes) : "")}
-        </span>
-      </div>
-      {need.map((r) => (
-        <NeedRow key={r.key} row={r} named={both} />
-      ))}
-      <div className={styles.needAction}>
-        <Button
-          variant="primary"
-          icon="download"
-          disabled={toGet.length === 0}
-          onClick={() => toGet.forEach((r) => r.get())}
-        >
-          {need.some((r) => r.state === "err")
-            ? t.install.retry
-            : both
-              ? v.getBoth
-              : v.getFfmpeg}
-        </Button>
-        {!both && ffmpeg && (
-          <span className={styles.muted}>{formatBytes(ffmpeg.bytes)}</span>
-        )}
-      </div>
-      <p className={styles.muted}>{v.needCaption}</p>
+      <Band>
+        {both
+          ? v.needBoth
+          : v.needFfmpeg(ffmpeg ? formatBytes(ffmpeg.bytes) : "")}{" "}
+        {v.needCaption}
+      </Band>
+      <Group title={v.needTitle}>
+        {need.map((r) => (
+          <NeedRow key={r.key} row={r} />
+        ))}
+      </Group>
     </Dialog>
   );
 }
 
-/** One component in UI-13: its name (when two), and progress or the failure with Retry. */
-function NeedRow({
-  row: r,
-  named,
-}: Readonly<{ row: ComponentRow; named: boolean }>) {
+/** One component in UI-13: name and size, then progress with Cancel or the failure. */
+function NeedRow({ row: r }: Readonly<{ row: ComponentRow }>) {
   const { t } = useI18n();
   const v = t.video;
-  if (!named && r.state !== "run" && r.state !== "err") return null;
   return (
-    <div className={styles.needRow}>
-      {named && (
+    <Row
+      label={
         <span className={styles.needName}>
           <Icon name={r.icon} size="sm" />
-          <b>{r.name}</b>
-          <span className={styles.muted}>{r.meta}</span>
+          {r.name}
         </span>
-      )}
+      }
+      help={r.state === "run" ? r.line : r.meta}
+      error={r.state === "err" ? `${v.getFailed} · ${r.error}` : undefined}
+    >
       {r.state === "run" && (
         <span className={styles.needProg}>
-          <Button icon="close" onClick={r.cancel}>
-            {v.cancel}
-          </Button>
           <span className={styles.bar}>
             {r.share === null ? (
               <Skeleton width="100%" />
@@ -512,18 +518,14 @@ function NeedRow({
               <ProgressBar value={r.share} max={1} label={r.name} />
             )}
           </span>
-          <span className={styles.muted}>{r.line}</span>
-        </span>
-      )}
-      {r.state === "err" && (
-        <span className={styles.exportErr} role="alert">
-          <Icon name="alert-circle" size="sm" />
-          {v.getFailed} · {r.error}
+          <Button icon="close" onClick={r.cancel}>
+            {v.cancel}
+          </Button>
         </span>
       )}
       {r.state === "off" && (
         <span className={styles.muted}>{t.install.comingSoon}</span>
       )}
-    </div>
+    </Row>
   );
 }

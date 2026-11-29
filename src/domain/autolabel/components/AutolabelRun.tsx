@@ -4,6 +4,7 @@ import styles from "@/domain/autolabel/components/Autolabel.module.css";
 import type { AutolabelLive } from "@/domain/autolabel/queries/autolabel";
 import Button from "@/shared/components/ui/Button";
 import Dialog from "@/shared/components/ui/Dialog";
+import { Conseq } from "@/shared/components/ui/DialogParts";
 import { Note, ProgressBar } from "@/shared/components/ui/Feedback";
 import Icon from "@/shared/components/ui/Icon";
 import call from "@/shared/api";
@@ -110,15 +111,14 @@ function Running({
       </Button>
       {asking && (
         <Dialog
-          kind="alert"
+          size="alert"
           title={al.stopTitle}
-          description={al.stopText(done)}
           onClose={() => setAsking(false)}
           footer={
             <>
-              <Button onClick={() => setAsking(false)}>{al.continue}</Button>
+              <Button onClick={() => setAsking(false)}>{al.keepGoing}</Button>
               <Button
-                variant="primary"
+                variant="destructive"
                 onClick={() => {
                   setAsking(false);
                   onStop();
@@ -128,7 +128,17 @@ function Running({
               </Button>
             </>
           }
-        />
+        >
+          <Conseq
+            rows={[
+              { icon: "check-circle", text: al.stopDone(done) },
+              {
+                icon: "hourglass",
+                text: al.stopLeft(Math.max(0, live.total - done)),
+              },
+            ]}
+          />
+        </Dialog>
       )}
     </div>
   );

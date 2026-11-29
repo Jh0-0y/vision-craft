@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import styles from "@/shared/components/ui/DialogParts.module.css";
+import { Radio } from "@/shared/components/ui/Field";
 import Icon from "@/shared/components/ui/Icon";
 
 /** D3 group: a small heading over a grey box of rows. */
@@ -56,6 +57,36 @@ export function Row({
       </div>
       {children !== undefined && <div className={styles.c}>{children}</div>}
     </div>
+  );
+}
+
+/** A D3 row that is a radio: the circle, label and line on the left, a value on the right. */
+export function RadioRow({
+  label,
+  help,
+  value,
+  ...radio
+}: Readonly<
+  Omit<Parameters<typeof Radio>[0], "label"> & {
+    label: ReactNode;
+    help?: ReactNode;
+    value?: ReactNode;
+  }
+>) {
+  return (
+    <Radio
+      {...radio}
+      className={`${styles.row} ${styles.radioRow}`}
+      label={
+        <span className={styles.radioBody}>
+          <span className={styles.l}>
+            <b>{label}</b>
+            {help && <span className={styles.help}>{help}</span>}
+          </span>
+          {value !== undefined && <span className={styles.help}>{value}</span>}
+        </span>
+      }
+    />
   );
 }
 
@@ -192,20 +223,52 @@ export function StepRail({
   );
 }
 
-/** Alert body: grey box of lines, each with an icon. */
+/** Alert body: grey box of lines, each with an icon; a danger line is what a delete takes away. */
 export function Conseq({
   rows,
 }: Readonly<{
-  rows: { icon: Parameters<typeof Icon>[0]["name"]; text: ReactNode }[];
+  rows: {
+    icon: Parameters<typeof Icon>[0]["name"];
+    text: ReactNode;
+    tone?: "danger";
+  }[];
 }>) {
   return (
     <ul className={styles.conseq}>
       {rows.map((r, i) => (
-        <li key={i}>
+        <li key={i} className={r.tone && styles.gone}>
           <Icon name={r.icon} size="sm" />
           <span>{r.text}</span>
         </li>
       ))}
     </ul>
+  );
+}
+
+/** A grey caption line in a dialog body. */
+export function Caption({ children }: Readonly<{ children: ReactNode }>) {
+  return <span className={styles.help}>{children}</span>;
+}
+
+/** D3 delete confirm body: what goes (red bin), what stays (check), then "can't be undone". */
+export function DeleteConseq({
+  gone,
+  keep = [],
+  note,
+}: Readonly<{ gone: ReactNode[]; keep?: ReactNode[]; note?: ReactNode }>) {
+  return (
+    <>
+      <Conseq
+        rows={[
+          ...gone.map((text) => ({
+            icon: "trash" as const,
+            text,
+            tone: "danger" as const,
+          })),
+          ...keep.map((text) => ({ icon: "check-circle" as const, text })),
+        ]}
+      />
+      {note && <Caption>{note}</Caption>}
+    </>
   );
 }

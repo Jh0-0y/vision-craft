@@ -13,8 +13,15 @@ import {
   useWorkspace,
 } from "@/domain/workspace/queries/workspace";
 import Button from "@/shared/components/ui/Button";
+import { useProject } from "@/domain/dataset/queries/dataset";
+import { DatasetRadios } from "@/domain/workspace/components/PickDataset";
 import Dialog from "@/shared/components/ui/Dialog";
-import { Radio } from "@/shared/components/ui/Field";
+import {
+  Band,
+  DeleteConseq,
+  Group,
+  Row,
+} from "@/shared/components/ui/DialogParts";
 import Icon from "@/shared/components/ui/Icon";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 import { formatBytes } from "@/utils/bytes";
@@ -117,8 +124,12 @@ export default function ProjectTab() {
           </div>
         </>
       )}
-      {switching && hidden && (
-        <SwitchData hidden={hidden} onClose={() => setSwitching(false)} />
+      {switching && hidden && open && (
+        <SwitchData
+          session={workspace.mediaSession}
+          hidden={hidden}
+          onClose={() => setSwitching(false)}
+        />
       )}
       {deleting && !!hidden?.length && (
         <DeleteHidden hidden={hidden} onClose={() => setDeleting(false)} />
@@ -138,9 +149,10 @@ function Path({ value }: Readonly<{ value: string }>) {
 
 /** Switch Data…: UI-06's choice, opened from Settings (ADR-012: the other data stays, hidden). */
 function SwitchData({
+  session,
   hidden,
   onClose,
-}: Readonly<{ hidden: Dataset[]; onClose: () => void }>) {
+}: Readonly<{ session: string; hidden: Dataset[]; onClose: () => void }>) {
   // hooks
   const { t, locale } = useI18n();
   const s = t.settings;
@@ -148,6 +160,8 @@ function SwitchData({
   const [id, setId] = useState(hidden[0]?.id);
 
   // queries
+  const project = useProject(session);
+  const current = project?.kind === "ready" ? project.dataset : null;
   const { switchTo, isLoading, error } = useSwitchDataset();
 
   const date = (ms: number) =>
@@ -155,12 +169,21 @@ function SwitchData({
 
   return (
     <Dialog
+      size="sm"
       title={s.switchTitle}
-      description={s.switchBody}
+      description={s.switchDesc}
+      busy={isLoading}
+      status={
+        error
+          ? { tone: "danger", text: s.switchFailed }
+          : { text: s.switchStatus }
+      }
       onClose={onClose}
       footer={
         <>
-          <Button onClick={onClose}>{p.cancel}</Button>
+          <Button disabled={isLoading} onClick={onClose}>
+            {p.cancel}
+          </Button>
           <Button
             variant="primary"
             disabled={!id}
@@ -172,29 +195,23 @@ function SwitchData({
         </>
       }
     >
-      <div className={styles.options} role="radiogroup">
-        {hidden.map((d) => (
-          <Radio
-            key={d.id}
-            name="dataset"
-            checked={id === d.id}
-            onChange={() => setId(d.id)}
-            label={
-              <span>
-                <b>{d.name}</b>{" "}
-                <small className={styles.muted}>
-                  {p.pickRow(date(d.createdAt), d.imageCount)}
-                </small>
-              </span>
-            }
-          />
-        ))}
-      </div>
       {error && (
-        <span className={styles.help} role="alert">
+        <Band tone="danger" title={s.switchFailTitle}>
           {errorMessage(error, t.errors)}
-        </span>
+        </Band>
       )}
+      {current && (
+        <Group title={s.switchCurrent}>
+          <Row label={current.name} help={date(current.createdAt)}>
+            <span className={styles.help}>
+              {p.imageCount(current.imageCount)} · {s.switchToHidden}
+            </span>
+          </Row>
+        </Group>
+      )}
+      <Group title={s.switchHidden}>
+        <DatasetRadios datasets={hidden} id={id} onPick={setId} />
+      </Group>
     </Dialog>
   );
 }
@@ -221,40 +238,57 @@ function DeleteHidden({
 
   return (
     <Dialog
-      kind="alert"
+      size="alert"
+      warn="danger"
       title={s.deleteHiddenTitle(ids.length)}
-      description={
-        why ??
-        (sum
-          ? s.deleteHiddenText(
-              sum.images,
-              sum.labeled,
-              sum.videos,
-              formatBytes(sum.bytes),
-            )
-          : " ")
-      }
+      busy={isDeleting}
       onClose={onClose}
       footer={
         <>
-          <Button onClick={onClose}>{t.project.cancel}</Button>
+          <Button disabled={isDeleting} onClick={onClose}>
+            {t.project.cancel}
+          </Button>
           <Button
             variant="destructive"
             busy={isDeleting}
             disabled={!sum || !!why}
             onClick={() => remove(ids, { onSuccess: onClose })}
           >
-            {s.deleteHiddenConfirm}
+            {sum
+              ? s.deleteHiddenButton(formatBytes(sum.bytes))
+              : s.deleteHiddenConfirm}
           </Button>
         </>
       }
     >
-      <b>{hidden.map((d) => d.name).join(" · ")}</b>
-      {!!sum?.sets && (
-        <span className={styles.help}>
-          {s.deleteHiddenKeeps(sum.sets, sum.models)}
-        </span>
+      {error && (
+        <Band
+          tone={error.code === "JOB_BUSY" ? "warning" : "danger"}
+          title={error.code === "JOB_BUSY" ? t.dialog.busyTitle : why}
+        >
+          {error.code === "JOB_BUSY" && t.dialog.busyText}
+        </Band>
       )}
+      <DeleteConseq
+        gone={[
+          hidden.map((d) => d.name).join(" · "),
+          ...(sum
+            ? [
+                s.deleteHiddenGone(
+                  sum.images,
+                  sum.labeled,
+                  sum.videos,
+                  formatBytes(sum.bytes),
+                ),
+              ]
+            : []),
+        ]}
+        keep={[
+          ...(sum?.sets ? [s.deleteHiddenKeep(sum.sets, sum.models)] : []),
+          t.images.deleteKeep,
+        ]}
+        note={!error && t.dialog.cantUndo}
+      />
     </Dialog>
   );
 }

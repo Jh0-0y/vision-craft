@@ -27,7 +27,11 @@ import type { AppError } from "@/shared/api/common.dto";
 import Button, { IconButton } from "@/shared/components/ui/Button";
 import { Badge } from "@/shared/components/ui/Chip";
 import Dialog from "@/shared/components/ui/Dialog";
-import { Conseq } from "@/shared/components/ui/DialogParts";
+import {
+  Caption,
+  Conseq,
+  DeleteConseq,
+} from "@/shared/components/ui/DialogParts";
 import {
   EmptyState,
   ProgressBar,
@@ -543,9 +547,9 @@ export default function TrainingSetsPage({
       )}
       {confirm?.kind === "files" && (
         <Dialog
-          kind="alert"
+          size="alert"
+          warn="danger"
           title={ts.deleteFilesTitle(confirm.item.set.name)}
-          description={ts.deleteFilesText(formatBytes(confirm.item.bytes))}
           onClose={() => setConfirm(null)}
           footer={
             <>
@@ -561,19 +565,23 @@ export default function TrainingSetsPage({
               </Button>
             </>
           }
-        />
+        >
+          <DeleteConseq
+            gone={[ts.deleteFilesGone(formatBytes(confirm.item.bytes))]}
+            keep={[ts.deleteFilesKeep]}
+            note={t.dialog.cantUndo}
+          />
+        </Dialog>
       )}
       {confirm?.kind === "set" && (
         <Dialog
-          kind="alert"
+          size="alert"
+          warn="danger"
           title={ts.deleteSetTitle(confirm.item.set.name)}
-          description={ts.deleteSetText(formatBytes(confirm.item.bytes))}
           onClose={() => setConfirm(null)}
           footer={
             <>
-              <Button autoFocus onClick={() => setConfirm(null)}>
-                {ts.cancel}
-              </Button>
+              <Button onClick={() => setConfirm(null)}>{ts.cancel}</Button>
               <Button
                 variant="destructive"
                 onClick={() => {
@@ -581,24 +589,32 @@ export default function TrainingSetsPage({
                   remove(confirm.item);
                 }}
               >
-                {ts.deleteSetConfirm}
+                {ts.deleteSetButton}
               </Button>
             </>
           }
-        />
+        >
+          <DeleteConseq
+            gone={[ts.deleteSetGone(formatBytes(confirm.item.bytes))]}
+            keep={[ts.deleteSetKeep]}
+            note={t.dialog.cantUndo}
+          />
+        </Dialog>
       )}
       {confirm?.kind === "inUse" && (
         <Dialog
-          kind="alert"
-          title={ts.inUseTitle}
+          size="alert"
+          title={ts.inUseTitleOf(confirm.item.set.name)}
           description={ts.inUseText(confirm.item.runs)}
           onClose={() => setConfirm(null)}
           footer={
             <Button variant="primary" onClick={() => setConfirm(null)}>
-              OK
+              {t.dialog.ok}
             </Button>
           }
-        />
+        >
+          <Caption>{ts.inUseHint}</Caption>
+        </Dialog>
       )}
       {confirm?.kind === "copy" && (
         <Dialog

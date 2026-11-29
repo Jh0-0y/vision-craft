@@ -29,3 +29,21 @@ export function secondsLeft(
     Math.round((((now - startedAt) / done) * (total - done)) / 1000),
   );
 }
+
+/** UI-16 advanced settings as the sheet opens. */
+export const AUTOLABEL_ADVANCED = {
+  conf: 0.25 as number | null,
+  wbfIou: 0.55 as number | null,
+  mergeIou: 0.5 as number | null,
+  /** 8 px suggested (A1 report; not measured, ADR-008). */
+  edgeMargin: 8 as number | null,
+  perClassMax: null as number | null,
+  batch: null as number | null,
+  addToHuman: false,
+};
+
+/** D3 "n changed": how many advanced settings left their opening value. */
+export const autolabelAdvancedChanged = (v: typeof AUTOLABEL_ADVANCED) =>
+  (
+    Object.keys(AUTOLABEL_ADVANCED) as (keyof typeof AUTOLABEL_ADVANCED)[]
+  ).filter((k) => v[k] !== AUTOLABEL_ADVANCED[k]).length;

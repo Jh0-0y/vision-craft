@@ -1,6 +1,35 @@
 /** Base dictionary. Every other locale is typed `Dict`, so a missing key fails `yarn typecheck`. */
 export const en = {
   settings: {
+    switchDesc: "A project uses one dataset. Pick the one to switch to.",
+    switchCurrent: "In Use Now",
+    switchHidden: "Hidden Data",
+    switchToHidden: "Becomes hidden",
+    switchStatus: "The current data is hidden, not deleted",
+    switchFailTitle: "Couldn't switch the data",
+    switchFailed: "Not switched",
+    deleteHiddenGone: (
+      images: number,
+      labeled: number,
+      videos: number,
+      size: string,
+    ) =>
+      `${images.toLocaleString("en-US")} images (${labeled.toLocaleString("en-US")} labeled)` +
+      (videos ? ` · ${videos} ${videos === 1 ? "video" : "videos"}` : "") +
+      ` · ${size}`,
+    deleteHiddenKeep: (sets: number, models: number) =>
+      `${sets} training ${sets === 1 ? "set" : "sets"}` +
+      (models ? ` and ${models} ${models === 1 ? "model" : "models"}` : "") +
+      " made from this data (only the deleted images drop out)",
+    deleteHiddenButton: (size: string) => `Delete ${size}`,
+    removeEngineAsk: "Delete the Training Engine?",
+    removeFfmpegAsk: "Delete FFmpeg?",
+    removeEngineKeep:
+      "Without it you can't train, auto-label or validate. You can get it again any time",
+    removeFfmpegKeep:
+      "Without it you can't add videos. You can get it again any time",
+    removeEngineButton: "Delete Engine",
+    removeFfmpegButton: "Delete FFmpeg",
     languageHelp:
       "Choose Korean (default), English or System. In Korean, confusing technical terms (like mAP50-95, Epoch) stay in English. Choose English to see everything in English.",
     title: "Settings",
@@ -132,6 +161,8 @@ export const en = {
     changing: "Changing…",
   },
   project: {
+    imageCount: (n: number) =>
+      `${n.toLocaleString()} ${n === 1 ? "image" : "images"}`,
     welcomeBody:
       "A project is one folder that holds images, labels and training records.",
     steps: ["Project", "Components", "Add Data"],
@@ -204,6 +235,16 @@ export const en = {
     importLabeled: "Import Labeled Data…",
   },
   images: {
+    deleteGone: (n: number, labeled: number) =>
+      n === 1
+        ? labeled
+          ? "The image file and its labels in the workspace"
+          : "The image file in the workspace"
+        : labeled
+          ? `${n.toLocaleString("en-US")} images in the workspace and their labels (on ${labeled.toLocaleString("en-US")})`
+          : `${n.toLocaleString("en-US")} images in the workspace`,
+    deleteGoneSets: "They also drop out of the training data",
+    deleteKeep: "The original files you picked when adding them",
     title: "Images",
     tools: "Image filters",
     chips: {
@@ -758,6 +799,11 @@ export const en = {
     revealWin: "Show in Explorer",
   },
   classes: {
+    deleteGone: (n: number) =>
+      n > 0
+        ? `The class and ${n.toLocaleString("en-US")} ${n === 1 ? "box" : "boxes"}`
+        : "The class",
+    deleteKeep: "The images",
     title: "Classes",
     table: (n: number) => `${n} classes`,
     newClass: "New Class",
@@ -794,6 +840,19 @@ export const en = {
       n > 0 ? `Delete with ${n.toLocaleString("en-US")} boxes` : "Delete",
   },
   video: {
+    desc: "Pulls frames out of a video and adds them as images.",
+    method: "How to Pull",
+    result: "Result",
+    resultCount: "Images to pull",
+    rateHelpShort: "1 per second by default",
+    similarHelp: "Drops nearly identical scenes to make fewer images",
+    resultSimilar: "Skipping similar frames makes fewer",
+    readingStatus: "Reading the file",
+    rejectedStatus: "Can't open the file",
+    needTitle: "Components Needed",
+    getContinue: "Get and Continue",
+    gettingStatus: "Getting…",
+    fix: (n: number) => (n === 1 ? "1 thing to fix" : `${n} things to fix`),
     title: "Import Video",
     file: "File",
     choose: "Choose…",
@@ -943,6 +1002,15 @@ export const en = {
     doneComponent: (name: string) => `${name} downloaded`,
   },
   trainingSets: {
+    deleteSetGone: (size: string) => `The made image and label files, ${size}`,
+    deleteSetKeep: "The original images and labels",
+    deleteSetButton: "Delete Training Data",
+    deleteFilesGone: (size: string) => `Tile PNGs and training files, ${size}`,
+    deleteFilesKeep:
+      "The record (split, tile settings, ID list) · the same files are made again when needed",
+    inUseTitleOf: (name: string) => `${name} can't be deleted`,
+    inUseHint:
+      "Delete the runs that use this training data first, then you can delete it.",
     tileOverlapValue: (size: number, overlap: number, long = false) =>
       `${long ? "Tile " : ""}${size}px · overlap ${overlap}px`,
     detail: {
@@ -1750,6 +1818,9 @@ export const en = {
       "Class names differ, so each class starts from the earlier class with the same number. If they mean different things, start from pretrained weights.",
   },
   modelsPage: {
+    deleteRunGone: (size: string) => `best.pt and last.pt, ${size}`,
+    deleteRunKeep: "The run record and scores",
+    deleteImportedGone: (file: string, size: string) => `${file}, ${size}`,
     cols: {
       model: "Model",
       from: "From",
@@ -2026,6 +2097,29 @@ export const en = {
       `${done.toLocaleString()} / ${total.toLocaleString()}`,
   },
   autolabel: {
+    modelsHelpShort: "Size per model, starting at its Trained Size",
+    desc: "A model puts boxes on first, and a person reviews them.",
+    classMatch: "Class Matching",
+    advancedN: (n: number) => `${n} Advanced Settings`,
+    mode2: "Mode",
+    newClasses: "New Classes",
+    ignored: "Not Added",
+    countOf: (n: number, names: string) => (n ? `${n} · ${names}` : "None"),
+    scopeNote: "Results go in as Not Reviewed",
+    engineNeed: (size: string) =>
+      size
+        ? `The Training Engine is needed (${size})`
+        : "The Training Engine is needed",
+    engineBand:
+      "Auto-label runs on the Training Engine. You can keep choosing while it downloads, and start once it is in.",
+    engineBandGetting: (done: string, size: string) =>
+      done && size ? `Downloading · ${done} / ${size}` : "Downloading…",
+    engineFirst: "You can start once the engine is in",
+    noModelsStatus: "Add at least one model",
+    fix: (n: number) => (n === 1 ? "1 thing to fix" : `${n} things to fix`),
+    stopDone: (n: number) => `The ${n.toLocaleString()} done stay`,
+    stopLeft: (n: number) => `The ${n.toLocaleString()} left aren't done`,
+    keepGoing: "Keep Going",
     open: "Auto-label",
     openSelected: "Auto-label Selected",
     openMenu: "Auto-label…",
@@ -2345,6 +2439,13 @@ export const en = {
       empty: "Empty",
       class: "Class",
     },
+  },
+  dialog: {
+    cantUndo: "Deleted items can't be brought back.",
+    busyTitle: "A job is running",
+    busyText:
+      "You can delete once jobs like training, auto-label or adding finish.",
+    ok: "OK",
   },
 };
 

@@ -1060,3 +1060,45 @@ button.item:active {
 :global(:root:not([data-os="win"])) .nav > .group:first-child {
   padding-top: var(--space-3);
 }
+
+/* D3-04: the range bar under the range fields, and the result count. */
+.timeline {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.track {
+  position: relative;
+  height: 28px;
+  border-radius: var(--radius-md);
+  background: var(--surface-hover);
+}
+
+.span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border: calc(var(--border-width) * 2) solid var(--accent);
+  border-radius: var(--radius-md);
+  background: var(--accent-soft);
+}
+
+.ticks {
+  display: flex;
+  justify-content: space-between;
+  color: var(--text-muted);
+  font-size: var(--type-caption-size);
+  font-variant-numeric: tabular-nums;
+}
+
+.resultBig {
+  font-size: var(--type-title-size);
+  line-height: var(--type-title-line-height);
+  font-weight: var(--fw-semibold);
+}
+
+.needProg {
+  flex: 1 1 auto;
+}

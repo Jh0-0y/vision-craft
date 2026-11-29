@@ -13,7 +13,7 @@ export type DialogSize = "alert" | "sm" | "md" | "lg";
  * Enter presses the last footer button, unless it is the red destructive one.
  * `size` turns on the D3 frame (four widths, head rule, footer status, Windows button order,
  * first focus, ⌘., focus back to the opener); a dialog without it keeps the older look
- * until H19b~c moves it over.
+ * until H19b~e moves it over.
  */
 export default function Dialog({
   kind = "sheet",

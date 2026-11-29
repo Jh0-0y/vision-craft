@@ -20,6 +20,7 @@ import {
 import type { AppError } from "@/shared/api/common.dto";
 import Button, { IconButton } from "@/shared/components/ui/Button";
 import Dialog from "@/shared/components/ui/Dialog";
+import { DeleteConseq } from "@/shared/components/ui/DialogParts";
 import { Note } from "@/shared/components/ui/Feedback";
 import { TextInput } from "@/shared/components/ui/Field";
 import Icon from "@/shared/components/ui/Icon";
@@ -102,21 +103,13 @@ export default function ModelsPage({
   const model = open ? mine.find((m) => m.id === open) : undefined;
   const dialog = deleting && (
     <Dialog
-      kind="alert"
+      size="alert"
+      warn="danger"
       title={mp.deleteTitle(nameOf(deleting))}
-      description={
-        deleting.runId
-          ? mp.deleteRun(
-              size((deleting.bytes ?? 0) + (lastOf(deleting)?.bytes ?? 0)),
-            )
-          : mp.deleteImported(deleting.originalName ?? "", size(deleting.bytes))
-      }
       onClose={() => setDeleting(null)}
       footer={
         <>
-          <Button autoFocus onClick={() => setDeleting(null)}>
-            {mp.cancel}
-          </Button>
+          <Button onClick={() => setDeleting(null)}>{mp.cancel}</Button>
           <Button
             variant="destructive"
             onClick={() => {
@@ -129,7 +122,22 @@ export default function ModelsPage({
           </Button>
         </>
       }
-    />
+    >
+      <DeleteConseq
+        gone={[
+          deleting.runId
+            ? mp.deleteRunGone(
+                size((deleting.bytes ?? 0) + (lastOf(deleting)?.bytes ?? 0)),
+              )
+            : mp.deleteImportedGone(
+                deleting.originalName ?? "",
+                size(deleting.bytes),
+              ),
+        ]}
+        keep={deleting.runId ? [mp.deleteRunKeep] : []}
+        note={t.dialog.cantUndo}
+      />
+    </Dialog>
   );
 
   if (model) {

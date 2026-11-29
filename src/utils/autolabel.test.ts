@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { secondsLeft, sizeOk, strideOf, tileGrid } from "./autolabel.ts";
+import {
+  AUTOLABEL_ADVANCED,
+  autolabelAdvancedChanged,
+  secondsLeft,
+  sizeOk,
+  strideOf,
+  tileGrid,
+} from "./autolabel.ts";
 
 test("UI-16 tile example matches tiling-v1", () => {
   // 640, 20%: stride 512 → 1920 = 0,512,1024,1280 · 1080 = 0,440
@@ -23,4 +30,22 @@ test("time left follows the pace so far", () => {
   // 10 s for 20 images → 80 more take 40 s
   assert.equal(secondsLeft(0, 10_000, 20, 100), 40);
   assert.equal(secondsLeft(0, 10_000, 100, 100), 1);
+});
+
+test("autolabelAdvancedChanged counts settings that left the opening values", () => {
+  assert.equal(autolabelAdvancedChanged(AUTOLABEL_ADVANCED), 0);
+  assert.equal(
+    autolabelAdvancedChanged({
+      ...AUTOLABEL_ADVANCED,
+      conf: 0.3,
+      batch: 8,
+      addToHuman: true,
+    }),
+    3,
+  );
+  // Cleared to empty is a change too.
+  assert.equal(
+    autolabelAdvancedChanged({ ...AUTOLABEL_ADVANCED, edgeMargin: null }),
+    1,
+  );
 });
