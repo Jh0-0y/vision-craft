@@ -370,6 +370,19 @@ export default function DatasetsScreen({
       setTab("infer");
     }
   };
+  // D3-16: the job's own screen (where its Stop is) is open; same places as openJob.
+  const j = monitor.job;
+  const jobHere =
+    !!j &&
+    page === "datasets" &&
+    (j.kind === "train"
+      ? tab === "train" && runOpen === j.id
+      : j.kind === "val"
+        ? tab === (validation.live?.source === "compare" ? "compare" : "val")
+        : j.kind === "autolabel"
+          ? tab === "images" && selectedId === autolabel.live?.datasetId
+          : tab === "infer");
+  // The tray's Stop Job… still asks here (D3b: kept, the only stop with the window closed).
   const askStopJob = (j: MonitorJob) => {
     if (j.kind === "train") {
       openJob(j);
@@ -599,7 +612,7 @@ export default function DatasetsScreen({
           )
         }
       >
-        {!isWindows && <JobChip onOpenJob={openJob} onStopJob={askStopJob} />}
+        {!isWindows && <JobChip here={jobHere} onOpenJob={openJob} />}
         {!isWindows && <NotificationBell />}
       </TitleBar>
       <div className={styles.row}>
@@ -649,7 +662,7 @@ export default function DatasetsScreen({
           </nav>
           <div className={styles.sideBottom}>
             {isWindows && monitor.job && (
-              <JobChip side onOpenJob={openJob} onStopJob={askStopJob} />
+              <JobChip side here={jobHere} onOpenJob={openJob} />
             )}
             <div className={styles.footRow}>
               <button
@@ -661,7 +674,7 @@ export default function DatasetsScreen({
                 <span className={styles.label}>{t.shell.settings}</span>
               </button>
               {isWindows && !monitor.job && (
-                <JobChip side onOpenJob={openJob} onStopJob={askStopJob} />
+                <JobChip side here={jobHere} onOpenJob={openJob} />
               )}
               {isWindows && <NotificationBell side />}
             </div>

@@ -2071,7 +2071,8 @@ export const en = {
     fromDataset: "From Dataset…",
     run: "Run",
     emptyTitle: "Open an image to see the results",
-    emptyText: "It doesn't have to be an image from a dataset.",
+    emptyText:
+      "It doesn't have to be an image from a dataset. Opening it runs nothing; inference starts when you click Run at the bottom right.",
     noModelTitle: "No model yet",
     noModelText: "Finish a training or import a model to test it here.",
     noModelRunsText:
@@ -2094,6 +2095,22 @@ export const en = {
     seeTraining: "See Training Progress",
     seeSets: "See Training Data",
     running: "Running inference…",
+    settingsHead: "Settings",
+    resultHead: "Results",
+    resultHint: "Click Run to see the box count for each class here.",
+    runEmpty: "Open an image or a video first",
+    runIdle: "Starts when you click it",
+    runIdleFrames: (n: number) =>
+      `Starts when you click it · ${n.toLocaleString("en-US")} frames`,
+    runningTitle: "Running inference",
+    runLeft: (sec: number) =>
+      sec < 60
+        ? `About ${sec} s left`
+        : `About ${Math.round(sec / 60)} min left`,
+    done: "Done",
+    doneTime: (ms: number) => `Done · ${ms} ms`,
+    doneFrames: (n: number) => `Done · ${n.toLocaleString("en-US")} frames`,
+    runAgain: "Run Again",
     results: "Results",
     time: "Time",
     timeValue: (ms: number) => `${ms} ms`,
@@ -2123,7 +2140,7 @@ export const en = {
     media: "Input",
     videoEmptyTitle: "Open a video to see the results",
     videoEmptyText:
-      "Videos with a variable frame rate, or that can't be played as they are, are converted to a playable mp4 when opened.",
+      "Opening it runs nothing; inference starts when you click Run at the bottom right. Videos with a variable frame rate, or that can't be played as they are, are converted to a playable mp4 when opened.",
     converting: (pct: number) => `Converting for playback · ${pct}%`,
     preparingCopy: "Checking the video…",
     firstPart: "Preparing the first part…",
@@ -2164,7 +2181,7 @@ export const en = {
     ffmpegText: (size: string) =>
       `Get FFmpeg${size ? ` (${size})` : ""} and this screen goes on from here.`,
     framesValue: (done: number, total: number) =>
-      `${done.toLocaleString()} / ${total.toLocaleString()}`,
+      `Frames ${done.toLocaleString()} / ${total.toLocaleString()}`,
   },
   autolabel: {
     modelsHelpShort: "Size per model, starting at its Trained Size",
@@ -2347,6 +2364,8 @@ export const en = {
     noGpu: "GPU usage isn't available on this device.",
     unreadable: "Can't read resource usage.",
     goToJob: "Go to Job",
+    goTo: (job: string) => `Go to ${job}`,
+    stopThere: (job: string) => `Stop it from the ${job} screen.`,
     stop: "Stop…",
     warnTitle: "Memory is almost full",
     warnText: (train: boolean) =>

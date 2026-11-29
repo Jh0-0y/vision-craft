@@ -13,6 +13,7 @@ import { Band, Group, Row } from "@/shared/components/ui/DialogParts";
 import { TextInput } from "@/shared/components/ui/Field";
 import Segmented from "@/shared/components/ui/Segmented";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
+import type { AppError } from "@/shared/api/common.dto";
 import { useStore } from "@/shared/store/rootStore";
 import { errorMessage } from "@/utils/errorMessage";
 
@@ -24,11 +25,11 @@ export default function NewProjectSheet({
 }: Readonly<{ yolo: boolean; onClose: () => void }>) {
   // hooks
   const { t } = useI18n();
-  const error = useStore((s) => s.error);
   const dismissError = useStore((s) => s.dismissError);
-  // A failure shown in the sheet goes with it.
+  // Only this sheet's own Create failure, not one left in the store from elsewhere (H19c).
+  const [error, setError] = useState<AppError | null>(null);
   const onClose = () => {
-    dismissError();
+    if (error) dismissError();
     close();
   };
   const p = t.project;
@@ -51,7 +52,10 @@ export default function NewProjectSheet({
       { location, name: name.trim() },
       {
         onSuccess: onClose,
-        onError: () => setJustMade({ firstRun: false, yolo: false }),
+        onError: (e) => {
+          setJustMade({ firstRun: false, yolo: false });
+          setError(e);
+        },
       },
     );
   };
@@ -85,7 +89,13 @@ export default function NewProjectSheet({
           tone="danger"
           title={p.createFailTitle}
           action={
-            <Button variant="plain" onClick={dismissError}>
+            <Button
+              variant="plain"
+              onClick={() => {
+                dismissError();
+                setError(null);
+              }}
+            >
               {t.errors.dismiss}
             </Button>
           }

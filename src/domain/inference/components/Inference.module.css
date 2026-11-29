@@ -128,7 +128,7 @@
   flex: none;
   flex-direction: column;
   gap: var(--space-1);
-  width: 260px;
+  width: var(--inspector-width-inference);
   padding: var(--space-3) var(--space-4);
   border-left: var(--border-width) solid var(--border);
   overflow: auto;
@@ -145,7 +145,7 @@
 .secH {
   display: flex;
   justify-content: space-between;
-  margin-top: var(--space-2);
+  margin: var(--space-2) 0 0;
   color: var(--text-muted);
   font-size: var(--type-label-size);
   font-weight: var(--type-label-weight);
@@ -472,11 +472,25 @@
   outline: var(--focus-width) solid var(--focus);
 }
 
-.runRow {
+/* D3-16: the one place inference starts, shows its progress and stops, at the panel's foot. */
+.runbar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: auto;
+  padding-top: var(--space-3);
+  border-top: var(--border-width) solid var(--border);
+}
+
+.runHead {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.runBtns {
   display: flex;
   gap: var(--space-2);
-  align-items: center;
-  margin-top: var(--space-2);
 }
 
 .counts {
@@ -494,15 +508,6 @@
 }
 
 /* Under the results: the time on the left, Save Result… on the right (UI-58, F26). */
-.resultFoot {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.resultFoot .grow {
-  flex: 1;
-}
 
 /* Virtual grid (H15): stands for the rows not drawn. */
 .spacer {

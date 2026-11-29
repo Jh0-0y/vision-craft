@@ -403,3 +403,19 @@
   color: var(--text-muted);
   font-size: var(--type-caption-size);
 }
+
+/* D3-16: the job runs on the screen that is open; the chip only shows its progress. */
+.chip.here,
+.row.here {
+  border-color: transparent;
+  background: var(--accent-soft);
+}
+
+/* D3 ②: Stop is on the job's screen, said under Go to. */
+.hint {
+  margin-top: calc(-1 * var(--space-2));
+  padding: 0 var(--space-4) var(--space-3);
+  color: var(--text-muted);
+  font-size: var(--type-caption-size);
+  text-align: right;
+}

@@ -2005,7 +2005,8 @@ export const ko: Dict = {
     fromDataset: "데이터셋에서…",
     run: "추론",
     emptyTitle: "사진이나 동영상을 열어 모델을 돌려 보세요",
-    emptyText: "파일을 열거나 프로젝트 이미지에서 고르세요.",
+    emptyText:
+      "파일을 열거나 프로젝트 이미지에서 고르세요. 열기만 해서는 아무것도 돌지 않습니다. 오른쪽 아래 “추론”을 눌러야 시작합니다.",
     noModelTitle: "아직 모델이 없습니다",
     noModelText: "학습을 끝내거나 모델을 가져오면 여기서 시험할 수 있습니다.",
     noModelRunsText:
@@ -2026,6 +2027,23 @@ export const ko: Dict = {
     seeTraining: "학습 진행 보기",
     seeSets: "학습 데이터 보기",
     running: "추론 중…",
+    settingsHead: "설정",
+    resultHead: "결과",
+    resultHint: "추론을 누르면 여기에 클래스별 개수가 나옵니다.",
+    runEmpty: "먼저 이미지나 동영상을 여세요",
+    runIdle: "누르면 시작합니다",
+    runIdleFrames: (n: number) =>
+      `누르면 시작합니다 · ${n.toLocaleString("ko-KR")} 프레임`,
+    runningTitle: "추론하는 중",
+    runLeft: (sec: number) =>
+      sec < 60
+        ? `남은 시간 약 ${sec}초`
+        : `남은 시간 약 ${Math.round(sec / 60)}분`,
+    done: "끝났습니다",
+    doneTime: (ms: number) => `끝났습니다 · ${ms} ms`,
+    doneFrames: (n: number) =>
+      `끝났습니다 · ${n.toLocaleString("ko-KR")} 프레임`,
+    runAgain: "다시 추론",
     results: "결과",
     time: "걸린 시간",
     timeValue: (ms: number) => `${ms} ms`,
@@ -2055,7 +2073,7 @@ export const ko: Dict = {
     media: "추론할 것",
     videoEmptyTitle: "동영상을 열어 결과를 보세요",
     videoEmptyText:
-      "가변 프레임레이트이거나 바로 재생할 수 없는 동영상은 열 때 재생할 수 있는 mp4로 바꿉니다.",
+      "열기만 해서는 아무것도 돌지 않습니다. 오른쪽 아래 “추론”을 눌러야 시작합니다. 가변 프레임레이트이거나 바로 재생할 수 없는 동영상은 열 때 재생할 수 있는 mp4로 바꿉니다.",
     converting: (pct: number) => `재생할 수 있게 바꾸는 중 · ${pct}%`,
     preparingCopy: "동영상을 확인하는 중…",
     firstPart: "첫 구간 준비 중…",
@@ -2096,7 +2114,7 @@ export const ko: Dict = {
     ffmpegText: (size: string) =>
       `FFmpeg${size ? `(${size})` : ""}을 받으면 이 화면에서 바로 이어집니다.`,
     framesValue: (done: number, total: number) =>
-      `${done.toLocaleString()} / ${total.toLocaleString()}`,
+      `프레임 ${done.toLocaleString()} / ${total.toLocaleString()}`,
   },
   autolabel: {
     modelsHelpShort: "크기는 모델마다. 처음 값은 Trained Size",
@@ -2273,6 +2291,8 @@ export const ko: Dict = {
     noGpu: "이 장비에서는 GPU 사용량을 볼 수 없습니다.",
     unreadable: "자원 사용량을 읽을 수 없습니다.",
     goToJob: "작업 화면으로",
+    goTo: (job: string) => `${job} 화면으로`,
+    stopThere: (job: string) => `멈추기는 ${job} 화면에서 합니다.`,
     stop: "중지…",
     warnTitle: "메모리가 거의 찼습니다",
     warnText: (train: boolean) =>

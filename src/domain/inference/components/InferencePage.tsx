@@ -462,6 +462,7 @@ export default function InferencePage({
   const font = 12 * unit;
   const running = isVideo ? vRunning : predictor.isPending;
   const hasResult = isVideo ? !!vr && vr.ready > frame : !!done;
+  const finished = isVideo ? vr?.outcome?.kind === "done" : !!done;
 
   const stage = isVideo ? (
     vrun.preparing !== null ? (
@@ -489,7 +490,6 @@ export default function InferencePage({
         boxesAt={frameBoxes}
         name={name}
         onFrame={showFrame}
-        onStop={() => void stopJob()}
       />
     ) : (
       <EmptyState
@@ -713,6 +713,7 @@ export default function InferencePage({
             </Select>
           </Field>
           {mine.length + partial.length === 0 && <Note>{noMine}</Note>}
+          <h3 className={styles.secH}>{ti.settingsHead}</h3>
           <div className={styles.setRow}>
             <span className={ev.lab}>{t.evaluate.mode}</span>
             <Segmented
@@ -807,28 +808,8 @@ export default function InferencePage({
               {!okMerge && <span className={ev.err}>{ti.mergeBad}</span>}
             </>
           )}
-          <div className={styles.runRow}>
-            {running ? (
-              <>
-                <Button icon="stop" onClick={() => void stopJob()}>
-                  {t.scores.stop}
-                </Button>
-                <span className={sets.muted} role="status">
-                  {ti.running}
-                </span>
-              </>
-            ) : (
-              <Button
-                variant="primary"
-                icon="play"
-                disabled={!canRun}
-                onClick={() => (isVideo ? runVideo() : run())}
-              >
-                {ti.run}
-              </Button>
-            )}
-          </div>
-          {(hasResult || running) && (
+          <h3 className={styles.secH}>{ti.resultHead}</h3>
+          {hasResult || running ? (
             <table className={`${sets.tbl} ${styles.counts}`}>
               <thead>
                 <tr>
@@ -868,29 +849,105 @@ export default function InferencePage({
                 )}
               </tbody>
             </table>
-          )}
-          {!isVideo && (
-            <div className={styles.resultFoot}>
-              {done && ms !== null && (
-                <span className={`${styles.small} ${sets.num}`}>
-                  {ti.timeValue(ms)}
-                </span>
-              )}
-              <span className={styles.grow} />
-              <Button
-                icon="download"
-                disabled={!done || !image || running || saving}
-                onClick={saveShown}
-              >
-                {ti.saveResult}
-              </Button>
-            </div>
-          )}
-          {isVideo && vr && (
-            <span className={`${styles.small} ${sets.num}`}>
-              {ti.framesValue(vr.ready, video?.frames ?? vr.total)}
+          ) : (
+            <span className={`${styles.small} ${sets.muted}`}>
+              {ti.resultHint}
             </span>
           )}
+          {/* D3-16: progress and Stop live here only, not on the stage or the job chip. */}
+          <div className={styles.runbar}>
+            {running ? (
+              <>
+                <div className={styles.runHead}>
+                  <b role="status">{ti.runningTitle}</b>
+                  {vr && vr.total > 0 && (
+                    <span className={`${sets.muted} ${sets.num}`}>
+                      {Math.floor(
+                        (Math.min(vr.ready, vr.total) / vr.total) * 100,
+                      )}
+                      %
+                    </span>
+                  )}
+                </div>
+                {vr && vr.total > 0 ? (
+                  <ProgressBar
+                    value={vr.ready}
+                    max={vr.total}
+                    label={ti.runningTitle}
+                  />
+                ) : (
+                  <Skeleton width="100%" />
+                )}
+                {vr && vr.total > 0 && (
+                  <span className={`${styles.small} ${sets.muted} ${sets.num}`}>
+                    {ti.framesValue(vr.ready, vr.total)}
+                    {vr.fps
+                      ? ` · ${ti.runLeft(Math.max(1, Math.round((vr.total - vr.ready) / vr.fps)))}`
+                      : ""}
+                  </span>
+                )}
+                <div className={styles.runBtns}>
+                  <Button
+                    variant="danger"
+                    icon="stop"
+                    onClick={() => void stopJob()}
+                  >
+                    {t.scores.stop}
+                  </Button>
+                </div>
+              </>
+            ) : finished ? (
+              <>
+                <span className={`${styles.small} ${sets.num}`}>
+                  {isVideo
+                    ? ti.doneFrames(vr?.ready ?? 0)
+                    : ms !== null
+                      ? ti.doneTime(ms)
+                      : ti.done}
+                </span>
+                <div className={styles.runBtns}>
+                  {!isVideo && (
+                    <Button
+                      variant="primary"
+                      icon="download"
+                      disabled={!done || !image || saving}
+                      onClick={saveShown}
+                    >
+                      {ti.saveResult}
+                    </Button>
+                  )}
+                  <Button
+                    variant={isVideo ? "primary" : undefined}
+                    icon="play"
+                    disabled={!canRun}
+                    onClick={() => (isVideo ? runVideo() : run())}
+                  >
+                    {ti.runAgain}
+                  </Button>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className={styles.runBtns}>
+                  <Button
+                    variant="primary"
+                    icon="play"
+                    disabled={!canRun}
+                    onClick={() => (isVideo ? runVideo() : run())}
+                  >
+                    {ti.run}
+                  </Button>
+                </div>
+                <span className={`${styles.small} ${sets.muted}`}>
+                  {!(isVideo ? video : image)
+                    ? ti.runEmpty
+                    : isVideo && video?.frames
+                      ? ti.runIdleFrames(video.frames)
+                      : ti.runIdle}
+                </span>
+              </>
+            )}
+          </div>
         </aside>
       </div>
       {choosing && (

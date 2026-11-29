@@ -43,15 +43,16 @@ function stepText(m: T, j: MonitorJob) {
 }
 
 /** "지금 도는 작업" (H16, D2): a chip next to the bell (macOS) or a row above Settings
- * (Windows, `side`), a gauge button with no job. Either opens the job and usage popover. */
+ * (Windows, `side`), a gauge button with no job. Either opens the job and usage popover.
+ * Stop lives on the job's screen only (D3 ②); `here` = that screen is open (D3-16). */
 export default function JobChip({
   side = false,
+  here = false,
   onOpenJob,
-  onStopJob,
 }: Readonly<{
   side?: boolean;
+  here?: boolean;
   onOpenJob: (j: MonitorJob) => void;
-  onStopJob: (j: MonitorJob) => void;
 }>) {
   const { t } = useI18n();
   const m = t.monitor;
@@ -130,7 +131,7 @@ export default function JobChip({
     face = (
       <button
         type="button"
-        className={`${styles.row} ${warn ? styles.warn : ""}`}
+        className={`${styles.row} ${warn ? styles.warn : ""} ${here ? styles.here : ""}`}
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-label={label}
@@ -149,7 +150,7 @@ export default function JobChip({
     face = (
       <button
         type="button"
-        className={`${styles.chip} ${warn ? styles.warn : ""} ${job.stopping ? styles.stopping : ""}`}
+        className={`${styles.chip} ${warn ? styles.warn : ""} ${job.stopping ? styles.stopping : ""} ${here ? styles.here : ""}`}
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-label={label}
@@ -172,7 +173,7 @@ export default function JobChip({
             ) : (
               <span className={styles.mem}>{m.preparing}</span>
             )}
-            {count(job) && mem !== null && (
+            {count(job) && mem !== null && !here && (
               <span className={styles.wide}>
                 <span className={styles.dot} aria-hidden="true" />
                 <span className={styles.mem}>{m.memory(mem)}</span>
@@ -196,14 +197,11 @@ export default function JobChip({
       {open && (
         <Popover
           tick={tick}
+          here={here}
           onClose={close}
           onOpenJob={(j) => {
             close(false);
             onOpenJob(j);
-          }}
-          onStopJob={(j) => {
-            close(false);
-            onStopJob(j);
           }}
         />
       )}
@@ -213,14 +211,14 @@ export default function JobChip({
 
 function Popover({
   tick,
+  here,
   onClose,
   onOpenJob,
-  onStopJob,
 }: Readonly<{
   tick: Tick;
+  here: boolean;
   onClose: (refocus: boolean) => void;
   onOpenJob: (j: MonitorJob) => void;
-  onStopJob: (j: MonitorJob) => void;
 }>) {
   const { t } = useI18n();
   const m = t.monitor;
@@ -305,22 +303,16 @@ function Popover({
       )}
       <div className={styles.foot}>
         <span className={styles.cap}>{m.every}</span>
-        {job && (
-          <>
-            <Button ref={first} onClick={() => onOpenJob(job)}>
-              {m.goToJob}
-              <Icon name="arrow-right" size="sm" />
-            </Button>
-            <Button
-              variant="danger"
-              disabled={job.stopping}
-              onClick={() => onStopJob(job)}
-            >
-              {m.stop}
-            </Button>
-          </>
+        {job && !here && (
+          <Button ref={first} variant="primary" onClick={() => onOpenJob(job)}>
+            {m.goTo(m.kinds[job.kind])}
+            <Icon name="arrow-right" size="sm" />
+          </Button>
         )}
       </div>
+      {job && !here && (
+        <div className={styles.hint}>{m.stopThere(m.kinds[job.kind])}</div>
+      )}
     </div>
   );
 }

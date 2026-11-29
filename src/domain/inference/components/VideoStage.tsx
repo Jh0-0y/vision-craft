@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 import styles from "@/domain/inference/components/Inference.module.css";
 import type { Box, ProbeVideo } from "@/domain/inference/apis/inference.dto";
-import Button, { IconButton } from "@/shared/components/ui/Button";
+import { IconButton } from "@/shared/components/ui/Button";
 import Icon from "@/shared/components/ui/Icon";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 import { mediaUrl } from "@/utils/media";
@@ -28,7 +28,6 @@ export default function VideoStage({
   boxesAt,
   name,
   onFrame,
-  onStop,
 }: Readonly<{
   session: string;
   video: ProbeVideo;
@@ -44,7 +43,6 @@ export default function VideoStage({
   boxesAt: (k: number) => Box[];
   name: (cls: number) => string;
   onFrame: (k: number) => void;
-  onStop: () => void;
 }>) {
   const { t } = useI18n();
   const ti = t.inference;
@@ -257,11 +255,6 @@ export default function VideoStage({
           <span className={`${styles.chip} ${styles.info} ${styles.num}`}>
             {ti.realFps(fpsText)}
           </span>
-          {running && (
-            <Button icon="stop" onClick={onStop}>
-              {t.scores.stop}
-            </Button>
-          )}
         </div>
         <div className={styles.foot}>
           <Icon name="info" size="sm" />
