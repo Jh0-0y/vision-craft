@@ -990,3 +990,10 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* D3-18: stands in for the panel's rows while the next image loads. */
+.panelLoading {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4);
+}

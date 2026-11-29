@@ -120,18 +120,16 @@ pub fn open_settings(app: AppHandle, tab: Option<String>) {
     }
 }
 
-/// The settings window is 720 wide and as tall as its tab (native.md 105). macOS shows the tab's
-/// name in the title bar; Windows keeps "Settings" (UI-61 ②).
+/// The settings window is a fixed 720×520 (tauri.conf, D3-17 ③: tabs no longer resize it). macOS
+/// shows the tab's name in the title bar; Windows keeps "Settings" (UI-61 ②).
 #[tauri::command]
-pub fn fit_settings(app: AppHandle, title: String, height: f64) {
-    let Some(w) = app.get_webview_window(SETTINGS) else {
-        return;
-    };
-    let _ = w.set_size(tauri::LogicalSize::new(720.0, height.clamp(320.0, 900.0)));
+pub fn title_settings(app: AppHandle, title: String) {
     #[cfg(target_os = "macos")]
-    let _ = w.set_title(&title);
+    if let Some(w) = app.get_webview_window(SETTINGS) {
+        let _ = w.set_title(&title);
+    }
     #[cfg(not(target_os = "macos"))]
-    let _ = title;
+    let _ = (app, title);
 }
 
 #[cfg(test)]

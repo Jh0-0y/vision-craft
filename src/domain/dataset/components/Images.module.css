@@ -235,7 +235,7 @@
   margin: 0 var(--space-1);
   background: var(--border);
 }
-/* UI-08 inspector: one picked image. */
+/* UI-08 inspector, D3-18: always 260 wide while open, so the grid never reflows on a pick. */
 .insp {
   display: flex;
   flex: none;
@@ -286,6 +286,17 @@
 }
 .insp > button {
   align-self: flex-start;
+}
+/* D3-18: the person closes the panel here or with ⌥⌘I; picking never does. */
+.insp > .inspClose {
+  align-self: flex-end;
+  margin: calc(var(--space-2) * -1) calc(var(--space-2) * -1)
+    calc(var(--space-3) * -1) 0;
+}
+.inspHead {
+  margin: 0;
+  font-size: var(--type-body-size);
+  font-weight: var(--fw-semibold);
 }
 @media (max-width: 1280px) {
   .grid {

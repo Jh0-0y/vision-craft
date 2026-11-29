@@ -13,6 +13,7 @@ import {
   useThemeUpdate,
 } from "@/domain/settings/queries/settings";
 import { Select, Switch } from "@/shared/components/ui/Field";
+import { Group, Row } from "@/shared/components/ui/DialogParts";
 import Segmented from "@/shared/components/ui/Segmented";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 
@@ -39,9 +40,8 @@ export default function GeneralTab() {
 
   return (
     <>
-      <div className={styles.row}>
-        <span className={styles.lab}>{s.theme}</span>
-        <div className={styles.ctl}>
+      <Group title={s.groupDisplay}>
+        <Row label={s.theme}>
           <Segmented<ThemePref>
             label={s.theme}
             value={theme}
@@ -52,13 +52,11 @@ export default function GeneralTab() {
               { value: "dark", label: s.dark },
             ]}
           />
-        </div>
-      </div>
-      <div className={styles.row}>
-        <label htmlFor="language" className={styles.lab}>
-          {s.language}
-        </label>
-        <div className={styles.ctl}>
+        </Row>
+        <Row
+          label={<label htmlFor="language">{s.language}</label>}
+          help={<span id="language-help">{s.languageHelp}</span>}
+        >
           <Select
             id="language"
             className={styles.sel}
@@ -70,45 +68,41 @@ export default function GeneralTab() {
             <option value="en">{LANGUAGE_NAMES.en}</option>
             <option value="system">{s.system}</option>
           </Select>
-          <span id="language-help" className={styles.help}>
-            {s.languageHelp}
-          </span>
-        </div>
-      </div>
-      <hr className={styles.hr} />
-      <div className={styles.row}>
-        <span />
-        <div className={styles.ctl}>
+        </Row>
+      </Group>
+      <Group title={s.groupStart}>
+        <Row
+          label={<label htmlFor="notify">{s.notifyFinish}</label>}
+          help={<span id="notify-help">{s.notifyFinishHelp}</span>}
+        >
           <Switch
-            label={s.notifyFinish}
+            id="notify"
+            label={null}
             checked={notify.on}
             disabled={notify.isSaving}
             aria-describedby="notify-help"
             onChange={notify.set}
           />
-          <span id="notify-help" className={styles.help}>
-            {s.notifyFinishHelp}
-          </span>
-        </div>
-      </div>
-      <div className={styles.row}>
-        <span />
-        <Switch
-          label={s.launchAtLogin}
-          checked={autostart}
-          disabled={isSavingAutostart}
-          onChange={updateAutostart}
-        />
-      </div>
-      <div className={styles.row}>
-        <span />
-        <Switch
-          label={s.openLast}
-          checked={openLast.on}
-          disabled={openLast.isSaving}
-          onChange={openLast.set}
-        />
-      </div>
+        </Row>
+        <Row label={<label htmlFor="autostart">{s.launchAtLogin}</label>}>
+          <Switch
+            id="autostart"
+            label={null}
+            checked={autostart}
+            disabled={isSavingAutostart}
+            onChange={updateAutostart}
+          />
+        </Row>
+        <Row label={<label htmlFor="open-last">{s.openLast}</label>}>
+          <Switch
+            id="open-last"
+            label={null}
+            checked={openLast.on}
+            disabled={openLast.isSaving}
+            onChange={openLast.set}
+          />
+        </Row>
+      </Group>
     </>
   );
 }

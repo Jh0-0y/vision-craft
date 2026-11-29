@@ -19,12 +19,13 @@ import {
 import DeleteImagesDialog from "@/domain/dataset/components/DeleteImagesDialog";
 import call from "@/shared/api";
 import Button, { IconButton } from "@/shared/components/ui/Button";
-import { EmptyState, Note } from "@/shared/components/ui/Feedback";
+import { EmptyState, Note, Skeleton } from "@/shared/components/ui/Feedback";
 import Icon from "@/shared/components/ui/Icon";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 import useMenuEvent, { MENU } from "@/shared/hooks/useMenuEvent";
 import { originOf } from "@/domain/labeling/store/slice";
 import { useStore } from "@/shared/store/rootStore";
+import { useFlag } from "@/domain/settings/queries/settings";
 import {
   type Rect,
   addShape,
@@ -81,8 +82,15 @@ export default function LabelingScreen({
   const [spaceHand, setSpaceHand] = useState(false);
   /** Open class popover: on box row `i`, or "new" for the first class. */
   const [picker, setPicker] = useState<number | "new" | null>(null);
-  // The inspector starts folded below 1280 px wide (native.md); the toggle overrides.
-  const [inspector, setInspector] = useState(() => window.innerWidth >= 1280);
+  // D3-18: only the person shows or hides the panel, kept across launches. It starts folded below
+  // 1280 px wide (native.md) until toggled.
+  const panelFlag = useFlag("inspectorLabeling");
+  const [narrowFold, setNarrowFold] = useState(() => window.innerWidth < 1280);
+  const inspector = panelFlag.on && !narrowFold;
+  const toggleInspector = () => {
+    setNarrowFold(false);
+    panelFlag.set(!inspector);
+  };
 
   // store
   const editor = useStore((s) => s.editor);
@@ -380,7 +388,7 @@ export default function LabelingScreen({
   }, []);
   useMenuEvent(MENU.command, (c) => {
     const actions: Record<string, () => void> = {
-      show_inspector: () => setInspector((v) => !v),
+      show_inspector: toggleInspector,
       tool_select: () => pickTool("select"),
       tool_box: () => pickTool("box"),
       tool_hand: () => pickTool("hand"),
@@ -629,176 +637,196 @@ export default function LabelingScreen({
           )}
         </div>
 
-        {inspector && canEdit && (
+        {inspector && (
           <aside className={styles.panel}>
-            <div className={styles.sectionHead}>
-              {d.labels}
-              <span className={styles.count}>
-                {d.boxCount(doc.shapes.length)}
-              </span>
-            </div>
-            {classes.length === 0 ? (
-              <div className={styles.lempty}>
-                <p>{d.needClass}</p>
-                <div className={styles.pickerAnchor}>
-                  <Button icon="tag-plus" onClick={() => setPicker("new")}>
-                    {d.newClass}
-                  </Button>
-                  {picker === "new" && (
-                    <ClassPicker
-                      session={session}
-                      datasetId={dataset.id}
-                      classes={classes}
-                      onPick={(id) => {
-                        setClassId(id);
-                        setPicker(null);
-                      }}
-                      onClose={() => setPicker(null)}
-                    />
-                  )}
+            {/* D3-18: the panel stays while the next image loads, with a placeholder inside. */}
+            {!canEdit ? (
+              !ready && (
+                <div className={styles.panelLoading} aria-hidden="true">
+                  <Skeleton width="60%" />
+                  <Skeleton />
+                  <Skeleton width="80%" />
                 </div>
-              </div>
-            ) : doc.shapes.length === 0 ? (
-              <div className={styles.lempty}>
-                <Icon name="bounding-box" size="sm" />
-                <p>{d.noBoxes}</p>
-              </div>
+              )
             ) : (
-              <div className={styles.rows} role="listbox" aria-label={d.labels}>
-                {doc.shapes.map((s, i) => {
-                  const o = originOf(s);
-                  const state = untouched.has(i)
-                    ? d.notChecked
-                    : nr && o !== undefined && !sameBox(s, editor.base[o])
-                      ? d.edited
-                      : "";
-                  return (
-                    // Boxes have no ID; the index is the box.
-                    <div
-                      key={i}
-                      role="option"
-                      tabIndex={-1}
-                      aria-selected={i === editor.selected}
-                      className={styles.brow}
-                      onClick={() => selectShape(i)}
-                      onKeyDown={undefined}
-                    >
-                      <span className={styles.no}>{i + 1}</span>
-                      <div className={styles.pickerAnchor}>
-                        <button
-                          type="button"
-                          className={styles.classButton}
-                          aria-expanded={picker === i}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            selectShape(i);
-                            setPicker(picker === i ? null : i);
+              <>
+                <div className={styles.sectionHead}>
+                  {d.labels}
+                  <span className={styles.count}>
+                    {d.boxCount(doc.shapes.length)}
+                  </span>
+                </div>
+                {classes.length === 0 ? (
+                  <div className={styles.lempty}>
+                    <p>{d.needClass}</p>
+                    <div className={styles.pickerAnchor}>
+                      <Button icon="tag-plus" onClick={() => setPicker("new")}>
+                        {d.newClass}
+                      </Button>
+                      {picker === "new" && (
+                        <ClassPicker
+                          session={session}
+                          datasetId={dataset.id}
+                          classes={classes}
+                          onPick={(id) => {
+                            setClassId(id);
+                            setPicker(null);
                           }}
+                          onClose={() => setPicker(null)}
+                        />
+                      )}
+                    </div>
+                  </div>
+                ) : doc.shapes.length === 0 ? (
+                  <div className={styles.lempty}>
+                    <Icon name="bounding-box" size="sm" />
+                    <p>{d.noBoxes}</p>
+                  </div>
+                ) : (
+                  <div
+                    className={styles.rows}
+                    role="listbox"
+                    aria-label={d.labels}
+                  >
+                    {doc.shapes.map((s, i) => {
+                      const o = originOf(s);
+                      const state = untouched.has(i)
+                        ? d.notChecked
+                        : nr && o !== undefined && !sameBox(s, editor.base[o])
+                          ? d.edited
+                          : "";
+                      return (
+                        // Boxes have no ID; the index is the box.
+                        <div
+                          key={i}
+                          role="option"
+                          tabIndex={-1}
+                          aria-selected={i === editor.selected}
+                          className={styles.brow}
+                          onClick={() => selectShape(i)}
+                          onKeyDown={undefined}
                         >
+                          <span className={styles.no}>{i + 1}</span>
+                          <div className={styles.pickerAnchor}>
+                            <button
+                              type="button"
+                              className={styles.classButton}
+                              aria-expanded={picker === i}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                selectShape(i);
+                                setPicker(picker === i ? null : i);
+                              }}
+                            >
+                              <span
+                                className={styles.swatch}
+                                style={swatch((colors.get(s.classId) ?? 1) - 1)}
+                              />
+                              <span className={styles.label}>
+                                {names.get(s.classId) ?? "?"}
+                              </span>
+                              <Icon name="chevron-down" size="sm" />
+                            </button>
+                            {picker === i && (
+                              <ClassPicker
+                                session={session}
+                                datasetId={dataset.id}
+                                classes={classes}
+                                current={s.classId}
+                                onPick={(id) => {
+                                  pickClass(id, i);
+                                  setPicker(null);
+                                }}
+                                onClose={() => setPicker(null)}
+                              />
+                            )}
+                          </div>
                           <span
-                            className={styles.swatch}
-                            style={swatch((colors.get(s.classId) ?? 1) - 1)}
-                          />
-                          <span className={styles.label}>
-                            {names.get(s.classId) ?? "?"}
+                            className={`${styles.stt} ${state === d.edited ? styles.sttEdited : ""}`}
+                          >
+                            {state}
                           </span>
-                          <Icon name="chevron-down" size="sm" />
-                        </button>
-                        {picker === i && (
-                          <ClassPicker
-                            session={session}
-                            datasetId={dataset.id}
-                            classes={classes}
-                            current={s.classId}
-                            onPick={(id) => {
-                              pickClass(id, i);
-                              setPicker(null);
+                          <IconButton
+                            icon="trash"
+                            label={l.deleteBox}
+                            className={styles.rowDelete}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              deleteShape(i);
                             }}
-                            onClose={() => setPicker(null)}
                           />
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+                {classes.length > 0 && (
+                  <div className={styles.addRow}>
+                    <Button
+                      variant="plain"
+                      icon="plus"
+                      onClick={() => pickTool("box")}
+                    >
+                      {d.addBox}
+                    </Button>
+                    <span>{d.drawHint}</span>
+                    <kbd>B</kbd>
+                  </div>
+                )}
+                <dl className={styles.keys}>
+                  {d.keys.map(([k, v]) => (
+                    <div key={k}>
+                      <dt>
+                        <kbd>{windows && k === "⌫" ? "Delete" : k}</kbd>
+                      </dt>
+                      <dd>{v}</dd>
+                    </div>
+                  ))}
+                </dl>
+                <section className={styles.rev}>
+                  <b>{d.review}</b>
+                  {nr ? (
+                    <>
+                      <div className={styles.revState}>
+                        <span className={`${styles.pill} ${styles.warnPill}`}>
+                          {t.images.chips.nr}
+                        </span>
+                        {!image.human && image.labelState !== "none" && (
+                          <span className={styles.muted}>{d.auto}</span>
                         )}
                       </div>
-                      <span
-                        className={`${styles.stt} ${state === d.edited ? styles.sttEdited : ""}`}
+                      <p className={styles.muted}>
+                        {doc.shapes.length > 0 ? d.dashedText : d.emptyText}
+                      </p>
+                      <Button
+                        variant="primary"
+                        className={styles.revButton}
+                        onClick={() => void reviewAndNext()}
                       >
-                        {state}
-                      </span>
-                      <IconButton
-                        icon="trash"
-                        label={l.deleteBox}
-                        className={styles.rowDelete}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          deleteShape(i);
-                        }}
-                      />
-                    </div>
-                  );
-                })}
-              </div>
+                        {d.markReviewed}
+                        <kbd>{windows ? "Ctrl+Enter" : "⌘↵"}</kbd>
+                      </Button>
+                    </>
+                  ) : (
+                    <>
+                      <div className={styles.revState}>
+                        <span className={`${styles.pill} ${styles.okPill}`}>
+                          <Icon name="check" size="sm" />
+                          {t.datasets.review.reviewed}
+                        </span>
+                      </div>
+                      <p className={styles.muted}>{d.reviewedText}</p>
+                      <Button
+                        icon="undo"
+                        onClick={() => void markNotReviewed()}
+                      >
+                        {d.markNotReviewed}
+                      </Button>
+                    </>
+                  )}
+                </section>
+              </>
             )}
-            {classes.length > 0 && (
-              <div className={styles.addRow}>
-                <Button
-                  variant="plain"
-                  icon="plus"
-                  onClick={() => pickTool("box")}
-                >
-                  {d.addBox}
-                </Button>
-                <span>{d.drawHint}</span>
-                <kbd>B</kbd>
-              </div>
-            )}
-            <dl className={styles.keys}>
-              {d.keys.map(([k, v]) => (
-                <div key={k}>
-                  <dt>
-                    <kbd>{windows && k === "⌫" ? "Delete" : k}</kbd>
-                  </dt>
-                  <dd>{v}</dd>
-                </div>
-              ))}
-            </dl>
-            <section className={styles.rev}>
-              <b>{d.review}</b>
-              {nr ? (
-                <>
-                  <div className={styles.revState}>
-                    <span className={`${styles.pill} ${styles.warnPill}`}>
-                      {t.images.chips.nr}
-                    </span>
-                    {!image.human && image.labelState !== "none" && (
-                      <span className={styles.muted}>{d.auto}</span>
-                    )}
-                  </div>
-                  <p className={styles.muted}>
-                    {doc.shapes.length > 0 ? d.dashedText : d.emptyText}
-                  </p>
-                  <Button
-                    variant="primary"
-                    className={styles.revButton}
-                    onClick={() => void reviewAndNext()}
-                  >
-                    {d.markReviewed}
-                    <kbd>{windows ? "Ctrl+Enter" : "⌘↵"}</kbd>
-                  </Button>
-                </>
-              ) : (
-                <>
-                  <div className={styles.revState}>
-                    <span className={`${styles.pill} ${styles.okPill}`}>
-                      <Icon name="check" size="sm" />
-                      {t.datasets.review.reviewed}
-                    </span>
-                  </div>
-                  <p className={styles.muted}>{d.reviewedText}</p>
-                  <Button icon="undo" onClick={() => void markNotReviewed()}>
-                    {d.markNotReviewed}
-                  </Button>
-                </>
-              )}
-            </section>
           </aside>
         )}
       </div>

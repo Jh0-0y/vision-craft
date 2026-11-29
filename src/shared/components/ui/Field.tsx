@@ -222,7 +222,7 @@ export function Switch({
         onClick={() => onChange(!checked)}
         {...rest}
       />
-      <span>{label}</span>
+      {label != null && <span>{label}</span>}
     </label>
   );
 }

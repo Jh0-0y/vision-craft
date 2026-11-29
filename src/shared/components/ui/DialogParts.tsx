@@ -8,8 +8,15 @@ import Icon from "@/shared/components/ui/Icon";
 export function Group({
   title,
   extra,
+  danger,
   children,
-}: Readonly<{ title?: ReactNode; extra?: ReactNode; children: ReactNode }>) {
+}: Readonly<{
+  title?: ReactNode;
+  extra?: ReactNode;
+  /** D3-17: the red box for what can't be undone, kept apart from other rows. */
+  danger?: boolean;
+  children: ReactNode;
+}>) {
   return (
     <section className={styles.group}>
       {title && (
@@ -18,7 +25,9 @@ export function Group({
           {extra && <span className={styles.extra}>{extra}</span>}
         </h3>
       )}
-      <div className={styles.box}>{children}</div>
+      <div className={`${styles.box} ${danger ? styles.boxDanger : ""}`}>
+        {children}
+      </div>
     </section>
   );
 }

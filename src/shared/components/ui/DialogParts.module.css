@@ -28,6 +28,11 @@
   background: var(--surface-sunken);
 }
 
+.boxDanger {
+  border-color: color-mix(in srgb, var(--danger) 35%, transparent);
+  background: var(--danger-bg);
+}
+
 .row,
 .inset {
   display: flex;

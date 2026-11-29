@@ -1,6 +1,7 @@
 import { useEngineStatus } from "@/domain/engine/queries/engine";
 import styles from "@/domain/settings/components/SettingsScreen.module.css";
 import Button from "@/shared/components/ui/Button";
+import { Group, Row } from "@/shared/components/ui/DialogParts";
 import { Note } from "@/shared/components/ui/Feedback";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 
@@ -26,24 +27,19 @@ export default function DeviceTab({
 
   return (
     <>
-      <div className={styles.row}>
-        <span className={styles.lab}>{s.device}</span>
-        <div className={styles.ctl}>
+      <Group>
+        <Row label={s.device} help={s.deviceHelp}>
           {!engine ? (
             <span className={styles.load} aria-label={t.install.installing}>
               <i className={styles.spinner} />
             </span>
           ) : (
-            <span
-              className={`${styles.t} ${installed ? "" : styles.muted}`}
-              data-selectable
-            >
+            <span className={installed ? "" : styles.muted} data-selectable>
               {device}
             </span>
           )}
-          <span className={styles.help}>{s.deviceHelp}</span>
-        </div>
-      </div>
+        </Row>
+      </Group>
       {engine && reason === "old-macos" && <Note>{s.oldMacos}</Note>}
       {engine && !installed && reason !== "old-macos" && (
         <Note

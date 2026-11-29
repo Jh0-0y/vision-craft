@@ -1,7 +1,8 @@
-/* UI-61~66: settings window, 720 wide, icon tabs across the top, as tall as the tab. */
+/* UI-61~66, D3-17: settings window 720×520, icon tabs across the top, the pane scrolls. */
 .screen {
   display: flex;
   flex-direction: column;
+  height: var(--settings-window-height);
   background: var(--surface);
 }
 
@@ -64,33 +65,12 @@
 .pane {
   display: grid;
   align-content: start;
-  gap: var(--space-4);
-  min-height: 320px;
+  flex: 1;
+  gap: var(--space-5);
+  min-height: 0;
+  overflow-y: auto;
   padding: var(--space-6) var(--space-7) var(--space-7);
   font-size: var(--type-body-size);
-}
-
-/* One setting: a 168px label column, then the control and its help. */
-.row {
-  display: grid;
-  grid-template-columns: 168px 1fr;
-  align-items: start;
-  gap: var(--space-3);
-}
-
-.lab {
-  line-height: var(--control-height);
-}
-
-.ctl {
-  display: grid;
-  justify-items: start;
-  gap: var(--space-2);
-  min-width: 0;
-}
-
-.t {
-  line-height: var(--control-height);
 }
 
 .muted {
@@ -119,14 +99,7 @@
   border-top: var(--border-width) solid var(--border);
 }
 
-/* Read-only path and its button (UI-62). */
-.pathRow {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  width: 100%;
-}
-
+/* Read-only path under a row's label (UI-62). */
 .path {
   display: flex;
   flex: 1;
@@ -137,7 +110,7 @@
   padding: 0 var(--space-2);
   border: var(--border-width) solid var(--border-strong);
   border-radius: var(--radius-md);
-  background: var(--surface-sunken);
+  background: var(--surface);
 }
 
 .path span {

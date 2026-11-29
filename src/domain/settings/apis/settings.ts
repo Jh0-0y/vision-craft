@@ -41,7 +41,12 @@ export async function setAutostart(enabled: boolean) {
 }
 
 /** On/off preferences (UI-61). Mirrors `Flag` in src-tauri/src/domain/settings/mod.rs. */
-export type Flag = "notifyFinish" | "openLastProject";
+export type Flag =
+  | "notifyFinish"
+  | "openLastProject"
+  | "inspectorImages"
+  | "inspectorLabeling"
+  | "inspectorSet";
 
 export async function getFlag(flag: Flag) {
   return call<boolean>("get_flag", { flag });
@@ -61,7 +66,7 @@ export async function openSettings(tab?: string) {
   return call<void>("open_settings", { tab: tab ?? null });
 }
 
-/** Sizes the settings window to its tab (720 wide) and, on macOS, titles it after the tab. */
-export async function fitSettings(title: string, height: number) {
-  return call<void>("fit_settings", { title, height });
+/** On macOS, titles the settings window after its tab (the window stays 720×520). */
+export async function titleSettings(title: string) {
+  return call<void>("title_settings", { title });
 }

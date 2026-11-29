@@ -46,43 +46,39 @@ export default function ProjectTab() {
   const { change, isLoading: isChanging } = useChangeProjectLocation();
   const { hidden, disk } = useProjectFacts(open);
 
+  const where = workspace && workspace.kind !== "none" ? workspace.path : "—";
+  const newWhere = location ?? (location === null ? s.noLocation : " ");
+
   return (
     <>
-      <div className={styles.row}>
-        <span className={styles.lab}>{s.thisProject}</span>
-        <div className={styles.pathRow}>
-          <Path
-            value={
-              workspace && workspace.kind !== "none" ? workspace.path : "—"
-            }
-          />
+      <Group title={s.groupLocation}>
+        <Row label={s.thisProject} help={<Path value={where} />}>
           <Button disabled={!open} onClick={() => void revealProject()}>
             {isWindows ? s.revealWin : s.reveal}
           </Button>
-        </div>
-      </div>
-      <div className={styles.row}>
-        <span className={styles.lab}>{s.newLocation}</span>
-        <div className={styles.ctl}>
-          <div className={styles.pathRow}>
-            <Path
-              value={location ?? (location === null ? s.noLocation : " ")}
-            />
-            <Button busy={isChanging} onClick={change}>
-              {s.change}
-            </Button>
-          </div>
-          <span className={styles.help}>{s.locationHelp}</span>
-        </div>
-      </div>
+        </Row>
+        <Row
+          label={s.newLocation}
+          help={
+            <>
+              <Path value={newWhere} />
+              {s.locationHelp}
+            </>
+          }
+        >
+          <Button busy={isChanging} onClick={change}>
+            {s.change}
+          </Button>
+        </Row>
+      </Group>
       {open && (
         <>
-          <hr className={styles.hr} />
-          <div className={styles.row}>
-            <span className={styles.lab}>{s.hiddenData}</span>
-            <div className={styles.ctl}>
-              <span className={styles.t}>
-                {!hidden
+          <Group title={s.groupData}>
+            {/* Nothing hidden: the row stays to say so, with no buttons (H10). */}
+            <Row
+              label={s.hiddenData}
+              help={
+                !hidden
                   ? " "
                   : hidden.length === 0
                     ? s.hiddenNone
@@ -90,38 +86,50 @@ export default function ProjectTab() {
                         hidden.length,
                         hidden[0].name,
                         hidden[0].imageCount,
-                      )}
-              </span>
-              {/* Nothing hidden: the row stays to say so, with no buttons (H10). */}
+                      )
+              }
+            >
               {!!hidden?.length && (
-                <div className={styles.pathRow}>
-                  <Button onClick={() => setSwitching(true)}>
-                    {s.switchData}
-                  </Button>
-                  <Button onClick={() => setDeleting(true)}>
-                    {s.deleteHidden}
-                  </Button>
-                </div>
+                <Button onClick={() => setSwitching(true)}>
+                  {s.switchData}
+                </Button>
               )}
-            </div>
-          </div>
-          <div className={styles.row}>
-            <span className={styles.lab}>{s.disk}</span>
-            <span className={styles.t}>
-              {disk && (
-                <>
-                  {s.diskImages}{" "}
-                  <b className={styles.n}>{formatBytes(disk.images)}</b>
-                  {" · "}
-                  {s.diskSets}{" "}
-                  <b className={styles.n}>{formatBytes(disk.trainingSets)}</b>
-                  {" · "}
-                  {s.diskRuns}{" "}
-                  <b className={styles.n}>{formatBytes(disk.runs)}</b>
-                </>
-              )}
-            </span>
-          </div>
+            </Row>
+            <Row
+              label={s.disk}
+              help={
+                disk && (
+                  <>
+                    {s.diskImages}{" "}
+                    <b className={styles.n}>{formatBytes(disk.images)}</b>
+                    {" · "}
+                    {s.diskSets}{" "}
+                    <b className={styles.n}>{formatBytes(disk.trainingSets)}</b>
+                    {" · "}
+                    {s.diskRuns}{" "}
+                    <b className={styles.n}>{formatBytes(disk.runs)}</b>
+                  </>
+                )
+              }
+            />
+          </Group>
+          {/* D3-17: what can't be undone sits apart, in a red box at the foot. */}
+          {!!hidden?.length && (
+            <Group title={s.groupDelete} danger>
+              <Row
+                label={s.hiddenData}
+                help={s.hiddenSome(
+                  hidden.length,
+                  hidden[0].name,
+                  hidden[0].imageCount,
+                )}
+              >
+                <Button variant="danger" onClick={() => setDeleting(true)}>
+                  {s.deleteHidden}
+                </Button>
+              </Row>
+            </Group>
+          )}
         </>
       )}
       {switching && hidden && open && (

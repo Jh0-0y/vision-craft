@@ -507,8 +507,6 @@
   width: 200px;
 }
 
-/* Under the results: the time on the left, Save Result… on the right (UI-58, F26). */
-
 /* Virtual grid (H15): stands for the rows not drawn. */
 .spacer {
   grid-column: 1 / -1;

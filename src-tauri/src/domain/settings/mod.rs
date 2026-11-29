@@ -54,7 +54,8 @@ pub fn set_auto_update(conn: &Connection, enabled: bool) -> AppResult<bool> {
     Ok(enabled)
 }
 
-/// On/off preferences the settings window shows as switches (UI-61). A missing row means on.
+/// On/off preferences: the settings window's switches (UI-61) and each screen's side panel, which
+/// only the person opens or closes (D3-18). A missing row means on.
 #[derive(Debug, Clone, Copy, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Flag {
@@ -62,6 +63,12 @@ pub enum Flag {
     NotifyFinish,
     /// Reopen the last project at launch (UI-61 "Open the Last Project at Launch").
     OpenLastProject,
+    /// The images screen's inspector.
+    InspectorImages,
+    /// The labeling screen's panel.
+    InspectorLabeling,
+    /// The training data detail's panel.
+    InspectorSet,
 }
 
 impl Flag {
@@ -69,6 +76,9 @@ impl Flag {
         match self {
             Flag::NotifyFinish => "notify_finish",
             Flag::OpenLastProject => "open_last_project",
+            Flag::InspectorImages => "inspector_images",
+            Flag::InspectorLabeling => "inspector_labeling",
+            Flag::InspectorSet => "inspector_set",
         }
     }
 }
@@ -103,6 +113,10 @@ mod tests {
         set_flag(&conn, Flag::NotifyFinish, false).unwrap();
         assert!(!flag(&conn, Flag::NotifyFinish).unwrap());
         assert!(flag(&conn, Flag::OpenLastProject).unwrap());
+        assert!(flag(&conn, Flag::InspectorImages).unwrap());
+        set_flag(&conn, Flag::InspectorSet, false).unwrap();
+        assert!(!flag(&conn, Flag::InspectorSet).unwrap());
+        assert!(flag(&conn, Flag::InspectorLabeling).unwrap());
     }
 
     #[test]

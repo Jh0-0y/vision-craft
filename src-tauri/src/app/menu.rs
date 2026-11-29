@@ -189,6 +189,8 @@ const NEEDS_PROJECT: &[&str] = &[
     "auto_label",
     "manage_classes",
     "export",
+    // D3-18: images, labeling and training data detail each have a panel to show or hide.
+    "show_inspector",
 ];
 
 /// Items for the image detail (UI-72 ①); `class` is the Class submenu.
@@ -196,7 +198,6 @@ const NEEDS_DETAIL: &[&str] = &[
     "zoom_in",
     "zoom_out",
     "zoom_fit",
-    "show_inspector",
     "tool_select",
     "tool_box",
     "tool_hand",

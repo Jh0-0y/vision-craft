@@ -795,6 +795,10 @@
   top: 0;
 }
 
+.rpanel > .rpanelClose {
+  align-self: flex-end;
+}
+
 .rpanel img {
   width: 100%;
   border-radius: var(--radius-md);

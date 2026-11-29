@@ -46,6 +46,11 @@ export default function NewProjectSheet({
   const sep = location.includes("\\") ? "\\" : "/";
   const ready = name.trim() !== "" && location !== "";
   const submit = () => {
+    // A second Create clears the last failure's band (and the store's copy of it).
+    if (error) {
+      dismissError();
+      setError(null);
+    }
     // Set before the switch: the new project's screen mounts as soon as it opens.
     setJustMade({ firstRun: true, yolo: start === "yolo" });
     create(

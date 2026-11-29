@@ -17,13 +17,15 @@ import {
   useTrainingSetItems,
   useTrainingSetSummary,
 } from "@/domain/training/queries/training";
-import Button from "@/shared/components/ui/Button";
+import Button, { IconButton } from "@/shared/components/ui/Button";
 import { Badge, Chip } from "@/shared/components/ui/Chip";
 import { Select } from "@/shared/components/ui/Field";
 import { EmptyState, ProgressBar } from "@/shared/components/ui/Feedback";
 import Icon from "@/shared/components/ui/Icon";
 import Segmented from "@/shared/components/ui/Segmented";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
+import useMenuEvent, { MENU } from "@/shared/hooks/useMenuEvent";
+import { useFlag } from "@/domain/settings/queries/settings";
 import { useVirtualGrid } from "@/shared/hooks/useVirtualGrid";
 import { mediaUrl } from "@/utils/media";
 import {
@@ -185,6 +187,11 @@ export default function SetDetail({
   const [kind, setKind] = useState<Kind>("all");
   const [classId, setClassId] = useState("");
   const [picked, setPicked] = useState<string | null>(null);
+  // D3-18: only the person opens or closes the panel (⌥⌘I, its close button), kept across launches.
+  const panel = useFlag("inspectorSet");
+  useMenuEvent(MENU.command, (c) => {
+    if (c === "show_inspector") panel.set(!panel.on);
+  });
   const ready = set.files === "ready";
 
   // Tiled sets are looked at tile by tile: counts, filters and thumbnails (UI-35).
@@ -496,118 +503,138 @@ export default function SetDetail({
               )}
             </ul>
           )}
-          {current && (
+          {panel.on && (
             <aside
               className={styles.rpanel}
-              aria-label={current.tile ? dt.tile : dt.image}
+              aria-label={current?.tile ? dt.tile : dt.image}
             >
-              <Pic
-                // A tile is cut from the original, sharp at this size (F22). shortcut: grid cells
-                // still crop the 320 px thumbnail (one original decoded per cell is too heavy).
-                src={mediaUrl(session, current.item.imageId, {
-                  thumb: !current.tile,
-                  windows,
-                })}
-                width={current.item.width}
-                height={current.item.height}
-                crop={current.tile ?? undefined}
-                boxes={current.boxes}
-                colorOf={colorOf}
+              <IconButton
+                icon="close"
+                className={styles.rpanelClose}
+                label={dt.hidePanel}
+                onClick={() => panel.set(false)}
               />
-              <span className={styles.rlabel}>
-                {current.tile ? dt.tile : dt.image}
-              </span>
-              <b className={styles.ellipsis}>{nameOfEntry(current)}</b>
-              {(current.tile?.file ?? current.item.file) && (
-                <span className={`${styles.path} ${styles.muted}`}>
-                  {current.tile?.file ?? current.item.file}
-                </span>
-              )}
-              {current.tile && (
+              {/* D3-18: a pick that the filter drops leaves the panel open and says so. */}
+              {!current ? (
+                <p className={styles.help}>
+                  {picked ? dt.pickedGone : dt.pickHint}
+                </p>
+              ) : (
                 <>
                   <Pic
+                    // A tile is cut from the original, sharp at this size (F22). shortcut: grid cells
+                    // still crop the 320 px thumbnail (one original decoded per cell is too heavy).
                     src={mediaUrl(session, current.item.imageId, {
-                      thumb: true,
+                      thumb: !current.tile,
                       windows,
                     })}
                     width={current.item.width}
                     height={current.item.height}
-                    boxes={[]}
+                    crop={current.tile ?? undefined}
+                    boxes={current.boxes}
                     colorOf={colorOf}
-                  >
-                    {current.item.tileList?.map((t) => (
-                      <i
-                        key={t.idx}
-                        className={
-                          t.idx === current.tile!.idx ? styles.tmOn : styles.tm
-                        }
-                        style={{
-                          left: `${(t.x / current.item.width) * 100}%`,
-                          top: `${(t.y / current.item.height) * 100}%`,
-                          width: `${(t.w / current.item.width) * 100}%`,
-                          height: `${(t.h / current.item.height) * 100}%`,
-                        }}
-                      />
-                    ))}
-                  </Pic>
-                  <span className={styles.help}>
-                    {dt.tileWhere(
-                      nameOf.get(current.item.imageId) ?? "",
-                      ...overlapOf(current.tile, current.item, set.tile),
-                    )}
+                  />
+                  <span className={styles.rlabel}>
+                    {current.tile ? dt.tile : dt.image}
                   </span>
+                  <b className={styles.ellipsis}>{nameOfEntry(current)}</b>
+                  {(current.tile?.file ?? current.item.file) && (
+                    <span className={`${styles.path} ${styles.muted}`}>
+                      {current.tile?.file ?? current.item.file}
+                    </span>
+                  )}
+                  {current.tile && (
+                    <>
+                      <Pic
+                        src={mediaUrl(session, current.item.imageId, {
+                          thumb: true,
+                          windows,
+                        })}
+                        width={current.item.width}
+                        height={current.item.height}
+                        boxes={[]}
+                        colorOf={colorOf}
+                      >
+                        {current.item.tileList?.map((t) => (
+                          <i
+                            key={t.idx}
+                            className={
+                              t.idx === current.tile!.idx
+                                ? styles.tmOn
+                                : styles.tm
+                            }
+                            style={{
+                              left: `${(t.x / current.item.width) * 100}%`,
+                              top: `${(t.y / current.item.height) * 100}%`,
+                              width: `${(t.w / current.item.width) * 100}%`,
+                              height: `${(t.h / current.item.height) * 100}%`,
+                            }}
+                          />
+                        ))}
+                      </Pic>
+                      <span className={styles.help}>
+                        {dt.tileWhere(
+                          nameOf.get(current.item.imageId) ?? "",
+                          ...overlapOf(current.tile, current.item, set.tile),
+                        )}
+                      </span>
+                    </>
+                  )}
+                  {current.boxes.length > 0 && (
+                    <table className={styles.rtab}>
+                      <thead>
+                        <tr>
+                          <th>{ts.classCol}</th>
+                          <th className={styles.r}>{dt.boxes}</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {set.classes
+                          .map((c) => ({
+                            c,
+                            n: current.boxes.filter(
+                              (b) => b.classId === c.classId,
+                            ).length,
+                          }))
+                          .filter((x) => x.n > 0)
+                          .map(({ c, n }) => (
+                            <tr key={c.classId}>
+                              <td>
+                                <span className={styles.fl}>
+                                  <span
+                                    className={styles.dot}
+                                    style={
+                                      colorOf(c.classId) !== undefined
+                                        ? swatch(colorOf(c.classId)!)
+                                        : undefined
+                                    }
+                                  />
+                                  <span
+                                    className={
+                                      current.item.split === "val" &&
+                                      missing.has(c.classId)
+                                        ? styles.warnc
+                                        : undefined
+                                    }
+                                  >
+                                    {c.name}
+                                  </span>
+                                </span>
+                              </td>
+                              <td className={`${styles.r} ${styles.num}`}>
+                                {n}
+                              </td>
+                            </tr>
+                          ))}
+                      </tbody>
+                    </table>
+                  )}
+                  <span className={styles.help}>{dt.asMade}</span>
+                  <Button onClick={() => onOpenOriginal(current.item.imageId)}>
+                    {dt.openOriginal}
+                  </Button>
                 </>
               )}
-              {current.boxes.length > 0 && (
-                <table className={styles.rtab}>
-                  <thead>
-                    <tr>
-                      <th>{ts.classCol}</th>
-                      <th className={styles.r}>{dt.boxes}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {set.classes
-                      .map((c) => ({
-                        c,
-                        n: current.boxes.filter((b) => b.classId === c.classId)
-                          .length,
-                      }))
-                      .filter((x) => x.n > 0)
-                      .map(({ c, n }) => (
-                        <tr key={c.classId}>
-                          <td>
-                            <span className={styles.fl}>
-                              <span
-                                className={styles.dot}
-                                style={
-                                  colorOf(c.classId) !== undefined
-                                    ? swatch(colorOf(c.classId)!)
-                                    : undefined
-                                }
-                              />
-                              <span
-                                className={
-                                  current.item.split === "val" &&
-                                  missing.has(c.classId)
-                                    ? styles.warnc
-                                    : undefined
-                                }
-                              >
-                                {c.name}
-                              </span>
-                            </span>
-                          </td>
-                          <td className={`${styles.r} ${styles.num}`}>{n}</td>
-                        </tr>
-                      ))}
-                  </tbody>
-                </table>
-              )}
-              <span className={styles.help}>{dt.asMade}</span>
-              <Button onClick={() => onOpenOriginal(current.item.imageId)}>
-                {dt.openOriginal}
-              </Button>
             </aside>
           )}
         </div>

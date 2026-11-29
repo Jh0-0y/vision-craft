@@ -5,7 +5,7 @@ import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import ComponentsTab from "@/domain/components/components/ComponentsTab";
 import DeviceTab from "@/domain/engine/components/DeviceTab";
 import { useEngineStatus } from "@/domain/engine/queries/engine";
-import { fitSettings } from "@/domain/settings/apis/settings";
+import { titleSettings } from "@/domain/settings/apis/settings";
 import AboutTab from "@/domain/settings/components/AboutTab";
 import GeneralTab from "@/domain/settings/components/GeneralTab";
 import styles from "@/domain/settings/components/SettingsScreen.module.css";
@@ -31,7 +31,6 @@ const TABS: [Tab, IconName][] = [
 export default function SettingsScreen() {
   // hooks
   const { t } = useI18n();
-  const root = useRef<HTMLElement>(null);
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
   // state: the window is hidden, not destroyed, on close, so it reopens on the last tab (native.md 105)
@@ -66,16 +65,8 @@ export default function SettingsScreen() {
     return () => document.removeEventListener("keydown", onClose);
   }, []);
 
-  // The window is as tall as the tab, and follows it when the tab grows (a progress line, a note).
-  useEffect(() => {
-    const el = root.current;
-    if (!el) return;
-    const fit = () => void fitSettings(title, el.offsetHeight);
-    fit();
-    const ro = new ResizeObserver(fit);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [title]);
+  // D3-17 ③: the window stays 520 tall on every tab; only the pane scrolls.
+  useEffect(() => void titleSettings(title), [title]);
 
   // ← → move between tabs and wrap (native.md 81).
   const onKey = (e: KeyboardEvent) => {
@@ -89,7 +80,7 @@ export default function SettingsScreen() {
   };
 
   return (
-    <main ref={root} className={styles.screen}>
+    <main className={styles.screen}>
       <nav
         role="tablist"
         aria-label={t.settings.title}

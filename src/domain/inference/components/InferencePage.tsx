@@ -29,6 +29,7 @@ import {
 } from "@/domain/training/components/TileFields";
 import SizeFields from "@/domain/validation/components/SizeFields";
 import { stopJob } from "@/domain/training/apis/training";
+import { useMonitor } from "@/domain/monitor/queries/monitor";
 import {
   useModelName,
   useModels,
@@ -177,6 +178,9 @@ export default function InferencePage({
   const overlap = view.overlap ?? startOverlap(size, model);
   const [more, setMore] = useState(false);
   const [saving, setSaving] = useState(false);
+  // Stop pressed: off until the run ends, since the tick that says `stopping` comes up to 2 s later.
+  const [stopAsked, setStopAsked] = useState(false);
+  const monitorJob = useMonitor().job;
   const toast = useStore((s) => s.toast);
   const [rejected, setRejected] = useState<string | null>(null);
   const [choosing, setChoosing] = useState(false);
@@ -461,6 +465,9 @@ export default function InferencePage({
     (v.fps[0] / v.fps[1]).toFixed(2).replace(/\.?0+$/, "");
   const font = 12 * unit;
   const running = isVideo ? vRunning : predictor.isPending;
+  if (!running && stopAsked) setStopAsked(false);
+  const stopping =
+    stopAsked || (monitorJob?.kind === "infer" && monitorJob.stopping);
   const hasResult = isVideo ? !!vr && vr.ready > frame : !!done;
   const finished = isVideo ? vr?.outcome?.kind === "done" : !!done;
 
@@ -890,7 +897,11 @@ export default function InferencePage({
                   <Button
                     variant="danger"
                     icon="stop"
-                    onClick={() => void stopJob()}
+                    disabled={stopping}
+                    onClick={() => {
+                      setStopAsked(true);
+                      stopJob().catch(() => setStopAsked(false));
+                    }}
                   >
                     {t.scores.stop}
                   </Button>

@@ -17,6 +17,7 @@ import DeleteImagesDialog from "@/domain/dataset/components/DeleteImagesDialog";
 import ExportSheet from "@/domain/dataset/components/ExportSheet";
 import styles from "@/domain/dataset/components/Images.module.css";
 import { useImages } from "@/domain/dataset/queries/dataset";
+import { useFlag } from "@/domain/settings/queries/settings";
 import LabelingScreen, {
   typingIn,
 } from "@/domain/labeling/components/LabelingScreen";
@@ -30,6 +31,7 @@ import { Badge, Chip } from "@/shared/components/ui/Chip";
 import { EmptyState } from "@/shared/components/ui/Feedback";
 import Icon from "@/shared/components/ui/Icon";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
+import useMenuEvent, { MENU } from "@/shared/hooks/useMenuEvent";
 import {
   type ImageFilter,
   NO_FILTER,
@@ -193,6 +195,8 @@ export default function ImageGrid({
   );
 
   // queries
+  // D3-18: only the person opens or closes the inspector (⌥⌘I, its close button), kept across launches.
+  const panel = useFlag("inspectorImages");
   const { images, isLoading } = useImages(
     session,
     dataset.id,
@@ -424,6 +428,10 @@ export default function ImageGrid({
     });
     await menu.popup();
   };
+
+  useMenuEvent(MENU.command, (c) => {
+    if (c === "show_inspector" && !opened) panel.set(!panel.on);
+  });
 
   // Keys act on the list while it is showing (UI-08 keyboard).
   useEffect(() => {
@@ -927,9 +935,28 @@ export default function ImageGrid({
           )}
           {overlay}
         </div>
-        {one && (
-          <aside className={styles.insp} aria-label={one.originalName}>
-            {inspector(one)}
+        {panel.on && (
+          <aside
+            className={styles.insp}
+            aria-label={
+              one
+                ? one.originalName
+                : many
+                  ? im.panel.picked(visibleSelected.length)
+                  : im.panel.data
+            }
+          >
+            <IconButton
+              icon="close"
+              className={styles.inspClose}
+              label={im.panel.hide}
+              onClick={() => panel.set(false)}
+            />
+            {one
+              ? inspector(one)
+              : many
+                ? pickedSummary(visibleSelected)
+                : dataSummary()}
           </aside>
         )}
       </div>
@@ -1002,6 +1029,41 @@ export default function ImageGrid({
     return imageState(img) === "empty"
       ? im.chips.empty
       : im.boxes(img.shapeCount);
+  }
+
+  /** D3-18 inspector with nothing picked: the data in short. */
+  function dataSummary() {
+    return (
+      <>
+        <h3 className={styles.inspHead}>{im.panel.data}</h3>
+        <dl className={styles.kv}>
+          <dt>{im.panel.images}</dt>
+          <dd>{im.panel.count(dataset.imageCount)}</dd>
+          <dt>{im.chips.nr}</dt>
+          <dd>{im.panel.count(notReviewed)}</dd>
+          <dt>{im.info.classes}</dt>
+          <dd>{im.panel.classCount(classes.length)}</dd>
+        </dl>
+        <p className={styles.muted}>{im.panel.hint}</p>
+      </>
+    );
+  }
+
+  /** D3-18 inspector with several picked: how many and their review state; actions stay in the bar. */
+  function pickedSummary(picked: ImageItem[]) {
+    const nr = picked.filter((i) => imageState(i) === "nr").length;
+    return (
+      <>
+        <h3 className={styles.inspHead}>{im.panel.picked(picked.length)}</h3>
+        <dl className={styles.kv}>
+          <dt>{im.chips.nr}</dt>
+          <dd>{im.panel.count(nr)}</dd>
+          <dt>{im.chips.reviewed}</dt>
+          <dd>{im.panel.count(picked.length - nr)}</dd>
+        </dl>
+        <p className={styles.muted}>{im.panel.pickedHint}</p>
+      </>
+    );
   }
 
   /** UI-08 inspector: one picked image. */
