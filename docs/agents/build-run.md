@@ -38,3 +38,12 @@ description: 빌드·실행·테스트 명령. 명령을 실행할 때
 - `<엔진 python>`은 설치된 엔진의 `.venv/bin/python`(Windows는 `.venv\Scripts\python.exe`)이다. torch가 없는 Python이면 torch 시험은 건너뛴다.
 - 큰 `.pt` 시료는 저장소에 없다. `VC_BAD_PT_DIR`는 `docs/heygent/shared/p3-bad-pt-samples`(vc-ai가 만든 11개, 저장소에 올리지 않는 폴더라 그 컴퓨터에만 있다. 파일 목록·sha256은 그 폴더의 README.md), `VC_GOOD_PT_DIR`는 정상 `.pt`를 모은 폴더(yolo26 n~x, yolo11n, yolov8n 등 Ultralytics 공개 가중치).
 - 릴리스 빌드: 미정([versioning](version/versioning.md))
+
+## 시험 앱 따로 띄우기
+
+본 앱의 데이터를 건드리지 않고 시험할 때는 identifier를 바꿔 App Support 폴더를 따로 쓴다.
+
+- 띄우기: `yarn tauri dev --config '{"identifier":"com.ooy.visioncraft.<이름>","build":{"devUrl":"http://localhost:<포트>","beforeDevCommand":"yarn dev --port <포트> --strictPort"}}'`
+- 본 앱 폴더(`~/Library/Application Support/com.ooy.visioncraft`)의 내용을 쓰려면 **복사한다.** `engine/`처럼 큰 폴더는 `cp -cR`(APFS 복제, 공간을 거의 쓰지 않음)로 복사한다. 심볼릭 링크로 이어 붙이지 않는다.
+- 사본 안에 본 앱 폴더로 가는 링크가 이미 있으면, 그 아래에서는 옮기기·지우기·엔진 받기 취소·엔진 지우기를 하지 않는다. 링크 너머의 본 앱 파일이 지워진다(엔진 받기를 취소하면 `engine/` 아래가 지워진다).
+- 사본을 다른 사본에서 `cp -R`로 만들면 링크도 그대로 따라오므로, 만든 뒤 `find <사본> -type l`로 링크가 없는지 본다.

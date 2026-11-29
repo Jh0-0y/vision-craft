@@ -266,10 +266,15 @@ pub fn job_spec(
     id: String,
     mut start: serde_json::Map<String, serde_json::Value>,
 ) -> AppResult<job::Spec> {
+    let program = venv_python(paths, v);
+    // H20: a venv whose managed Python was deleted can't run; the screen offers to get it again.
+    if !program.exists() {
+        return Err(AppError::EngineMissing);
+    }
     start.insert("max_bytes".into(), max_bytes(paths)?.into());
     Ok(job::Spec {
         id,
-        program: venv_python(paths, v),
+        program,
         args: vec![
             "-I".into(),
             "-B".into(),
@@ -482,7 +487,8 @@ fn download_bytes(paths: &Paths, v: Variant) -> Option<u64> {
 }
 
 pub fn status(paths: &Paths, conn: &Connection, installing: bool) -> AppResult<EngineStatus> {
-    let installed = installed(conn)?;
+    // A record whose venv python no longer runs (H20) reads as not installed, so Get shows.
+    let installed = installed(conn)?.filter(|i| venv_python(paths, i.variant).exists());
     let choice = choose_variant(&detect_platform());
     let download = installed
         .as_ref()
@@ -756,12 +762,61 @@ mod tests {
     fn job_spec_carries_the_size_cap() {
         let dir = tempfile::tempdir().unwrap();
         let p = paths(dir.path());
+        fake_python(&p, Variant::MacArm64);
         let spec = job_spec(&p, Variant::MacArm64, "j".into(), serde_json::Map::new()).unwrap();
         let file: serde_json::Value =
             serde_json::from_slice(&fs::read(p.resources.join("engine/safeload.json")).unwrap())
                 .unwrap();
         assert_eq!(spec.start["max_bytes"], file["max_bytes"]);
         assert_eq!(spec.start["max_bytes"], 805_306_368);
+    }
+
+    /// A venv whose python runs (a plain file stands in for the interpreter).
+    fn fake_python(p: &Paths, v: Variant) {
+        let py = venv_python(p, v);
+        fs::create_dir_all(py.parent().unwrap()).unwrap();
+        fs::write(py, "").unwrap();
+    }
+
+    /// H20: the record stays but the managed Python is gone, so the venv's python link dangles.
+    #[cfg(unix)]
+    fn broken_engine(p: &Paths, conn: &Connection) {
+        let py = venv_python(p, Variant::MacArm64);
+        fs::create_dir_all(py.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(p.engine().join("python/cpython/bin/python3.13"), &py).unwrap();
+        let s = |x: &str| x.to_string();
+        let rec = Installed {
+            variant: Variant::MacArm64,
+            lock_sha256: s("x"),
+            device: s("mps"),
+            python: s("3.13.14"),
+            python_full: s("3.13.14"),
+            torch: s("t"),
+            ultralytics: s("u"),
+            gpu: None,
+        };
+        let json = serde_json::to_string(&rec).unwrap();
+        settings::repository::set(conn, INSTALLED_KEY, &json).unwrap();
+        assert!(installed(conn).unwrap().is_some());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn engine_without_python_reads_as_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = paths(dir.path());
+        let conn = crate::shared::db::open_in_memory().unwrap();
+        broken_engine(&p, &conn);
+        assert!(status(&p, &conn, false).unwrap().installed.is_none());
+        let got = job_spec(&p, Variant::MacArm64, "j".into(), serde_json::Map::new());
+        assert!(
+            matches!(got, Err(AppError::EngineMissing)),
+            "{:?}",
+            got.err()
+        );
+        fs::remove_file(venv_python(&p, Variant::MacArm64)).unwrap();
+        fake_python(&p, Variant::MacArm64);
+        assert!(status(&p, &conn, false).unwrap().installed.is_some());
     }
 
     #[test]
