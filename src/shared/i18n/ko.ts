@@ -664,6 +664,7 @@ export const ko: Dict = {
       ] as [string, string][],
       noBoxes: "박스가 없습니다. 물체가 있으면 B로 그리세요.",
       needClass: "클래스를 만들어야 그릴 수 있습니다",
+      cannotEdit: "이미지를 열 수 없어 라벨을 보거나 고칠 수 없습니다.",
       newClass: "새 클래스…",
       review: "검수",
       auto: "오토라벨",

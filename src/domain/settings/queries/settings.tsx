@@ -156,12 +156,18 @@ export function useAutostartUpdate({
 }
 
 /** An on/off preference (UI-61) and its setter. */
+export const flagKey = (flag: Flag) => ["settings", "flag", flag];
+
 export function useFlag(flag: Flag) {
   const queryClient = useQueryClient();
-  const key = ["settings", "flag", flag];
+  const key = flagKey(flag);
   const { data } = useQuery<boolean>({
     queryKey: key,
     queryFn: () => getFlag(flag),
+    // Only this window's setter changes a flag, so the read never goes stale or drops out of the
+    // cache: a dropped panel flag would read as on for a frame (H19f).
+    staleTime: Infinity,
+    gcTime: Infinity,
   });
   const { mutate, isPending } = useMutation<boolean, AppError, boolean>({
     mutationKey: [...key, "update"],

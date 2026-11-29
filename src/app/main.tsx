@@ -1,10 +1,16 @@
 import { StrictMode } from "react";
 
 import App from "@/app/App";
-import { getLocale, getTheme } from "@/domain/settings/apis/settings";
+import {
+  type Flag,
+  getFlag,
+  getLocale,
+  getTheme,
+} from "@/domain/settings/apis/settings";
 import {
   LOCALE_QUERY_KEY,
   THEME_QUERY_KEY,
+  flagKey,
 } from "@/domain/settings/queries/settings";
 import RQProvider, {
   queryClient,
@@ -55,6 +61,29 @@ const [theme, locale] = await Promise.all([
 queryClient.setQueryData(THEME_QUERY_KEY, theme);
 queryClient.setQueryData(LOCALE_QUERY_KEY, locale);
 applyTheme(theme);
+
+// The side panels' open state too, so a panel the person closed never shows for a frame (H19f).
+// A read that fails stays unseeded and the screen reads it as usual.
+if (win.label !== "settings") {
+  // A seeded flag no screen has read yet must not drop out after gcTime either.
+  queryClient.setQueryDefaults(["settings", "flag"], {
+    staleTime: Infinity,
+    gcTime: Infinity,
+  });
+  const panels: Flag[] = [
+    "inspectorImages",
+    "inspectorLabeling",
+    "inspectorSet",
+  ];
+  await Promise.all(
+    panels.map((f) =>
+      getFlag(f).then(
+        (on) => queryClient.setQueryData(flagKey(f), on),
+        () => {},
+      ),
+    ),
+  );
+}
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

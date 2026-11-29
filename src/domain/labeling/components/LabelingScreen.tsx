@@ -641,7 +641,11 @@ export default function LabelingScreen({
           <aside className={styles.panel}>
             {/* D3-18: the panel stays while the next image loads, with a placeholder inside. */}
             {!canEdit ? (
-              !ready && (
+              ready ? (
+                <div className={styles.lempty}>
+                  <p>{d.cannotEdit}</p>
+                </div>
+              ) : (
                 <div className={styles.panelLoading} aria-hidden="true">
                   <Skeleton width="60%" />
                   <Skeleton />

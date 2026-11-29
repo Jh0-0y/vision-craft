@@ -682,6 +682,8 @@ export const en = {
       ] as [string, string][],
       noBoxes: "No boxes. If there is an object, draw it with B.",
       needClass: "Make a class to draw boxes",
+      cannotEdit:
+        "The image won't open, so its labels can't be shown or edited.",
       newClass: "New Class…",
       review: "Review",
       auto: "Auto-label",
