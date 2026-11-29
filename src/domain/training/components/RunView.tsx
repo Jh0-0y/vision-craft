@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { useQuery } from "@tanstack/react-query";
 
@@ -682,6 +682,20 @@ function Plots({
   const r = t.runs;
   const { plots, isLoading } = useRunPlots(session, id, live);
   const [open, setOpen] = useState<number | null>(null);
+  const shown = open !== null;
+  // ← → page through wherever focus is in the sheet (it starts on Close).
+  useEffect(() => {
+    if (!shown) return;
+    const onKey = (e: KeyboardEvent) => {
+      const d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+      if (d)
+        setOpen((i) =>
+          i === null ? i : (i + d + plots.length) % plots.length,
+        );
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [shown, plots.length]);
   if (isLoading) return <Skeleton width={240} />;
   if (plots.length === 0)
     return <EmptyState icon="image-off" title={r.noPlots} />;
@@ -707,10 +721,10 @@ function Plots({
       </div>
       {open !== null && (
         <Dialog
-          width={720}
+          size="lg"
           title={plots[open]}
-          description={r.plotOf(open + 1, plots.length)}
           onClose={() => setOpen(null)}
+          status={{ text: r.plotStatus(open + 1, plots.length) }}
           footer={
             <>
               <Button icon="chevron-left" onClick={() => go(-1)}>
@@ -725,14 +739,7 @@ function Plots({
             </>
           }
         >
-          <div
-            className={styles.pview}
-            tabIndex={-1}
-            onKeyDown={(e) => {
-              if (e.key === "ArrowLeft") go(-1);
-              if (e.key === "ArrowRight") go(1);
-            }}
-          >
+          <div className={styles.pview}>
             <PlotImg session={session} id={id} name={plots[open]} />
           </div>
         </Dialog>

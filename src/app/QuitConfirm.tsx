@@ -7,6 +7,7 @@ import {
 import call from "@/shared/api";
 import Button from "@/shared/components/ui/Button";
 import Dialog from "@/shared/components/ui/Dialog";
+import { Conseq } from "@/shared/components/ui/DialogParts";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 import { QUIT_AT_START, type QuitAt, quitAt } from "@/utils/trainingRun";
 
@@ -45,15 +46,9 @@ export default function QuitConfirm() {
 
   return (
     <Dialog
-      kind="alert"
-      title={other ? other.title : t.quit.title}
-      description={
-        other
-          ? other.text
-          : at.done !== null
-            ? t.quit.withCheckpoint(at.epoch, at.done + 1)
-            : t.quit.noCheckpoint
-      }
+      size="alert"
+      title={other ? other.title : t.quit.askTitle}
+      busy={stopping}
       onClose={() => !stopping && setAsking(null)}
       footer={
         <>
@@ -62,16 +57,29 @@ export default function QuitConfirm() {
           </Button>
           <Button
             variant="destructive"
-            disabled={stopping}
+            busy={stopping}
             onClick={() => {
               setStopping(true);
               void call("quit_after_stop");
             }}
           >
-            {stopping ? t.quit.stopping : t.quit.confirm}
+            {stopping ? t.quit.stoppingNow : t.quit.stopQuit}
           </Button>
         </>
       }
-    />
+    >
+      <Conseq
+        rows={[
+          other
+            ? { icon: "check-circle", text: other.text }
+            : at.done !== null
+              ? {
+                  icon: "check-circle",
+                  text: t.quit.keepLine(at.done, at.done + 1),
+                }
+              : { icon: "info", text: t.quit.noneLine },
+        ]}
+      />
+    </Dialog>
   );
 }

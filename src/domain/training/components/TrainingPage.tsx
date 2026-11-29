@@ -1,8 +1,13 @@
 import { useState } from "react";
 
+import {
+  EngineNeedDialog,
+  EngineUpdateDialog,
+} from "@/domain/engine/components/EngineDialogs";
 import AgainSheet, {
   type Again,
 } from "@/domain/training/components/AgainSheet";
+import GpuBusyDialog from "@/domain/training/components/GpuBusyDialog";
 import RunView from "@/domain/training/components/RunView";
 import StartSheet from "@/domain/training/components/StartSheet";
 import styles from "@/domain/training/components/Runs.module.css";
@@ -35,6 +40,7 @@ import type { AppError } from "@/shared/api/common.dto";
 import Button from "@/shared/components/ui/Button";
 import { Badge } from "@/shared/components/ui/Chip";
 import Dialog from "@/shared/components/ui/Dialog";
+import { Conseq } from "@/shared/components/ui/DialogParts";
 import {
   EmptyState,
   ProgressBar,
@@ -48,6 +54,7 @@ import { errorMessage } from "@/utils/errorMessage";
 import {
   type BusyJob,
   type RunChip,
+  gpuHolder,
   progressOf,
   runChip,
   runNumbers,
@@ -503,23 +510,16 @@ export default function TrainingPage({
     );
   }
 
-  const busyText = autolabel.running
-    ? r.busyAutolabel(
-        autolabel.live?.tally.done ?? 0,
-        autolabel.live?.total ?? 0,
-      )
-    : running
-      ? r.busyRun(
-          nameOf(running.id),
-          progress?.runId === running.id && progress.epoch
-            ? progress.epoch
-            : (running.checkpointEpoch ?? 0) + 1,
-          running.epochs,
-          // Same as the stop confirm: what a stop keeps is the checkpoint.
-          running.checkpointEpoch,
-        )
-      : r.busyOther;
-  const canStopOther = autolabel.running || !!running;
+  const holder = gpuHolder(
+    autolabel.running
+      ? {
+          done: autolabel.live?.tally.done ?? 0,
+          total: autolabel.live?.total ?? 0,
+        }
+      : null,
+    running,
+    progress,
+  );
 
   return (
     <div className={sets.page}>
@@ -564,21 +564,17 @@ export default function TrainingPage({
         />
       )}
       {engineAsk && (
-        <Dialog
-          kind="alert"
-          title={r.engineTitle}
-          description={r.engineText(engineSize)}
+        <EngineNeedDialog
+          lead={r.engineLead}
+          size={engineSize}
+          onView={onViewComponents}
           onClose={closeEngine}
           footer={
             <>
               <Button onClick={closeEngine}>{r.cancel}</Button>
-              <Button onClick={onViewComponents}>
-                {t.trainingSets.sheet.viewComponents}
-              </Button>
               <Button
                 variant="primary"
-                icon="cpu"
-                autoFocus
+                icon="download"
                 onClick={() => {
                   const then = engineAsk;
                   closeEngine();
@@ -592,74 +588,34 @@ export default function TrainingPage({
         />
       )}
       {updateAsk && !engineAsk && (
-        <Dialog
-          kind="alert"
-          title={r.updateTitle}
-          description={`${t.install.updateNote} ${t.install.updateCancelNote}`}
-          onClose={closeEngine}
-          footer={
-            <>
-              <Button onClick={closeEngine}>{r.later}</Button>
-              <Button
-                variant="primary"
-                icon="download"
-                autoFocus
-                onClick={() => {
-                  const then = updateAsk;
-                  closeEngine();
-                  onGetEngine(then);
-                }}
-              >
-                {r.updateNow(engineSize)}
-              </Button>
-            </>
-          }
+        <EngineUpdateDialog
+          size={engineSize}
+          onLater={closeEngine}
+          onUpdate={() => {
+            const then = updateAsk;
+            closeEngine();
+            onGetEngine(then);
+          }}
         />
       )}
       {askBusy && (
-        <Dialog
-          kind="alert"
-          title={r.busyTitle}
-          description={busyText}
-          onClose={() => !freeing && setAskBusy(null)}
-          footer={
-            <>
-              <Button
-                autoFocus
-                disabled={freeing}
-                onClick={() => setAskBusy(null)}
-              >
-                {r.cancel}
-              </Button>
-              {canStopOther && (
-                <Button
-                  variant="primary"
-                  disabled={freeing}
-                  onClick={() => void stopAndStart(askBusy)}
-                >
-                  {autolabel.running
-                    ? r.stopAutolabelStart
-                    : r.stopRunStart(nameOf(running!.id))}
-                </Button>
-              )}
-            </>
-          }
+        <GpuBusyDialog
+          holder={holder}
+          runName={nameOf}
+          freeing={freeing}
+          onCancel={() => !freeing && setAskBusy(null)}
+          onStop={() => void stopAndStart(askBusy)}
         />
       )}
       {askStop && current && (
         <Dialog
-          kind="alert"
+          size="alert"
           title={r.stopTitle}
-          description={
-            current.checkpointEpoch !== null
-              ? r.stopKept(current.checkpointEpoch)
-              : r.stopNone
-          }
           onClose={() => setAskStop(false)}
           footer={
             <>
-              <Button autoFocus onClick={() => setAskStop(false)}>
-                {r.keepGoing}
+              <Button onClick={() => setAskStop(false)}>
+                {r.keepTraining}
               </Button>
               <Button
                 variant="destructive"
@@ -672,7 +628,18 @@ export default function TrainingPage({
               </Button>
             </>
           }
-        />
+        >
+          <Conseq
+            rows={[
+              current.checkpointEpoch !== null
+                ? {
+                    icon: "check-circle",
+                    text: r.stopKeptLine(current.checkpointEpoch),
+                  }
+                : { icon: "info", text: r.stopNoneLine },
+            ]}
+          />
+        </Dialog>
       )}
     </div>
   );

@@ -9,6 +9,7 @@ import {
 } from "@/domain/dataset/queries/dataset";
 import Button from "@/shared/components/ui/Button";
 import Dialog from "@/shared/components/ui/Dialog";
+import { Group, Row } from "@/shared/components/ui/DialogParts";
 import { ProgressBar } from "@/shared/components/ui/Feedback";
 import useNotifyOnce from "@/shared/hooks/useNotifyOnce";
 import type { Dict } from "@/shared/i18n";
@@ -50,7 +51,9 @@ export default function ImportBar({
       .join("\n");
     return (
       <Dialog
+        size="sm"
         title={im.rejectsTitle(rejects.length)}
+        description={im.rejectsLead}
         onClose={() => setRejects(null)}
         footer={
           <>
@@ -70,15 +73,14 @@ export default function ImportBar({
           </>
         }
       >
-        <ul className={styles.rejects}>
-          {rejects.map((r, i) => (
-            // Names can repeat (two folders); the order is the key.
-            <li key={i}>
-              <b>{r.name}</b>
-              <span>{t.datasets.rejects[r.code]}</span>
-            </li>
-          ))}
-        </ul>
+        <Group>
+          <div className={styles.rejects}>
+            {rejects.map((r, i) => (
+              // Names can repeat (two folders); the order is the key.
+              <Row key={i} label={r.name} help={t.datasets.rejects[r.code]} />
+            ))}
+          </div>
+        </Group>
       </Dialog>
     );
   }

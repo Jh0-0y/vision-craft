@@ -7,13 +7,14 @@ import {
   useProjectLocation,
 } from "@/domain/workspace/queries/workspace";
 import { setJustMade } from "@/domain/workspace/store/justMade";
-import ErrorAlert from "@/shared/components/error/ErrorAlert";
 import Button from "@/shared/components/ui/Button";
 import Dialog from "@/shared/components/ui/Dialog";
-import { Field, TextInput } from "@/shared/components/ui/Field";
+import { Band, Group, Row } from "@/shared/components/ui/DialogParts";
+import { TextInput } from "@/shared/components/ui/Field";
 import Segmented from "@/shared/components/ui/Segmented";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 import { useStore } from "@/shared/store/rootStore";
+import { errorMessage } from "@/utils/errorMessage";
 
 /** UI-05: makes `<Location>/<Name>` and opens it. With YOLO Folder the new project's first
  * screen opens the labeled-data import (ADR-012 decision 5). */
@@ -23,6 +24,7 @@ export default function NewProjectSheet({
 }: Readonly<{ yolo: boolean; onClose: () => void }>) {
   // hooks
   const { t } = useI18n();
+  const error = useStore((s) => s.error);
   const dismissError = useStore((s) => s.dismissError);
   // A failure shown in the sheet goes with it.
   const onClose = () => {
@@ -56,11 +58,17 @@ export default function NewProjectSheet({
 
   return (
     <Dialog
+      size="md"
       title={p.sheetTitle}
+      description={p.lead}
       onClose={onClose}
+      busy={isLoading}
+      status={error ? { text: p.createFailed, tone: "danger" } : null}
       footer={
         <>
-          <Button onClick={onClose}>{p.cancel}</Button>
+          <Button disabled={isLoading} onClick={onClose}>
+            {p.cancel}
+          </Button>
           <Button
             variant="primary"
             disabled={!ready}
@@ -72,20 +80,32 @@ export default function NewProjectSheet({
         </>
       }
     >
-      <ErrorAlert />
-      <Field label={p.name}>
-        <TextInput
-          value={name}
-          maxLength={100}
-          autoFocus
-          onChange={(e) => setName(e.target.value)}
-        />
-      </Field>
-      <Field
-        label={p.location}
-        help={
-          <>
-            {location ? (
+      {error && (
+        <Band
+          tone="danger"
+          title={p.createFailTitle}
+          action={
+            <Button variant="plain" onClick={dismissError}>
+              {t.errors.dismiss}
+            </Button>
+          }
+        >
+          {errorMessage(error, t.errors)}
+        </Band>
+      )}
+      <Group title={p.projectGroup}>
+        <Row label={p.name}>
+          <TextInput
+            aria-label={p.name}
+            value={name}
+            maxLength={100}
+            onChange={(e) => setName(e.target.value)}
+          />
+        </Row>
+        <Row
+          label={p.location}
+          help={
+            location ? (
               <>
                 {p.willMake}{" "}
                 <span className={styles.pathLine} data-selectable>
@@ -96,43 +116,44 @@ export default function NewProjectSheet({
               </>
             ) : (
               p.pickLocation
-            )}
-            <br />
-            {p.syncNote}
-          </>
-        }
-      >
-        <div className={styles.location}>
-          <TextInput
-            icon="folder"
-            value={location}
-            placeholder={p.noLocation}
-            readOnly
+            )
+          }
+        >
+          <div className={styles.location}>
+            <TextInput
+              icon="folder"
+              aria-label={p.location}
+              value={location}
+              placeholder={p.noLocation}
+              readOnly
+            />
+            <Button
+              busy={isPicking}
+              onClick={() =>
+                pickLocation(undefined, {
+                  onSuccess: (l) => l && setPicked(l),
+                })
+              }
+            >
+              {p.choose}
+            </Button>
+          </div>
+        </Row>
+      </Group>
+      <Band tone="neutral">{p.syncNote}</Band>
+      <Group title={p.startWith}>
+        <Row label={p.startWay} help={p.yoloHelp}>
+          <Segmented
+            label={p.startWith}
+            value={start}
+            options={[
+              { value: "empty", label: p.startEmpty },
+              { value: "yolo", label: p.startYolo },
+            ]}
+            onChange={setStart}
           />
-          <Button
-            busy={isPicking}
-            onClick={() =>
-              pickLocation(undefined, { onSuccess: (l) => l && setPicked(l) })
-            }
-          >
-            {p.choose}
-          </Button>
-        </div>
-      </Field>
-      <Field
-        label={p.startWith}
-        help={start === "yolo" ? p.yoloHelp : undefined}
-      >
-        <Segmented
-          label={p.startWith}
-          value={start}
-          options={[
-            { value: "empty", label: p.startEmpty },
-            { value: "yolo", label: p.startYolo },
-          ]}
-          onChange={setStart}
-        />
-      </Field>
+        </Row>
+      </Group>
     </Dialog>
   );
 }

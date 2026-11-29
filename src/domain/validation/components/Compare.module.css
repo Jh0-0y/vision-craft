@@ -148,8 +148,8 @@
 
 .ovleg {
   display: inline-flex;
+  flex-wrap: wrap;
   gap: var(--space-3);
-  margin-left: var(--space-3);
   color: var(--text-muted);
   font-size: var(--type-caption-size);
   font-weight: var(--fw-regular);
@@ -177,4 +177,14 @@
 .ovleg i.da,
 .box.da {
   border-style: dashed;
+}
+
+/* D3-13: FP and FN under the title. */
+.fp {
+  color: var(--danger);
+  font-weight: var(--fw-semibold);
+}
+.fn {
+  color: var(--warning);
+  font-weight: var(--fw-semibold);
 }

@@ -15,6 +15,7 @@ import styles from "@/domain/validation/components/Compare.module.css";
 import Button from "@/shared/components/ui/Button";
 import { Badge } from "@/shared/components/ui/Chip";
 import Dialog from "@/shared/components/ui/Dialog";
+import { Band } from "@/shared/components/ui/DialogParts";
 import { EmptyState } from "@/shared/components/ui/Feedback";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 import { mediaUrl } from "@/utils/media";
@@ -129,6 +130,8 @@ export default function CompareDetail({
               (k) => k.name.toLowerCase() === nameOf(cls).toLowerCase(),
             )?.color
           }
+          at={open + 1}
+          total={wrong.length}
           onPrev={open > 0 ? () => setOpen(open - 1) : undefined}
           onNext={open < wrong.length - 1 ? () => setOpen(open + 1) : undefined}
           onOpenImage={onOpenImage}
@@ -242,6 +245,8 @@ function Overlay({
   image,
   nameOf,
   colorOf,
+  at,
+  total,
   onPrev,
   onNext,
   onOpenImage,
@@ -249,6 +254,8 @@ function Overlay({
 }: Readonly<{
   session: string;
   image: WrongImage;
+  at: number;
+  total: number;
   nameOf: (cls: number) => string;
   colorOf: (cls: number) => number | undefined;
   onPrev?: () => void;
@@ -286,41 +293,42 @@ function Overlay({
   const pct = (v: number, of: number) => `${(v / of) * 100}%`;
   return (
     <Dialog
-      width="var(--sheet-width-wide)"
-      title={
-        <span className={styles.otitle}>
-          {image.name}
-          <Badge tone="neutral">{badge(image)}</Badge>
-          <span className={styles.ovleg}>
-            <span>
-              <i />
-              {dt.truth}
-            </span>
-            <span>
-              <i className={styles.da} />
-              {dt.predicted}
-            </span>
+      size="lg"
+      title={image.name}
+      description={
+        <span className={styles.ovleg}>
+          {image.fp > 0 && <b className={styles.fp}>FP {image.fp}</b>}
+          {image.fn > 0 && <b className={styles.fn}>FN {image.fn}</b>}
+          <span>
+            <i />
+            {dt.truth}
+          </span>
+          <span>
+            <i className={styles.da} />
+            {dt.predicted}
           </span>
         </span>
       }
       onClose={onClose}
+      status={{ text: t.runs.plotOf(at, total) }}
       footer={
         <>
           <Button
-            variant="plain"
             icon="chevron-left"
             aria-label={dt.prev}
             disabled={!onPrev}
             onClick={onPrev}
-          />
+          >
+            {t.runs.prev}
+          </Button>
           <Button
-            variant="plain"
             icon="chevron-right"
             aria-label={dt.next}
             disabled={!onNext}
             onClick={onNext}
-          />
-          <span className={sets.sp} />
+          >
+            {t.runs.next}
+          </Button>
           <Button onClick={onClose}>{dt.close}</Button>
           <Button
             variant="primary"
@@ -360,7 +368,7 @@ function Overlay({
           })}
         </Pic>
       ) : (
-        <p className={runs.muted}>{dt.imageGone}</p>
+        <Band tone="neutral">{dt.imageGone}</Band>
       )}
       {image.boxes.length === 0 && image.fp + image.fn > 0 && (
         <p className={runs.muted}>{dt.boxesDropped}</p>

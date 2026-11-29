@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import type { EngineStatus } from "@/domain/engine/apis/engine.dto";
+import { EngineNeedDialog } from "@/domain/engine/components/EngineDialogs";
 import styles from "@/domain/engine/components/EngineBanners.module.css";
 import Button, { IconButton } from "@/shared/components/ui/Button";
 import Dialog from "@/shared/components/ui/Dialog";
@@ -104,12 +105,13 @@ export function EngineMissingDialog({
   const { t } = useI18n();
 
   return (
-    <Dialog
-      kind="alert"
-      title={t.install.missingTitle}
-      description={
-        reason === "data" ? t.install.missingData : t.install.missingTrain
+    <EngineNeedDialog
+      lead={
+        reason === "data"
+          ? t.install.missingLeadData
+          : t.install.missingLeadTrain
       }
+      size=""
       onClose={onClose}
       footer={
         <>

@@ -317,8 +317,8 @@ export default function DatasetsScreen({
     runName: (id) => t.runs.runName(numbers.get(id) ?? 0),
     onGetEngine: (then) => {
       afterEngineSet.current = then;
-      engineInstall.install(engine?.installed?.variant);
-      toast({ tone: "info", title: t.autolabel.engineGetting });
+      if (engineInstall.install(engine?.installed?.variant))
+        toast({ tone: "info", title: t.autolabel.engineGetting });
     },
     onViewComponents: () => void openSettings("components"),
   };
@@ -728,8 +728,8 @@ export default function DatasetsScreen({
               onGetWeights={downloads.download}
               onGetEngine={(then) => {
                 afterEngineSet.current = then;
-                engineInstall.install(engine?.installed?.variant);
-                toast({ tone: "info", title: t.autolabel.engineGetting });
+                if (engineInstall.install(engine?.installed?.variant))
+                  toast({ tone: "info", title: t.autolabel.engineGetting });
               }}
               onViewComponents={() => void openSettings("components")}
               onOpenSets={() => setTab("sets")}
@@ -801,8 +801,8 @@ export default function DatasetsScreen({
               }
               onGetEngine={(then) => {
                 afterEngineSet.current = then;
-                engineInstall.install(engine?.installed?.variant);
-                toast({ tone: "info", title: t.autolabel.engineGetting });
+                if (engineInstall.install(engine?.installed?.variant))
+                  toast({ tone: "info", title: t.autolabel.engineGetting });
               }}
               onViewComponents={() => void openSettings("components")}
               onNeedEngine={() => setMissing("data")}

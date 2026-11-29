@@ -569,7 +569,6 @@ export default function TrainingSetsPage({
           <DeleteConseq
             gone={[ts.deleteFilesGone(formatBytes(confirm.item.bytes))]}
             keep={[ts.deleteFilesKeep]}
-            note={t.dialog.cantUndo}
           />
         </Dialog>
       )}

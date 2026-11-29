@@ -14,8 +14,9 @@ import type { SetItem } from "@/domain/training/apis/training.dto";
 import Button from "@/shared/components/ui/Button";
 import { Chip } from "@/shared/components/ui/Chip";
 import Dialog from "@/shared/components/ui/Dialog";
+import { Group, Row } from "@/shared/components/ui/DialogParts";
 import { ProgressBar } from "@/shared/components/ui/Feedback";
-import { Field, Select, Switch } from "@/shared/components/ui/Field";
+import { Select, Switch } from "@/shared/components/ui/Field";
 import Icon from "@/shared/components/ui/Icon";
 import Segmented from "@/shared/components/ui/Segmented";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
@@ -118,41 +119,31 @@ export default function ExportSheet({
 
   return (
     <Dialog
+      size="md"
       title={e.title}
+      description={e.lead}
       onClose={close}
+      status={
+        ex.isExporting
+          ? { text: e.writingShort }
+          : noSpace
+            ? { text: e.noSpace(size), tone: "danger" }
+            : summary
+              ? {
+                  text:
+                    kind === "set" && split
+                      ? e.countSplit(summary.train, summary.val, size)
+                      : e.count(summary.images, size),
+                }
+              : null
+      }
       footer={
         <>
-          {ex.isExporting ? (
-            <span className={`${styles.grow} ${styles.exportProgress}`}>
-              <ProgressBar
-                value={ex.progress?.done ?? 0}
-                max={ex.progress?.total ?? 0}
-                label={e.title}
-              />
-              <span className={styles.muted}>
-                {e.writing(
-                  ex.progress?.done ?? 0,
-                  ex.progress?.total ?? summary?.images ?? 0,
-                )}
-              </span>
-            </span>
-          ) : noSpace ? (
-            <span className={`${styles.grow} ${styles.exportErr}`} role="alert">
-              <Icon name="alert-circle" size="sm" />
-              {e.noSpace(size)}
-            </span>
-          ) : (
-            <span className={`${styles.grow} ${styles.muted}`}>
-              {summary &&
-                (kind === "set" && split
-                  ? e.countSplit(summary.train, summary.val, size)
-                  : e.count(summary.images, size))}
-            </span>
-          )}
           <Button onClick={close}>{e.cancel}</Button>
           <Button
             variant="primary"
-            disabled={!spec || !summary?.images || ex.isExporting}
+            busy={ex.isExporting}
+            disabled={!spec || !summary?.images}
             onClick={start}
           >
             {e.export}
@@ -160,8 +151,8 @@ export default function ExportSheet({
         </>
       }
     >
-      <Field label={e.images} group>
-        <span className={styles.exportScope}>
+      <Group title={e.what}>
+        <Row label={e.images} wide>
           <Segmented<Kind>
             label={e.images}
             value={kind}
@@ -180,7 +171,9 @@ export default function ExportSheet({
               { value: "set", label: e.set, disabled: sets.length === 0 },
             ]}
           />
-          {kind === "set" && (
+        </Row>
+        {kind === "set" && (
+          <Row label={e.set}>
             <Select
               aria-label={e.set}
               value={setId}
@@ -195,59 +188,80 @@ export default function ExportSheet({
                 </option>
               ))}
             </Select>
-          )}
-        </span>
-      </Field>
-      <Field
-        label={e.classes}
-        group
-        help={classIds.length > 0 ? e.classesHelp : undefined}
-        error={classIds.length === 0 ? e.noClass : undefined}
-      >
-        <span className={styles.exportChips}>
-          {shown.map((c) => {
-            const on = !off.has(c.id);
-            return (
-              <Chip
-                key={c.id}
-                pressed={on}
-                onClick={() => {
-                  const next = new Set(off);
-                  if (on) next.add(c.id);
-                  else next.delete(c.id);
-                  setOff(next);
-                }}
-              >
-                {on ? (
-                  <Icon name="check" size="sm" />
-                ) : (
-                  <span className={styles.exportDot} style={swatch(c.color)} />
-                )}
-                {c.name}
-              </Chip>
-            );
-          })}
-        </span>
-      </Field>
-      <Field label={e.format} group>
-        <Segmented<ExportFormat>
-          label={e.format}
-          value={format}
-          onChange={setFormat}
-          options={[
-            { value: "zip", label: e.zip },
-            { value: "folder", label: e.folder },
-          ]}
-        />
-      </Field>
-      <Field label="" group help={kind === "set" ? undefined : e.splitHelp}>
-        <Switch
-          label={e.split}
-          checked={kind === "set" && split}
-          disabled={kind !== "set"}
-          onChange={setSplit}
-        />
-      </Field>
+          </Row>
+        )}
+        <Row
+          label={e.classes}
+          wide
+          help={classIds.length > 0 ? e.classesHelp : undefined}
+          error={classIds.length === 0 ? e.noClass : undefined}
+        >
+          <span className={styles.exportChips}>
+            {shown.map((c) => {
+              const on = !off.has(c.id);
+              return (
+                <Chip
+                  key={c.id}
+                  pressed={on}
+                  onClick={() => {
+                    const next = new Set(off);
+                    if (on) next.add(c.id);
+                    else next.delete(c.id);
+                    setOff(next);
+                  }}
+                >
+                  {on ? (
+                    <Icon name="check" size="sm" />
+                  ) : (
+                    <span
+                      className={styles.exportDot}
+                      style={swatch(c.color)}
+                    />
+                  )}
+                  {c.name}
+                </Chip>
+              );
+            })}
+          </span>
+        </Row>
+      </Group>
+      <Group title={e.how}>
+        <Row label={e.format}>
+          <Segmented<ExportFormat>
+            label={e.format}
+            value={format}
+            onChange={setFormat}
+            options={[
+              { value: "zip", label: e.zip },
+              { value: "folder", label: e.folder },
+            ]}
+          />
+        </Row>
+        <Row label={e.split} help={kind === "set" ? undefined : e.splitHelp}>
+          <Switch
+            aria-label={e.split}
+            label={null}
+            checked={kind === "set" && split}
+            disabled={kind !== "set"}
+            onChange={setSplit}
+          />
+        </Row>
+      </Group>
+      {ex.isExporting && (
+        <div className={styles.exportProgress}>
+          <ProgressBar
+            value={ex.progress?.done ?? 0}
+            max={ex.progress?.total ?? 0}
+            label={e.title}
+          />
+          <span className={styles.muted}>
+            {e.writing(
+              ex.progress?.done ?? 0,
+              ex.progress?.total ?? summary?.images ?? 0,
+            )}
+          </span>
+        </div>
+      )}
     </Dialog>
   );
 }

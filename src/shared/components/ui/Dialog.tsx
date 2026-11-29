@@ -10,10 +10,10 @@ export type DialogSize = "alert" | "sm" | "md" | "lg";
 /**
  * Modal sheet (drops from under the toolbar) or alert (centered, small, app icon on top).
  * Native `<dialog>` gives the focus trap, inert background and Esc.
- * Enter presses the last footer button, unless it is the red destructive one.
+ * Enter presses the last footer button, unless it is the red destructive one (framed: only a primary one).
  * `size` turns on the D3 frame (four widths, head rule, footer status, Windows button order,
  * first focus, ⌘., focus back to the opener); a dialog without it keeps the older look
- * until H19b~e moves it over.
+ * until H19d~e moves it over.
  */
 export default function Dialog({
   kind = "sheet",
@@ -70,11 +70,16 @@ export default function Dialog({
       const field = d.querySelector<HTMLElement>(
         "[data-dialog-body] :is(input, select, textarea):not(:disabled)",
       );
+      const main =
+        last && !last.disabled && last.classList.contains(btn.primary)
+          ? last
+          : undefined;
+      // A sheet without a field (a list, a picture) starts on its main button, like an alert.
       const first = alert
         ? last?.disabled || last?.classList.contains(btn.destructive)
           ? buttons[0]
           : last
-        : field;
+        : (field ?? main);
       const keep =
         !alert && document.activeElement?.matches("input, select, textarea");
       if (first && !keep) first.focus();
@@ -137,7 +142,9 @@ export default function Dialog({
         if (
           !target ||
           target.disabled ||
-          target.classList.contains(btn.destructive)
+          target.classList.contains(btn.destructive) ||
+          // D3: Enter is the main button; a framed dialog whose last button is not one (Cancel alone) ignores it.
+          (framed && !target.classList.contains(btn.primary))
         ) {
           return;
         }

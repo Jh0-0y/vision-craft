@@ -108,3 +108,12 @@
   flex: 1;
   font-size: var(--type-caption-size);
 }
+
+/* D3-12: what to do next, numbered. */
+.todoList {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding-left: var(--space-5);
+  white-space: normal;
+}

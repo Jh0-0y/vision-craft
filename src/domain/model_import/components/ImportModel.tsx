@@ -14,7 +14,14 @@ import {
 import type { AppError } from "@/shared/api/common.dto";
 import Button from "@/shared/components/ui/Button";
 import Dialog from "@/shared/components/ui/Dialog";
-import { Field, TextInput } from "@/shared/components/ui/Field";
+import {
+  Band,
+  Group,
+  Inset,
+  Kv,
+  Row,
+} from "@/shared/components/ui/DialogParts";
+import { TextInput } from "@/shared/components/ui/Field";
 import Icon from "@/shared/components/ui/Icon";
 import Term from "@/shared/components/ui/Term";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
@@ -110,14 +117,15 @@ export default function ImportModel({
     };
     dialog = (
       <Dialog
-        width={520}
+        size="sm"
         title={mp.importTitle}
+        description={mp.importLead}
         onClose={cancel}
+        status={
+          clash ? { text: mp.fix(1), tone: "danger" } : { text: mp.importNote }
+        }
         footer={
           <>
-            <span className={`${sets.muted} ${styles.footNote}`}>
-              {mp.importNote}
-            </span>
             <Button onClick={cancel}>{mp.cancel}</Button>
             <Button variant="primary" disabled={off} onClick={importIt}>
               {mp.importBtn}
@@ -125,39 +133,50 @@ export default function ImportModel({
           </>
         }
       >
-        <dl className={styles.kv}>
-          <dt>{tm.file}</dt>
-          <dd>
-            <Icon name="file" size="sm" />{" "}
-            <span className={styles.fname}>{m.originalName}</span>
-            {m.bytes !== null && (
-              <span className={sets.muted}> · {formatBytes(m.bytes)}</span>
-            )}
-          </dd>
-          <dt>{mp.task}</dt>
-          <dd>
-            <span className={styles.ok}>
-              Detect <Icon name="check-circle" size="sm" />
-            </span>
-          </dd>
-          <dt>{tm.classes}</dt>
-          <dd className={styles.mono}>{m.classes.join(", ")}</dd>
-          <dt>
-            <Term id="imageSize" />
-          </dt>
-          <dd className={sets.num}>{m.imgsz}px</dd>
-        </dl>
-        <Field label={tm.model} error={clash ? mp.taken : undefined}>
-          <TextInput
-            aria-label={mp.nameLabel}
-            aria-invalid={clash || undefined}
-            value={value}
-            // The attribute, not React's autoFocus: showModal() focuses it (else the first Term).
-            ref={(el) => el?.setAttribute("autofocus", "")}
-            onFocus={(e) => e.currentTarget.select()}
-            onChange={(e) => setName(e.target.value)}
-          />
-        </Field>
+        <Group title={tm.file}>
+          <Inset>
+            <Kv
+              rows={[
+                [
+                  tm.file,
+                  <span key="f">
+                    <span className={styles.fname}>{m.originalName}</span>
+                    {m.bytes !== null && (
+                      <span className={sets.muted}>
+                        {" "}
+                        · {formatBytes(m.bytes)}
+                      </span>
+                    )}
+                  </span>,
+                ],
+                [
+                  mp.task,
+                  <span key="t" className={styles.ok}>
+                    Detect <Icon name="check-circle" size="sm" />
+                  </span>,
+                ],
+                [tm.classes, m.classes.join(", ")],
+                [
+                  <Term key="i" id="imageSize" />,
+                  <span key="s" className={sets.num}>
+                    {m.imgsz}px
+                  </span>,
+                ],
+              ]}
+            />
+          </Inset>
+        </Group>
+        <Group title={mp.nameGroup}>
+          <Row label={tm.model} error={clash ? mp.taken : undefined}>
+            <TextInput
+              aria-label={mp.nameLabel}
+              aria-invalid={clash || undefined}
+              value={value}
+              onFocus={(e) => e.currentTarget.select()}
+              onChange={(e) => setName(e.target.value)}
+            />
+          </Row>
+        </Group>
       </Dialog>
     );
   } else if (shown) {
@@ -176,9 +195,10 @@ export default function ImportModel({
       : shown.kind === "failed"
         ? t.scores.failed[jobFailKey(shown.failure.code)]
         : tm.reasons.unknown;
+    const found = names.length > 0 && !(branch && pickBranch(branch));
     dialog = (
       <Dialog
-        width={560}
+        size="sm"
         title={tm.rejectedTitle}
         onClose={() => setShown(null)}
         footer={
@@ -195,29 +215,24 @@ export default function ImportModel({
           </>
         }
       >
-        <div className={styles.err} role="alert">
-          <Icon name="alert-circle" size="sm" />
-          <div>
-            <b>{tm.cannotOpen}</b>
-            <span>
-              {reason} {tm.leftAsIs}
-            </span>
-            {names.length > 0 && !(branch && pickBranch(branch)) && (
-              <span className={sets.muted}>
-                {tm.foundNames(names.join(", "))}
-              </span>
-            )}
-          </div>
-        </div>
+        <Band tone="danger" title={tm.cannotOpen}>
+          {reason} {tm.leftAsIs}
+        </Band>
+        {found && (
+          <Group title={tm.foundTitle}>
+            <Inset>{names.join(" · ")}</Inset>
+          </Group>
+        )}
         {branch && !pickBranch(branch) && (
-          <div className={styles.todo}>
-            <span className={styles.todoLabel}>{tm.canDo}</span>
-            <ul>
-              {tm.todo.map((x) => (
-                <li key={x}>{x}</li>
-              ))}
-            </ul>
-          </div>
+          <Group title={tm.canDo}>
+            <Inset>
+              <ol className={styles.todoList}>
+                {tm.todo.map((x) => (
+                  <li key={x}>{x}</li>
+                ))}
+              </ol>
+            </Inset>
+          </Group>
         )}
       </Dialog>
     );

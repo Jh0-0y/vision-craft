@@ -9,6 +9,7 @@ import {
   advancedToSend,
   againChoices,
   axisOf,
+  gpuHolder,
   hms,
   niceMax,
   runChip,
@@ -295,4 +296,35 @@ test("advancedChanged counts fields, optimizer and seed that left the defaults",
   assert.equal(advancedChanged(v, 7, 0), 1);
   // A run brought back with Ultralytics' own patience counts as changed.
   assert.equal(advancedChanged(advancedDefaults({ patience: 100 }), 0, 0), 1);
+});
+
+test("gpuHolder: auto-label first, then the run with its live epoch, else other", () => {
+  const run = { id: "r1", epochs: 100, checkpointEpoch: 13 };
+  assert.deepEqual(gpuHolder({ done: 3, total: 9 }, run, null), {
+    kind: "autolabel",
+    done: 3,
+    total: 9,
+  });
+  assert.deepEqual(gpuHolder(null, run, { runId: "r1", epoch: 15 }), {
+    kind: "run",
+    id: "r1",
+    epoch: 15,
+    epochs: 100,
+    kept: 13,
+  });
+  // Another run's progress, or none: one past the checkpoint.
+  assert.equal(
+    (gpuHolder(null, run, { runId: "r2", epoch: 3 }) as { epoch: number })
+      .epoch,
+    14,
+  );
+  assert.equal(
+    (
+      gpuHolder(null, { ...run, checkpointEpoch: null }, null) as {
+        epoch: number;
+      }
+    ).epoch,
+    1,
+  );
+  assert.deepEqual(gpuHolder(null, undefined, null), { kind: "other" });
 });

@@ -906,16 +906,11 @@ button.item:active {
   border-radius: var(--radius-full);
   background: var(--c);
 }
+/* D3: the bar under the body while it writes, its count below. */
 .exportProgress {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
+  display: grid;
+  gap: var(--space-1h);
   font-size: var(--type-caption-size);
-}
-.exportProgress > [role="progressbar"] {
-  /* 140px bar (UI-19 ②). */
-  flex: none;
-  width: 140px;
 }
 .exportErr {
   display: flex;
@@ -1014,31 +1009,9 @@ button.item:active {
 .rejects {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
   max-height: 320px;
-  margin: 0;
-  padding: 0;
   overflow-y: auto;
-  list-style: none;
   user-select: text;
-}
-
-.rejects li {
-  display: flex;
-  gap: var(--space-2);
-  min-width: 0;
-}
-
-.rejects b {
-  overflow: hidden;
-  font-weight: var(--type-body-strong-weight);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.rejects span {
-  flex: none;
-  color: var(--text-muted);
 }
 
 /* F9: the original is gone; image-off and a muted caption where the thumbnail was. */
@@ -1071,7 +1044,7 @@ button.item:active {
 
 .track {
   position: relative;
-  height: 28px;
+  height: var(--control-height);
   border-radius: var(--radius-md);
   background: var(--surface-hover);
 }
@@ -1101,4 +1074,16 @@ button.item:active {
 
 .needProg {
   flex: 1 1 auto;
+}
+
+/* D3 summary column: the big count and its line. */
+.sumHead {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1h);
+}
+.big {
+  font-size: var(--type-title-size);
+  line-height: var(--type-title-line-height);
+  font-weight: var(--fw-semibold);
 }

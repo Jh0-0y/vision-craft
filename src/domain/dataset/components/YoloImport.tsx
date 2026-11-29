@@ -14,10 +14,16 @@ import type { LabelClass } from "@/domain/labeling/apis/labeling.dto";
 import Button from "@/shared/components/ui/Button";
 import { Badge } from "@/shared/components/ui/Chip";
 import Dialog from "@/shared/components/ui/Dialog";
-import { Note } from "@/shared/components/ui/Feedback";
+import {
+  Band,
+  Group,
+  Heading,
+  Inset,
+  Kv,
+  Row,
+} from "@/shared/components/ui/DialogParts";
 import {
   Checkbox,
-  Field,
   Select,
   Switch,
   TextInput,
@@ -96,14 +102,19 @@ export default function YoloImport({
   if (preview.problem) {
     return (
       <Dialog
-        width={520}
-        title={y.sheetTitle}
+        size="alert"
+        warn="warning"
+        title={y.badTitle}
         description={y.problems[preview.problem]}
         onClose={close}
         footer={
           <>
             <Button onClick={close}>{y.cancel}</Button>
-            <Button variant="primary" onClick={() => void pickMenu()}>
+            <Button
+              variant="primary"
+              aria-haspopup="menu"
+              onClick={() => void pickMenu()}
+            >
               {y.pickAnother}
             </Button>
           </>
@@ -172,16 +183,66 @@ export default function YoloImport({
     ],
   ] as const;
 
+  const newCount = choices.filter((c) => c === NEW).length;
+  const ignoreCount = choices.filter((c) => c === IGNORE).length;
+  const warnings = [
+    s.unusableLabels > 0 && y.unusableLabels(s.unusableLabels),
+    s.skippedLines > 0 && y.skippedLines(s.skippedLines),
+    s.otherShapeLines > 0 && y.otherShapes(s.otherShapeLines),
+  ].filter(Boolean);
+
   return (
     <Dialog
-      width={720}
+      size="lg"
       title={y.sheetTitle}
+      description={y.lead}
       onClose={close}
+      status={{
+        text: reviewed ? y.footerReviewed(s.images) : y.footer(s.images),
+      }}
+      aside={
+        <>
+          <Heading>{y.colTo}</Heading>
+          <div className={styles.sumHead}>
+            <b className={styles.big}>{y.footer(s.images)}</b>
+          </div>
+          <Kv
+            rows={rows.map(([file, to, n]) => [
+              file,
+              `${to} ${n.toLocaleString()}`,
+            ])}
+          />
+          <Kv
+            rows={[
+              [y.newCount, y.count(newCount)],
+              [y.ignore, y.count(ignoreCount)],
+            ]}
+          />
+          {a && (
+            <>
+              <Heading>{y.againstHeading}</Heading>
+              <Kv
+                rows={[
+                  [y.newImagesRow, a.newImages.toLocaleString()],
+                  [y.existingRow, a.existing.toLocaleString()],
+                  ...(a.existing > 0
+                    ? ([
+                        [y.sameRow, a.unchanged.toLocaleString()],
+                        [y.attachRow, a.attach.toLocaleString()],
+                        [y.differRow, a.differ.toLocaleString()],
+                      ] as [string, string][])
+                    : []),
+                ]}
+              />
+              {countsMayChange && (
+                <span className={styles.muted}>{y.countsMayChange}</span>
+              )}
+            </>
+          )}
+        </>
+      }
       footer={
         <>
-          <span className={`${styles.grow} ${styles.muted}`}>
-            {y.footer(s.images)}
-          </span>
           <Button onClick={close}>{y.cancel}</Button>
           <Button
             variant="primary"
@@ -202,175 +263,132 @@ export default function YoloImport({
         </>
       }
     >
-      <Field
-        label={y.folder}
-        group
-        help={
-          manual
-            ? y.noNamesInfo(s.images, s.withBoxes + s.emptyLabels)
-            : y.folderInfo(
-                s.images,
-                s.withBoxes + s.emptyLabels,
-                preview.classes.length,
-              )
-        }
-      >
-        <span className={styles.pickRow}>
-          <TextInput
-            className={styles.pickName}
-            readOnly
-            aria-label={y.folder}
-            value={preview.folderName}
-          />
+      {warnings.length > 0 && (
+        <Band tone="warning" title={warnings.join(" · ")} />
+      )}
+      <Group title={y.source}>
+        <Row
+          label={preview.folderName}
+          help={
+            manual
+              ? y.noNamesInfo(s.images, s.withBoxes + s.emptyLabels)
+              : y.folderInfo(
+                  s.images,
+                  s.withBoxes + s.emptyLabels,
+                  preview.classes.length,
+                )
+          }
+        >
           <Button aria-haspopup="menu" onClick={() => void pickMenu()}>
-            {t.images.sheet.choose}
+            {y.change}
           </Button>
-        </span>
-      </Field>
-      {datasetId === null && (
-        <Field label={y.datasetName}>
-          <TextInput
-            value={name}
-            maxLength={100}
-            onChange={(e) => setName(e.target.value)}
-          />
-        </Field>
-      )}
-      <Field
-        label={y.classesHeading}
-        group
-        error={manual ? y.namesHelp : undefined}
-      >
-        <div className={styles.ltable} role="table">
-          <div className={`${styles.lrow} ${styles.lhead}`} role="row">
-            <span role="columnheader">{y.colId}</span>
-            <span role="columnheader">{y.colName}</span>
-            <span role="columnheader">{y.colTarget}</span>
-          </div>
-          {preview.classes.map((c, i) => (
-            <div key={c.index} className={styles.lrow} role="row">
-              <span className={styles.index} role="cell">
-                {c.index}
-              </span>
-              <span className={styles.yoloClass} role="cell">
-                {manual ? (
-                  <TextInput
-                    aria-label={`${y.colName} ${c.index}`}
-                    value={names[i]}
-                    maxLength={100}
-                    onChange={(e) => rename(i, e.target.value)}
-                  />
-                ) : (
-                  <b>{c.name}</b>
-                )}
-                <span className={styles.muted}>{y.boxes(c.boxes)}</span>
-              </span>
-              <span className={styles.ltarget} role="cell">
-                <Select
-                  aria-label={names[i] || `${y.colId} ${c.index}`}
-                  aria-invalid={choices[i] === ""}
-                  value={choices[i]}
-                  onChange={(e) =>
-                    setChoices(
-                      choices.map((v, j) => (j === i ? e.target.value : v)),
-                    )
-                  }
-                >
-                  <option value="">{y.choose}</option>
-                  {classes.map((x) => (
-                    <option key={x.id} value={x.id}>
-                      {x.name}
-                    </option>
-                  ))}
-                  {/* A new class can't take a name already used in the dataset. */}
-                  {names[i].trim() && byName(names[i]) === undefined && (
-                    <option value={NEW}>{y.newClass(names[i].trim())}</option>
-                  )}
-                  <option value={IGNORE}>{y.ignore}</option>
-                </Select>
-                {choices[i] === NEW && (
-                  <Badge tone="accent">{y.newBadge}</Badge>
-                )}
-              </span>
+        </Row>
+        {datasetId === null && (
+          <Row label={y.datasetName}>
+            <TextInput
+              aria-label={y.datasetName}
+              value={name}
+              maxLength={100}
+              onChange={(e) => setName(e.target.value)}
+            />
+          </Row>
+        )}
+      </Group>
+      <Group title={y.classesHeading}>
+        <Inset>
+          {manual && <span className={styles.muted}>{y.namesHelp}</span>}
+          <div className={styles.ltable} role="table">
+            <div className={`${styles.lrow} ${styles.lhead}`} role="row">
+              <span role="columnheader">{y.colId}</span>
+              <span role="columnheader">{y.colName}</span>
+              <span role="columnheader">{y.colTarget}</span>
             </div>
-          ))}
-        </div>
-      </Field>
-      <Field label={y.review} group help={y.reviewedHint}>
-        <Switch
-          label={y.reviewedSwitch}
-          checked={reviewed}
-          onChange={setReviewed}
-        />
-      </Field>
-      <div className={styles.ltable} role="table">
-        <div className={`${styles.lrow} ${styles.lhead}`} role="row">
-          <span role="columnheader">{y.colFile}</span>
-          <span role="columnheader">{y.colTo}</span>
-          <span role="columnheader" className={styles.lnum}>
-            {y.colCount}
-          </span>
-        </div>
-        {rows.map(([file, to, n]) => (
-          <div key={file} className={styles.lrow} role="row">
-            <span role="cell">{file}</span>
-            <span role="cell">{to}</span>
-            <span role="cell" className={styles.lnum}>
-              {n.toLocaleString()}
-            </span>
+            {preview.classes.map((c, i) => (
+              <div key={c.index} className={styles.lrow} role="row">
+                <span className={styles.index} role="cell">
+                  {c.index}
+                </span>
+                <span className={styles.yoloClass} role="cell">
+                  {manual ? (
+                    <TextInput
+                      aria-label={`${y.colName} ${c.index}`}
+                      value={names[i]}
+                      maxLength={100}
+                      onChange={(e) => rename(i, e.target.value)}
+                    />
+                  ) : (
+                    <b>{c.name}</b>
+                  )}
+                  <span className={styles.muted}>{y.boxes(c.boxes)}</span>
+                </span>
+                <span className={styles.ltarget} role="cell">
+                  <Select
+                    aria-label={names[i] || `${y.colId} ${c.index}`}
+                    aria-invalid={choices[i] === ""}
+                    value={choices[i]}
+                    onChange={(e) =>
+                      setChoices(
+                        choices.map((v, j) => (j === i ? e.target.value : v)),
+                      )
+                    }
+                  >
+                    <option value="">{y.choose}</option>
+                    {classes.map((x) => (
+                      <option key={x.id} value={x.id}>
+                        {x.name}
+                      </option>
+                    ))}
+                    {/* A new class can't take a name already used in the dataset. */}
+                    {names[i].trim() && byName(names[i]) === undefined && (
+                      <option value={NEW}>{y.newClass(names[i].trim())}</option>
+                    )}
+                    <option value={IGNORE}>{y.ignore}</option>
+                  </Select>
+                  {choices[i] === NEW && (
+                    <Badge tone="accent">{y.newBadge}</Badge>
+                  )}
+                </span>
+              </div>
+            ))}
           </div>
-        ))}
-      </div>
-      {preview.duplicates > 0 && (
-        <p className={styles.muted}>{y.duplicates(preview.duplicates)}</p>
-      )}
-      {(s.unusableLabels > 0 ||
-        s.skippedLines > 0 ||
-        s.otherShapeLines > 0) && (
-        <Note tone="warning">
-          {[
-            s.unusableLabels > 0 && y.unusableLabels(s.unusableLabels),
-            s.skippedLines > 0 && y.skippedLines(s.skippedLines),
-            s.otherShapeLines > 0 && y.otherShapes(s.otherShapeLines),
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-        </Note>
-      )}
-      {s.missingLabels > 0 && (
-        <Checkbox
-          className={styles.checkRow}
-          label={y.missingAsNegative(s.missingLabels)}
-          checked={missingAsNegative}
-          onChange={(e) => setMissingAsNegative(e.target.checked)}
-        />
-      )}
-      {a && (
-        <section className={styles.section}>
-          <h3>{y.againstHeading}</h3>
-          <ul className={styles.summary}>
-            <li>{y.newImages(a.newImages)}</li>
-            <li>{y.existing(a.existing)}</li>
-            {a.existing > 0 && (
+        </Inset>
+      </Group>
+      <Group title={y.labelsGroup}>
+        <Inset>
+          <Switch
+            checked={reviewed}
+            onChange={setReviewed}
+            label={
               <>
-                <li>{y.sameLabels(a.unchanged)}</li>
-                <li>{y.attachLabels(a.attach)}</li>
-                <li>{y.differLabels(a.differ)}</li>
+                {y.reviewedSwitch}{" "}
+                <span className={styles.muted}>{y.reviewedHint}</span>
               </>
-            )}
-          </ul>
-          {countsMayChange && <Note tone="info">{y.countsMayChange}</Note>}
-          {a.differ > 0 && (
+            }
+          />
+        </Inset>
+        {s.missingLabels > 0 && (
+          <Inset>
             <Checkbox
-              className={styles.checkRow}
+              label={y.missingAsNegative(s.missingLabels)}
+              checked={missingAsNegative}
+              onChange={(e) => setMissingAsNegative(e.target.checked)}
+            />
+          </Inset>
+        )}
+        {a && a.differ > 0 && (
+          <Inset>
+            <Checkbox
               label={y.replaceLabels(a.differ)}
               checked={replaceLabels}
               onChange={(e) => setReplaceLabels(e.target.checked)}
             />
-          )}
-        </section>
+          </Inset>
+        )}
+      </Group>
+      {preview.duplicates > 0 && (
+        <span className={styles.muted}>{y.duplicates(preview.duplicates)}</span>
       )}
-      <Note tone="info">{y.splitNote}</Note>
+      <Band tone="neutral">{y.splitNote}</Band>
     </Dialog>
   );
 }

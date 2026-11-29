@@ -992,7 +992,7 @@ function DatasetPicker({
   } = useVirtualGrid(images.length);
   return (
     <Dialog
-      width={640}
+      size="md"
       title={t.inference.pickTitle}
       description={t.inference.pickDesc(dataset.name)}
       onClose={onClose}

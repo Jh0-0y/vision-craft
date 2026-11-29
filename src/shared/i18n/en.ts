@@ -188,6 +188,11 @@ export const en = {
     reveal: "Show in Finder",
     revealWin: "Show in Explorer",
     sheetTitle: "New Project",
+    lead: "A project keeps its images, labels and training runs in one folder.",
+    projectGroup: "Project",
+    startWay: "Start with",
+    createFailTitle: "Couldn't create the project",
+    createFailed: "Not created",
     name: "Name",
     defaultName: "New Project",
     location: "Location",
@@ -334,6 +339,7 @@ export const en = {
     showList: "Show List",
     rejectsTitle: (n: number) =>
       `${n.toLocaleString("en-US")} ${n === 1 ? "File" : "Files"} Not Imported`,
+    rejectsLead: "All other files came in.",
     copyList: "Copy List",
     closeList: "Close",
     rejectsCopied: "List copied",
@@ -387,6 +393,13 @@ export const en = {
           ? `; ${skip.toLocaleString("en-US")} already here are skipped.`
           : "."),
       estNote: "All come in as Not Reviewed.",
+      lead: "The picked images come in as Not Reviewed.",
+      into: "What Comes In",
+      newRow: "New images",
+      skipRow: "Already here · skipped",
+      whereRow: "Goes to",
+      notReviewed: "Not Reviewed",
+      noneNew: "No new images",
       count: (n: number) => `${n.toLocaleString("en-US")} images`,
       cancel: "Cancel",
       import: "Import",
@@ -452,6 +465,20 @@ export const en = {
     yolo: {
       open: "Import Labeled Data…",
       sheetTitle: "Import Labeled Data",
+      badTitle: "This Folder Can't Be Imported",
+      lead: "Brings in the images and labels of a YOLO folder or Zip.",
+      footerReviewed: (n: number) =>
+        `${n.toLocaleString("en-US")} images · as reviewed`,
+      source: "Source",
+      change: "Change…",
+      labelsGroup: "Labels",
+      newCount: "New classes",
+      count: (n: number) => `${n}`,
+      newImagesRow: "New images",
+      existingRow: "Already here",
+      sameRow: "Same labels",
+      attachRow: "Labels added to unlabeled",
+      differRow: "Different labels",
       folder: "Folder or Zip",
       chooseFolder: "Folder…",
       chooseZip: "Zip File…",
@@ -770,6 +797,10 @@ export const en = {
     open: "Export…",
     openSelected: "Export Selected…",
     title: "Export",
+    lead: "Writes the images and labels in YOLO format.",
+    what: "What",
+    how: "How",
+    writingShort: "Writing",
     images: "Images",
     reviewed: (n: number) => `Reviewed (${n.toLocaleString("en-US")})`,
     selected: (n: number) => `Selected (${n.toLocaleString("en-US")})`,
@@ -986,6 +1017,25 @@ export const en = {
       "PyTorch is downloaded again, and training is unavailable until it finishes. The CPU build is removed after the switch.",
     later: "Later",
     switchConfirm: "Download and switch",
+    needWhat: "Training Engine · Python · PyTorch · Ultralytics",
+    needSize: (size: string) =>
+      size
+        ? `${size} · you can keep working while it downloads`
+        : "You can keep working while it downloads",
+    viewComponents: "View Components…",
+    missingLeadTrain: "Training runs on the Training Engine.",
+    missingLeadData:
+      "Making training data (splits and tiles) needs the Training Engine.",
+    updateAsk: "Update the Training Engine?",
+    updateWhy: "The app was updated and the engine version changed",
+    updateBlocks: "Training and inference wait until it is updated",
+    updateCancelShort: "Canceling the update also removes the current engine.",
+    gpuFound: "Found an NVIDIA driver 580 or later",
+    gpuGet: (size: string) =>
+      size
+        ? `Downloads the GPU PyTorch (${size}), then removes the CPU build`
+        : "Downloads the GPU PyTorch, then removes the CPU build",
+    gpuBlocks: "Training waits while it downloads",
     missingTitle: "The training engine is needed",
     missingTrain:
       "Training needs the training engine (Python · PyTorch · Ultralytics). You can keep working while it downloads.",
@@ -1511,6 +1561,21 @@ export const en = {
     updateFailed: "Couldn't download it.",
     retry: "Retry",
     // UI-39
+    engineLead:
+      "Training runs on the Training Engine. It goes on once downloaded.",
+    busyLead: "Start after it ends, or stop it and start now.",
+    busyOtherTitle: "Another Job Is Running",
+    busyOtherLead: "Start after it ends.",
+    alName: "Auto-label",
+    alProg: (n: number, total: number) =>
+      `${n.toLocaleString("en-US")} / ${total.toLocaleString("en-US")} images`,
+    busyKeepAl: (n: number) =>
+      `Stopping keeps the ${n.toLocaleString("en-US")} done`,
+    busyKeepRun: (n: number) => `Stopping keeps up to Epoch ${n}`,
+    stopAlStart: "Stop Auto-label and Start",
+    stopKeptLine: (n: number) => `Up to Epoch ${n} is kept`,
+    stopNoneLine: "Nothing is kept yet",
+    keepTraining: "Keep Training",
     busyTitle: "Another job is using the GPU",
     busyAutolabel: (n: number, total: number) =>
       `Auto-label is running (${n}/${total}). Start after it ends, or stop it and start. The ${n} images it finished stay.`,
@@ -1586,6 +1651,7 @@ export const en = {
     // UI-44
     noPlots: "This run left no plots",
     plotOf: (i: number, n: number) => `${i} / ${n}`,
+    plotStatus: (i: number, n: number) => `${i} / ${n} · ← → to move`,
     prev: "Previous",
     next: "Next",
     close: "Close",
@@ -1788,6 +1854,7 @@ export const en = {
     leftAsIs: "The file was left as it is.",
     foundNames: (names: string) => `Names found in the file: ${names}`,
     canDo: "What you can do",
+    foundTitle: "Names found in the file",
     todo: [
       "Ask whoever made the model to save it again in the official Ultralytics format.",
       "If you have the original data, train again in this app.",
@@ -1858,6 +1925,9 @@ export const en = {
     cancel: "Cancel",
     taken: "That name is already used",
     importTitle: "Import Model",
+    importLead: "Brings a .pt file into this project as a model.",
+    nameGroup: "Name",
+    fix: (n: number) => (n === 1 ? "1 thing to fix" : `${n} things to fix`),
     task: "Task",
     importNote: "Matched to this project's classes by name",
     importBtn: "Import",
@@ -2302,6 +2372,12 @@ export const en = {
     settings: "Settings",
   },
   quit: {
+    askTitle: "Stop Training and Quit?",
+    keepLine: (kept: number, next: number) =>
+      `Up to Epoch ${kept} is kept; reopen to go on from ${next}`,
+    noneLine: "Nothing is kept yet",
+    stopQuit: "Stop and Quit",
+    stoppingNow: "Stopping…",
     title: "Stop training and quit?",
     withCheckpoint: (current: number, next: number) =>
       `Training stops at epoch ${current}. When you open the app again, you can resume from epoch ${next} in Training History.`,

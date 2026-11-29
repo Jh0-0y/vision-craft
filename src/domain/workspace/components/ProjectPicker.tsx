@@ -133,7 +133,8 @@ export default function ProjectPicker({
       </button>
       {lost && (
         <Dialog
-          kind="alert"
+          size="alert"
+          warn="warning"
           title={p.missingTitle(baseName(lost.path))}
           description={p.missingBody(lost.path)}
           onClose={() => setLost(null)}

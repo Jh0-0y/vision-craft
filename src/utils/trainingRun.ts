@@ -363,3 +363,37 @@ export function advancedChanged(
     (seed !== defaultSeed ? 1 : 0)
   );
 }
+
+/** What holds the GPU when a job is asked to start (UI-39): a running auto-label, a training
+ * run (its epoch now and what a stop keeps), or another job that can't be stopped from here. */
+export type GpuHolder =
+  | { kind: "autolabel"; done: number; total: number }
+  | {
+      kind: "run";
+      id: string;
+      epoch: number;
+      epochs: number;
+      kept: number | null;
+    }
+  | { kind: "other" };
+
+export function gpuHolder(
+  autolabel: { done: number; total: number } | null,
+  running:
+    { id: string; epochs: number; checkpointEpoch: number | null } | undefined,
+  progress: { runId: string; epoch?: number } | null,
+): GpuHolder {
+  if (autolabel) return { kind: "autolabel", ...autolabel };
+  if (!running) return { kind: "other" };
+  return {
+    kind: "run",
+    id: running.id,
+    epoch:
+      progress?.runId === running.id && progress.epoch
+        ? progress.epoch
+        : (running.checkpointEpoch ?? 0) + 1,
+    epochs: running.epochs,
+    // Same as the stop confirm: what a stop keeps is the checkpoint.
+    kept: running.checkpointEpoch,
+  };
+}

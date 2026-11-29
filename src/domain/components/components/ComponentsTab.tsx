@@ -20,7 +20,7 @@ import styles from "@/domain/settings/components/SettingsScreen.module.css";
 import Button from "@/shared/components/ui/Button";
 import { Badge } from "@/shared/components/ui/Chip";
 import Dialog from "@/shared/components/ui/Dialog";
-import { DeleteConseq } from "@/shared/components/ui/DialogParts";
+import { Conseq, DeleteConseq } from "@/shared/components/ui/DialogParts";
 import { ProgressBar } from "@/shared/components/ui/Feedback";
 import Icon from "@/shared/components/ui/Icon";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
@@ -201,9 +201,8 @@ function Cards({ engine }: Readonly<{ engine: EngineStatus }>) {
       )}
       {confirm === "gpu" && (
         <Dialog
-          kind="alert"
+          size="alert"
           title={s.switchGpuTitle}
-          description={s.switchGpuBody(gpuSize)}
           onClose={() => setConfirm(null)}
           footer={
             <>
@@ -221,7 +220,15 @@ function Cards({ engine }: Readonly<{ engine: EngineStatus }>) {
               </Button>
             </>
           }
-        />
+        >
+          <Conseq
+            rows={[
+              { icon: "gpu", text: t.install.gpuFound },
+              { icon: "download", text: t.install.gpuGet(gpuSize) },
+              { icon: "alert-triangle", text: t.install.gpuBlocks },
+            ]}
+          />
+        </Dialog>
       )}
       {confirm && confirm !== "gpu" && (
         <Dialog

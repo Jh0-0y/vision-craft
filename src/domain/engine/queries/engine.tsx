@@ -46,6 +46,8 @@ export function useEngineInstall(
   const start = useRef<Start | null>(null);
   const [left, setLeft] = useState<number | null>(null);
   const [error, setError] = useState<AppError | null>(null);
+  // Set on the click itself: two clicks in one tick both run before onMutate's line renders.
+  const asked = useRef(false);
 
   useEffect(() => {
     const unProgress = listen<string>(ENGINE_PROGRESS_EVENT, (e) => {
@@ -60,6 +62,7 @@ export function useEngineInstall(
       });
     });
     const unFinished = listen<EngineFinished>(ENGINE_FINISHED_EVENT, (e) => {
+      asked.current = false;
       setLine(null);
       setTally(NO_UV);
       setLeft(null);
@@ -91,6 +94,7 @@ export function useEngineInstall(
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: ENGINE_QUERY_KEY }),
     onError: (err) => {
+      asked.current = false;
       setLine(null);
       setError(err);
     },
@@ -103,7 +107,13 @@ export function useEngineInstall(
     /** Seconds left at the speed so far, against `total`; null when unknown. */
     left,
     error,
-    install: (v?: Variant) => mutate(v),
+    /** False when an install is already asked for or running (the click does nothing). */
+    install: (v?: Variant) => {
+      if (asked.current || line !== null) return false;
+      asked.current = true;
+      mutate(v);
+      return true;
+    },
     cancel: () => void cancelEngineInstall(),
   };
 }

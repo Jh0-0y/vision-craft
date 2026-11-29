@@ -2,16 +2,17 @@ import { useState } from "react";
 
 import type { AutolabelLive } from "@/domain/autolabel/queries/autolabel";
 import type { EngineStatus } from "@/domain/engine/apis/engine.dto";
+import { EngineNeedDialog } from "@/domain/engine/components/EngineDialogs";
 import type { Run, RunProgress } from "@/domain/training/apis/run.dto";
+import GpuBusyDialog from "@/domain/training/components/GpuBusyDialog";
 import { stopTraining } from "@/domain/training/queries/run";
 import type { AppError } from "@/shared/api/common.dto";
 import Button from "@/shared/components/ui/Button";
-import Dialog from "@/shared/components/ui/Dialog";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 import { useStore } from "@/shared/store/rootStore";
 import { errorMessage } from "@/utils/errorMessage";
 import { jobFailKey } from "@/utils/modelReject";
-import type { BusyJob } from "@/utils/trainingRun";
+import { type BusyJob, gpuHolder } from "@/utils/trainingRun";
 
 /** How long Stop … and Start waits for the worker to let go (TrainingPage's). */
 const FREE_TRIES = 60;
@@ -79,40 +80,32 @@ export function useEvalGate(
       setAskBusy(null);
     }
   };
-  const busyText = p.autolabel.running
-    ? r.busyAutolabel(
-        p.autolabel.live?.tally.done ?? 0,
-        p.autolabel.live?.total ?? 0,
-      )
-    : running
-      ? r.busyRun(
-          p.runName(running.id),
-          p.progress?.runId === running.id && p.progress.epoch
-            ? p.progress.epoch
-            : (running.checkpointEpoch ?? 0) + 1,
-          running.epochs,
-          running.checkpointEpoch,
-        )
-      : r.busyOther;
+  const holder = gpuHolder(
+    p.autolabel.running
+      ? {
+          done: p.autolabel.live?.tally.done ?? 0,
+          total: p.autolabel.live?.total ?? 0,
+        }
+      : null,
+    running,
+    p.progress,
+  );
 
   const dialogs = (
     <>
       {askEngine && (
-        <Dialog
-          kind="alert"
-          title={r.engineTitle}
-          description={engineText(p.engineSize)}
+        <EngineNeedDialog
+          // The size is in the box below; "" drops it from the line.
+          lead={engineText("")}
+          size={p.engineSize}
+          onView={p.onViewComponents}
           onClose={() => setAskEngine(null)}
           footer={
             <>
               <Button onClick={() => setAskEngine(null)}>{r.cancel}</Button>
-              <Button onClick={p.onViewComponents}>
-                {t.trainingSets.sheet.viewComponents}
-              </Button>
               <Button
                 variant="primary"
-                icon="cpu"
-                autoFocus
+                icon="download"
                 onClick={() => {
                   const then = askEngine;
                   setAskEngine(null);
@@ -126,33 +119,12 @@ export function useEvalGate(
         />
       )}
       {askBusy && (
-        <Dialog
-          kind="alert"
-          title={r.busyTitle}
-          description={busyText}
-          onClose={() => !freeing && setAskBusy(null)}
-          footer={
-            <>
-              <Button
-                autoFocus
-                disabled={freeing}
-                onClick={() => setAskBusy(null)}
-              >
-                {r.cancel}
-              </Button>
-              {(p.autolabel.running || running) && (
-                <Button
-                  variant="primary"
-                  disabled={freeing}
-                  onClick={() => void stopAndStart(askBusy)}
-                >
-                  {p.autolabel.running
-                    ? r.stopAutolabelStart
-                    : r.stopRunStart(p.runName(running!.id))}
-                </Button>
-              )}
-            </>
-          }
+        <GpuBusyDialog
+          holder={holder}
+          runName={p.runName}
+          freeing={freeing}
+          onCancel={() => !freeing && setAskBusy(null)}
+          onStop={() => void stopAndStart(askBusy)}
         />
       )}
     </>

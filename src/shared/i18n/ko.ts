@@ -186,6 +186,11 @@ export const ko: Dict = {
     reveal: "Finder에서 보기",
     revealWin: "탐색기에서 보기",
     sheetTitle: "새 프로젝트",
+    lead: "프로젝트는 폴더 하나에 이미지·라벨·학습 기록을 모아 둡니다.",
+    projectGroup: "프로젝트",
+    startWay: "시작 방식",
+    createFailTitle: "만들지 못했습니다",
+    createFailed: "만들지 못함",
     name: "이름",
     defaultName: "새 프로젝트",
     location: "위치",
@@ -332,6 +337,7 @@ export const ko: Dict = {
     showList: "목록 보기",
     rejectsTitle: (n: number) =>
       `넣지 못한 파일 ${n.toLocaleString("ko-KR")}개`,
+    rejectsLead: "다른 파일은 모두 들어왔습니다.",
     copyList: "목록 복사",
     closeList: "닫기",
     rejectsCopied: "목록을 복사했습니다",
@@ -382,6 +388,13 @@ export const ko: Dict = {
           ? `, 이미 있는 ${skip.toLocaleString("ko-KR")}장은 건너뜁니다.`
           : "입니다."),
       estNote: "모두 미검수로 들어옵니다.",
+      lead: "고른 사진을 미검수로 넣습니다.",
+      into: "들어오는 것",
+      newRow: "새 이미지",
+      skipRow: "이미 있음 · 건너뜀",
+      whereRow: "들어가는 곳",
+      notReviewed: "미검수",
+      noneNew: "새 이미지가 없습니다",
       count: (n: number) => `${n.toLocaleString("ko-KR")}장`,
       cancel: "취소",
       import: "가져오기",
@@ -444,6 +457,20 @@ export const ko: Dict = {
     yolo: {
       open: "라벨링된 데이터 넣기…",
       sheetTitle: "라벨링된 데이터 넣기",
+      badTitle: "이 폴더를 넣을 수 없습니다",
+      lead: "YOLO 형식 폴더나 Zip의 이미지와 라벨을 넣습니다.",
+      footerReviewed: (n: number) =>
+        `${n.toLocaleString("ko-KR")}장 · 검수한 것으로`,
+      source: "가져올 것",
+      change: "바꾸기…",
+      labelsGroup: "라벨",
+      newCount: "새 클래스",
+      count: (n: number) => `${n}개`,
+      newImagesRow: "새 이미지",
+      existingRow: "이미 있음",
+      sameRow: "라벨 같음",
+      attachRow: "라벨 없던 이미지에 붙임",
+      differRow: "라벨 다름",
       folder: "폴더 또는 Zip",
       chooseFolder: "폴더…",
       chooseZip: "Zip 파일…",
@@ -747,6 +774,10 @@ export const ko: Dict = {
     open: "내보내기…",
     openSelected: "고른 것 내보내기…",
     title: "내보내기",
+    lead: "YOLO 형식으로 이미지와 라벨을 씁니다.",
+    what: "무엇을",
+    how: "어떻게",
+    writingShort: "쓰는 중",
     images: "이미지",
     reviewed: (n: number) => `검수한 것 (${n.toLocaleString("ko-KR")})`,
     selected: (n: number) => `고른 것 (${n.toLocaleString("ko-KR")})`,
@@ -962,6 +993,25 @@ export const ko: Dict = {
       "PyTorch를 다시 받습니다. 다 받을 때까지 학습할 수 없습니다. 지금의 CPU용은 바꾼 뒤 지웁니다.",
     later: "나중에",
     switchConfirm: "받고 바꾸기",
+    needWhat: "학습 엔진 · Python · PyTorch · Ultralytics",
+    needSize: (size: string) =>
+      size
+        ? `${size} · 받는 동안 다른 일을 해도 됩니다`
+        : "받는 동안 다른 일을 해도 됩니다",
+    viewComponents: "구성 요소 보기…",
+    missingLeadTrain: "학습은 학습 엔진으로 돕니다.",
+    missingLeadData:
+      "학습 데이터(나누기·타일)를 만들려면 학습 엔진이 있어야 합니다.",
+    updateAsk: "학습 엔진을 업데이트할까요?",
+    updateWhy: "앱이 업데이트되어 엔진 판이 바뀌었습니다",
+    updateBlocks: "업데이트 전에는 학습·추론을 할 수 없습니다",
+    updateCancelShort: "업데이트를 취소하면 지금 엔진도 지워집니다.",
+    gpuFound: "NVIDIA 드라이버 580 이상을 찾았습니다",
+    gpuGet: (size: string) =>
+      size
+        ? `GPU용 PyTorch ${size}를 받고, 끝나면 CPU 빌드를 지웁니다`
+        : "GPU용 PyTorch를 받고, 끝나면 CPU 빌드를 지웁니다",
+    gpuBlocks: "받는 동안 학습은 할 수 없습니다",
     missingTitle: "학습 엔진이 필요합니다",
     missingTrain:
       "학습하려면 학습 엔진(Python · PyTorch · Ultralytics)이 있어야 합니다. 받는 동안 다른 일을 해도 됩니다.",
@@ -1472,6 +1522,20 @@ export const ko: Dict = {
       `Training Engine 업데이트 · ${p}%${min === null ? "" : ` · 약 ${min}분 남음`}`,
     updateFailed: "받지 못했습니다.",
     retry: "다시 시도",
+    engineLead: "학습은 학습 엔진으로 돕니다. 받으면 바로 이어 합니다.",
+    busyLead: "끝난 뒤 시작하거나, 멈추고 바로 시작하세요.",
+    busyOtherTitle: "다른 작업이 돌고 있습니다",
+    busyOtherLead: "끝난 뒤 시작하세요.",
+    alName: "오토라벨",
+    alProg: (n: number, total: number) =>
+      `${n.toLocaleString("ko-KR")} / ${total.toLocaleString("ko-KR")}장`,
+    busyKeepAl: (n: number) =>
+      `멈춰도 끝난 ${n.toLocaleString("ko-KR")}장은 남습니다`,
+    busyKeepRun: (n: number) => `멈춰도 Epoch ${n}까지 남습니다`,
+    stopAlStart: "오토라벨 멈추고 시작",
+    stopKeptLine: (n: number) => `Epoch ${n}까지 남습니다`,
+    stopNoneLine: "아직 남는 결과가 없습니다",
+    keepTraining: "계속 학습",
     busyTitle: "다른 작업이 GPU를 쓰고 있습니다",
     busyAutolabel: (n: number, total: number) =>
       `Auto-label이 돌고 있습니다(${n}/${total}). 끝난 뒤 시작하거나, 멈추고 시작하세요. 멈춰도 끝난 ${n}장은 남습니다.`,
@@ -1541,6 +1605,7 @@ export const ko: Dict = {
     moreClasses: (n: number) => `클래스 ${n}개는 그리지 않았습니다`,
     noPlots: "이 학습은 그림을 남기지 않았습니다",
     plotOf: (i: number, n: number) => `${i} / ${n}`,
+    plotStatus: (i: number, n: number) => `${i} / ${n} · ← → 로 넘김`,
     prev: "이전",
     next: "다음",
     close: "닫기",
@@ -1729,6 +1794,7 @@ export const ko: Dict = {
     leftAsIs: "파일은 그대로 두었습니다.",
     foundNames: (names: string) => `파일 안에서 찾은 이름: ${names}`,
     canDo: "할 수 있는 일",
+    foundTitle: "파일 안에서 찾은 이름",
     todo: [
       "모델을 만든 사람에게 Ultralytics 공식 형식으로 다시 저장해 달라고 하세요.",
       "원본 데이터가 있으면 이 앱에서 다시 학습하세요.",
@@ -1798,6 +1864,9 @@ export const ko: Dict = {
     cancel: "취소",
     taken: "이미 있는 이름입니다",
     importTitle: "모델 가져오기",
+    importLead: ".pt 파일을 이 프로젝트의 모델로 넣습니다.",
+    nameGroup: "이름",
+    fix: (n: number) => `고칠 것 ${n}개`,
     task: "Task",
     importNote: "이 프로젝트의 클래스와 이름으로 맞춥니다",
     importBtn: "가져오기",
@@ -2229,6 +2298,12 @@ export const ko: Dict = {
     settings: "설정",
   },
   quit: {
+    askTitle: "학습을 멈추고 앱을 끝낼까요?",
+    keepLine: (kept: number, next: number) =>
+      `Epoch ${kept}까지 남고, 다시 열면 ${next}부터 이어 할 수 있습니다`,
+    noneLine: "아직 남는 결과가 없습니다",
+    stopQuit: "멈추고 끝내기",
+    stoppingNow: "멈추는 중…",
     title: "학습을 중지하고 끝낼까요?",
     withCheckpoint: (current: number, next: number) =>
       `에포크 ${current}에서 멈춥니다. 앱을 다시 열면 학습 기록에서 에포크 ${next}부터 이어 할 수 있습니다.`,
