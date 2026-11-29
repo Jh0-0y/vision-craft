@@ -11,8 +11,8 @@ use crate::domain::job::{Runner, Snapshot};
 use crate::domain::run::repository;
 use crate::domain::workspace;
 use serde::Serialize;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, mpsc};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -163,11 +163,23 @@ pub struct Tick {
 pub struct Monitor {
     watch: AtomicBool,
     last: Mutex<Tick>,
+    stop: AtomicBool,
+    /// Disconnects when the thread has saved and returned.
+    gone: Mutex<Option<mpsc::Receiver<()>>>,
 }
 
 impl Monitor {
     pub fn last(&self) -> Tick {
         self.last.lock().unwrap().clone()
+    }
+
+    /// App exit: the thread saves the training run's usage so far and returns; waits up to 1 s.
+    pub fn stop_and_wait(&self, runner: &Runner) {
+        self.stop.store(true, Ordering::SeqCst);
+        runner.poke();
+        if let Some(rx) = self.gone.lock().unwrap().take() {
+            let _ = rx.recv_timeout(Duration::from_secs(1));
+        }
     }
 }
 
@@ -195,7 +207,10 @@ fn save_acc(app: &AppHandle, a: &Acc) {
 }
 
 pub fn spawn(app: AppHandle) {
+    let (tx, rx) = mpsc::channel::<()>();
+    *app.state::<Monitor>().gone.lock().unwrap() = Some(rx);
     std::thread::spawn(move || {
+        let _tx = tx; // dropped on return: stop_and_wait stops waiting
         let (runner, mon) = (app.state::<Runner>(), app.state::<Monitor>());
         let mut reader = sample::Reader::new();
         let (mut seen, mut reading, mut acc) = (0, false, None::<Acc>);
@@ -244,6 +259,12 @@ pub fn spawn(app: AppHandle) {
                 Duration::from_secs(3600)
             };
             seen = runner.wait_change(seen, wait);
+            if mon.stop.load(Ordering::SeqCst) {
+                if let Some(a) = acc.take() {
+                    save_acc(&app, &a);
+                }
+                return;
+            }
         }
     });
 }

@@ -8,7 +8,8 @@ import Dialog from "@/shared/components/ui/Dialog";
 import Icon from "@/shared/components/ui/Icon";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 
-/** H15: switch the CPU build to the GPU build after a new driver arrived. */
+/** H15: switch the CPU build to the GPU build after a new driver arrived.
+ * Windows only (win-cpu → win-cuda); not mounted anywhere yet, kept for the Windows build. */
 export function SwitchBanner({
   engine,
   onSwitch,

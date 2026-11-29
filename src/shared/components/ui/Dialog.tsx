@@ -64,11 +64,12 @@ export default function Dialog({
         : null;
     d?.showModal();
     if (d && framed) {
-      // D3 first focus: an alert's main button (Cancel when it is red or off), a sheet's first field.
+      // D3 first focus: an alert's main button (Cancel when it is red or off), a sheet's first field
+      // or the body element marked data-autofocus.
       const buttons = foot.current?.querySelectorAll("button") ?? [];
       const last = buttons[buttons.length - 1];
       const field = d.querySelector<HTMLElement>(
-        "[data-dialog-body] :is(input, select, textarea):not(:disabled)",
+        "[data-dialog-body] :is(input, select, textarea, [data-autofocus]):not(:disabled)",
       );
       const main =
         last && !last.disabled && last.classList.contains(btn.primary)

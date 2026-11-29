@@ -42,6 +42,9 @@ function stepText(m: T, j: MonitorJob) {
   return m.units[j.unit](j.done, j.total);
 }
 
+/** Jobs already warned about, outside the component so a remounted screen does not warn again. */
+const announced = new Set<string>();
+
 /** "지금 도는 작업" (H16, D2): a chip next to the bell (macOS) or a row above Settings
  * (Windows, `side`), a gauge button with no job. Either opens the job and usage popover.
  * Stop lives on the job's screen only (D3 ②); `here` = that screen is open (D3-16). */
@@ -60,7 +63,6 @@ export default function JobChip({
   const notify = useStore((s) => s.notify);
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
-  const announced = useRef(new Set<string>());
   const { job, usage, warn } = tick;
 
   // With no job, usage is read only while the popover is open.
@@ -71,9 +73,9 @@ export default function JobChip({
 
   // D2 ⑤: toast and inbox once per job, no OS notification.
   const onWarn = useEffectEvent(() => {
-    const id = warnToAnnounce(warn, job, announced.current);
+    const id = warnToAnnounce(warn, job, announced);
     if (!id || !job) return;
-    announced.current.add(id);
+    announced.add(id);
     notify(
       {
         tone: "warn",

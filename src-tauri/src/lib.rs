@@ -204,6 +204,9 @@ pub fn run() {
                 app::quit::on_exit_requested(_app, *code, api);
             }
             if let tauri::RunEvent::Exit = _event {
+                // Before the kill: the usage read up to now goes into the run, not a stretch cut short.
+                _app.state::<monitor::Monitor>()
+                    .stop_and_wait(&_app.state::<job::Runner>());
                 _app.state::<job::Runner>().kill_now();
                 _app.state::<inference::commands::PreparingVideo>()
                     .stop_and_wait();

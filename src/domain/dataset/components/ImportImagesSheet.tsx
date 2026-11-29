@@ -56,7 +56,12 @@ export default function ImportImagesSheet({
     >
       <Group title={s.files}>
         <Row label={s.picked(p.name, p.picked)} help={s.found(p.files)}>
-          <Button busy={picking} onClick={onChoose}>
+          {/* No new images: Import is off, so start on Choose… */}
+          <Button
+            busy={picking}
+            data-autofocus={none || undefined}
+            onClick={onChoose}
+          >
             {s.choose}
           </Button>
         </Row>
