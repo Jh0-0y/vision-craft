@@ -19,18 +19,20 @@ function FitButton({
   overlap,
   max,
   onOverlap,
+  disabled,
 }: Readonly<{
   size: number;
   overlap: number;
   max: number;
   onOverlap: (v: number) => void;
+  disabled?: boolean;
 }>) {
   const ns = useI18n().t.trainingSets.sheet;
   const px = fitPx(size);
   if (!tileOk(size, max) || px === null || px === overlap) return null;
   const axes = tileAxes(1920, 1080, size, size - px);
   return (
-    <Button variant="plain" onClick={() => onOverlap(px)}>
+    <Button variant="plain" disabled={disabled} onClick={() => onOverlap(px)}>
       {ns.fitOverlap(px, axes.x * axes.y)}
     </Button>
   );
@@ -48,6 +50,7 @@ export function TileFields({
   names = true,
   fit = true,
   label,
+  disabled,
 }: Readonly<{
   size: number;
   overlap: number;
@@ -61,6 +64,8 @@ export function TileFields({
   fit?: boolean;
   /** Accessible-name prefix (a model's name in the table). */
   label?: string;
+  /** Locked while inference runs (H23b). */
+  disabled?: boolean;
 }>) {
   const { t } = useI18n();
   const name = (s: string) => (label ? `${label} ${s}` : s);
@@ -74,6 +79,7 @@ export function TileFields({
         max={max}
         step={32}
         invalid={!tileOk(size, max)}
+        disabled={disabled}
         // The overlap follows a valid tile down so it stays within half of it; values
         // typed on the way (6, 64 …) leave it alone.
         onChange={(v) =>
@@ -94,6 +100,7 @@ export function TileFields({
         max={Number.isNaN(size) ? undefined : Math.floor(size / 2)}
         step={32}
         invalid={!overlapOk(size, overlap)}
+        disabled={disabled}
         onChange={(v) => onChange({ overlap: v })}
         onClear={() => onChange({ overlap: NaN })}
       />
@@ -103,6 +110,7 @@ export function TileFields({
           size={size}
           overlap={overlap}
           max={max}
+          disabled={disabled}
           onOverlap={(v) => onChange({ overlap: v })}
         />
       )}

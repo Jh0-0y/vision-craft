@@ -519,3 +519,81 @@
   grid-column: 1 / -1;
   pointer-events: none;
 }
+
+/* H23b · D5: settings locked while inference runs, fields that differ from the result, and the
+   run section's failed state. */
+.lock {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+  color: var(--text-muted);
+  font-size: var(--type-caption-size);
+  font-weight: var(--type-caption-weight);
+}
+
+.lock :global(svg) {
+  color: var(--accent-text);
+}
+
+.dot {
+  display: inline-block;
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin-left: 6px;
+  border-radius: var(--radius-full);
+  background: var(--accent);
+  vertical-align: middle;
+}
+
+.sizes {
+  position: relative;
+}
+
+/* The size fields' names are inside SizeFields; the dot sits just left of the first one. */
+.dotRow {
+  position: absolute;
+  top: 11px;
+  left: -12px;
+}
+
+.dotRow .dot {
+  margin-left: 0;
+}
+
+.bad {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+  color: var(--danger);
+  font-size: var(--type-caption-size);
+}
+
+.struck {
+  color: var(--text-disabled);
+  text-decoration: line-through;
+}
+
+.runFail {
+  margin-right: calc(-1 * var(--space-4));
+  /* Edge to edge, down to the panel's foot. */
+  margin-bottom: calc(-1 * var(--space-3));
+  margin-left: calc(-1 * var(--space-4));
+  padding: var(--space-3) var(--space-4);
+  background: var(--danger-bg);
+}
+
+.failHead {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+}
+
+.failHead :global(svg) {
+  color: var(--danger);
+}
+
+/* Tiled: Tile Size, overlap and the Fit button don't fit one 300 px line; the button wraps. */
+.sizes > span {
+  flex-wrap: wrap;
+}

@@ -23,6 +23,7 @@ export default function SizeFields({
   names,
   fit,
   label,
+  disabled,
 }: Readonly<{
   mode: Combo["mode"];
   size: number;
@@ -35,6 +36,7 @@ export default function SizeFields({
   fit?: boolean;
   /** Accessible-name prefix (a model's name in the table). */
   label?: string;
+  disabled?: boolean;
 }>) {
   const { t } = useI18n();
   if (mode === "tiled")
@@ -48,6 +50,7 @@ export default function SizeFields({
           names={!!names}
           fit={fit}
           label={label}
+          disabled={disabled}
         />
       </span>
     );
@@ -62,6 +65,7 @@ export default function SizeFields({
         max={1920}
         step={32}
         invalid={!sizeOk(size)}
+        disabled={disabled}
         onChange={(size) => onChange({ size })}
         onClear={() => onChange({ size: NaN })}
       />

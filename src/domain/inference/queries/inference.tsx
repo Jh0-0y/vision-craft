@@ -25,6 +25,7 @@ import type {
 import type { Match } from "@/domain/validation/apis/validation.dto";
 import { stopJob } from "@/domain/training/apis/training";
 import type { AppError } from "@/shared/api/common.dto";
+import type { Ran } from "@/utils/inferenceRun";
 import { MAX_BOXES, keepFrames } from "@/utils/video";
 
 export function usePickProbe() {
@@ -51,8 +52,7 @@ export function usePredict(session: string) {
 }
 
 /** What the inference tab shows; kept above the tabs so a running prediction and its result
- * survive leaving the tab (P5 review). `shown` is one request's result; another model, image
- * or slice setting hides it. */
+ * survive leaving the tab (P5 review). Settings apply to the next run only (H23b). */
 export interface InferView {
   modelId: string;
   media: "image" | "video";
@@ -61,12 +61,17 @@ export interface InferView {
   slice: boolean;
   match: Match;
   threshold: number;
-  /** UI-58: Image Size or Tile Size; `null` = the model's Trained Size. */
-  size: number | null;
+  /** Full Image Size; `null` = the model's Trained Size. */
+  fullSize: number | null;
+  /** Tiled Tile Size, kept apart from Image Size (B5); `null` = the set's or the model's. */
+  tileSize: number | null;
   /** Overlap in px (0 … half the tile); `null` = the start value for the Tile Size (PM H12). */
   overlap: number | null;
   conf: number;
-  shown: { key: string; outcome: PredictOutcome } | null;
+  /** D5 6: Tile Merging is open; kept across tabs (C2). */
+  mergeOpen: boolean;
+  /** The image run and what it gave; `outcome` is null while it runs. */
+  shown: { ran: Ran; outcome: PredictOutcome | null } | null;
 }
 
 export function useInference(session: string) {
@@ -79,19 +84,21 @@ export function useInference(session: string) {
     slice: false,
     match: "iou",
     threshold: 0.5,
-    size: null,
+    fullSize: null,
+    tileSize: null,
     overlap: null,
     conf: 0.25,
+    mergeOpen: false,
     shown: null,
   });
   const set = (part: Partial<InferView>) => setView((v) => ({ ...v, ...part }));
   return { predictor, view, set, video: useVideoRun(session) };
 }
 
-/** One video run (S16): `frames.current[i]` holds frame i's boxes as they come, in order. Its
- * `key` is the request (model, video, slice) like `InferView.shown`. */
+/** One video run (S16): `frames.current[i]` holds frame i's boxes as they come, in order. `ran`
+ * is its settings; a newer run replaces the object, so old messages miss it. */
 export interface VideoRun {
-  key: string;
+  ran: Ran;
   ready: number;
   total: number;
   fps: number | null;
@@ -116,10 +123,10 @@ function useVideoRun(session: string) {
   const { mutateAsync, isPending } = useMutation<
     VideoOutcome,
     AppError,
-    { request: NewPredictVideo; key: string }
+    { request: NewPredictVideo; ran: Ran }
   >({
     mutationKey: PREDICT_KEY,
-    mutationFn: ({ request, key }) =>
+    mutationFn: ({ request, ran }) =>
       predictVideo(request, (m) => {
         if (boxCount.current > MAX_BOXES) return;
         boxCount.current = keepFrames(
@@ -131,11 +138,11 @@ function useVideoRun(session: string) {
           // `stop_job` itself cannot fail; if the call is lost the run goes on to its end
           // and every later message is dropped above, so there is nothing more to do.
           stopJob().catch(() => {});
-          setRun((r) => (r?.key === key ? { ...r, tooMany: true } : r));
+          setRun((r) => (r?.ran === ran ? { ...r, tooMany: true } : r));
           return;
         }
         setRun((r) =>
-          r?.key === key
+          r?.ran === ran
             ? {
                 ...r,
                 ready: frames.current.length,
@@ -150,12 +157,12 @@ function useVideoRun(session: string) {
       queryClient.invalidateQueries({ queryKey: ["run", session, "models"] }),
   });
 
-  const start = (request: NewPredictVideo, key: string) => {
+  const start = (request: NewPredictVideo, ran: Ran) => {
     frames.current = [];
     boxCount.current = 0;
     at.current = 0;
     setRun({
-      key,
+      ran,
       ready: 0,
       total: 0,
       fps: null,
@@ -163,14 +170,14 @@ function useVideoRun(session: string) {
       outcome: null,
       tooMany: false,
     });
-    void mutateAsync({ request, key }).then(
+    void mutateAsync({ request, ran }).then(
       (outcome) => {
         const broken =
           outcome.kind === "failed" &&
           BROKEN.includes(String(outcome.failure.reason));
         if (broken) frames.current = [];
         setRun((r) =>
-          r?.key === key
+          r?.ran === ran
             ? {
                 ...r,
                 outcome,
@@ -180,7 +187,7 @@ function useVideoRun(session: string) {
             : r,
         );
       },
-      () => setRun((r) => (r?.key === key ? null : r)),
+      () => setRun((r) => (r?.ran === ran ? null : r)),
     );
   };
 
