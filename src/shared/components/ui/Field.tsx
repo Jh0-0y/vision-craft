@@ -73,8 +73,9 @@ export function TextInput({
   );
 }
 
-/** Number field (`.num2`): value with − and + steppers. The unit goes outside, to the right.
- * With `onClear`, emptying the field calls it and a `null` value shows `placeholder`. */
+/** D9 number field: one 96 × control-height box, the value right-aligned, `unit` inside on the right.
+ * No steppers: ↑ ↓ move one `step`, ⇧↑ ⇧↓ ten. With `onClear`, emptying the field calls it and a
+ * `null` value shows `placeholder`. */
 export function NumberInput({
   value,
   onChange,
@@ -83,9 +84,11 @@ export function NumberInput({
   min,
   max,
   step = 1,
+  unit,
   label,
   invalid,
   disabled,
+  id,
 }: Readonly<{
   value: number | null;
   onChange: (v: number) => void;
@@ -94,20 +97,21 @@ export function NumberInput({
   min?: number;
   max?: number;
   step?: number;
+  unit?: ReactNode;
   /** Accessible name when no Field label wraps it. */
   label?: string;
   invalid?: boolean;
   disabled?: boolean;
+  id?: string;
 }>) {
   const clamp = (v: number) =>
     Math.min(max ?? Infinity, Math.max(min ?? -Infinity, v));
-  // Empty: − stays off and + starts from the minimum.
-  const cur = value ?? (min ?? 0) - step;
   return (
     <span
       className={`${styles.num} ${invalid ? styles.invalid : ""} ${disabled ? styles.off : ""}`}
     >
       <input
+        id={id}
         type="number"
         aria-label={label}
         aria-invalid={invalid || undefined}
@@ -117,33 +121,20 @@ export function NumberInput({
         max={max}
         step={step}
         disabled={disabled}
+        onKeyDown={(e) => {
+          if (!e.shiftKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown"))
+            return;
+          e.preventDefault();
+          const by = (e.key === "ArrowUp" ? 10 : -10) * step;
+          onChange(clamp((value ?? min ?? 0) + by));
+        }}
         onChange={(e) => {
           const v = e.target.valueAsNumber;
           if (!Number.isNaN(v)) onChange(v);
           else if (onClear && e.target.value === "") onClear();
         }}
       />
-      {/* Steppers are mouse helpers; the keyboard has ↑ ↓ in the field. */}
-      <button
-        type="button"
-        tabIndex={-1}
-        aria-hidden="true"
-        disabled={
-          disabled || value === null || (min !== undefined && value <= min)
-        }
-        onClick={() => onChange(clamp(cur - step))}
-      >
-        −
-      </button>
-      <button
-        type="button"
-        tabIndex={-1}
-        aria-hidden="true"
-        disabled={disabled || (max !== undefined && cur >= max)}
-        onClick={() => onChange(clamp(cur + step))}
-      >
-        +
-      </button>
+      {unit != null && <span className={styles.unit}>{unit}</span>}
     </span>
   );
 }

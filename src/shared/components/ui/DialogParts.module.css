@@ -36,6 +36,7 @@
 .row,
 .inset {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
   min-height: var(--form-row-min-height);
@@ -75,11 +76,24 @@
   line-height: var(--type-caption-line-height);
 }
 
-.l b.errLabel {
-  color: var(--danger);
+.l b {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1h);
 }
 
+.dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+/* D9 error line: under the whole row, the value box already red. */
 .err {
+  flex: 1 0 100%;
+  order: 3;
   display: flex;
   align-items: flex-start;
   gap: var(--space-1h);
@@ -92,7 +106,10 @@
   flex: none;
 }
 
+/* D9 value column: selects and text fields take --value-w (240, `short` 160); numbers are 96 on their own. */
 .c {
+  --value-w: 240px;
+
   display: flex;
   flex: none;
   align-items: center;
@@ -102,7 +119,43 @@
   max-width: 62%;
 }
 
+/* Selects and text fields (not number boxes) fill --value-w. */
+.c > span:has(> select),
+.c > input:not([type="number"]),
+.c > span:has(> input:not([type="number"])):not(:has(> input[type="number"])) {
+  width: var(--value-w);
+}
+
+.short .c {
+  --value-w: 160px;
+}
+
+.l {
+  flex-basis: 0;
+}
+
+.sub {
+  padding-left: calc(var(--form-row-pad-x) + var(--space-5));
+}
+
+.rowOff .l b,
+.rowOff .l .help {
+  color: var(--text-disabled);
+}
+
+.lock {
+  display: inline-flex;
+  margin-left: auto;
+  color: var(--text-muted);
+}
+
+.extra + .lock {
+  margin-left: var(--space-2);
+}
+
 .wide .c {
+  --value-w: 100%;
+
   justify-content: flex-start;
   max-width: none;
 }
@@ -111,9 +164,21 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  width: 100%;
   min-height: var(--form-row-min-height);
-  padding: var(--form-row-pad-y) var(--form-row-pad-x);
+  padding: 0 var(--form-row-pad-x) 0 0;
+}
+
+.advHead[data-open] {
+  border-bottom: var(--border-width) solid var(--border);
+}
+
+.advToggle {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--space-2);
+  align-self: stretch;
+  padding: var(--form-row-pad-y) 0 var(--form-row-pad-y) var(--form-row-pad-x);
   border: 0;
   border-radius: var(--radius-lg);
   background: none;
@@ -123,7 +188,7 @@
   text-align: left;
 }
 
-.advHead svg {
+.advToggle svg {
   color: var(--text-muted);
 }
 
@@ -131,9 +196,23 @@
   flex: 1 1 auto;
 }
 
-.advHead[aria-expanded="true"] {
-  border-bottom: var(--border-width) solid var(--border);
-  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+.advChanged {
+  color: var(--accent-text);
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line-height);
+}
+
+.advReset {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent-text);
+  font: inherit;
+  font-size: var(--type-caption-size);
+}
+
+.advReset:hover {
+  text-decoration: underline;
 }
 
 .band {

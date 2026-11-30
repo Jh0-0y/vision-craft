@@ -88,20 +88,34 @@
   padding: 0 var(--space-2);
 }
 
+/* D9: off is a colour, not a fade; the reason goes in the help line. */
 .input:disabled,
-.select:has(select:disabled),
+.select select:disabled,
 .box:has(input:disabled),
 .off {
-  opacity: 0.45;
+  border-color: var(--border);
+  background: var(--surface-sunken);
+  box-shadow: none;
+  color: var(--text-disabled);
   pointer-events: none;
+}
+
+.input:disabled::placeholder,
+.off input::placeholder {
+  color: var(--text-disabled);
+}
+
+.select:has(select:disabled) svg,
+.off .unit {
+  color: var(--text-disabled);
 }
 
 .input[aria-invalid="true"],
 .box:has(input[aria-invalid="true"]),
 .select select[aria-invalid="true"],
 .invalid {
-  border-color: var(--danger);
-  box-shadow: 0 0 0 1px var(--danger);
+  border-color: var(--danger-solid);
+  box-shadow: 0 0 0 1px var(--danger-solid);
 }
 
 /* Icon or spinner: the border is on the wrapper, the input fills it. */
@@ -159,7 +173,12 @@
 
 .num {
   display: inline-flex;
-  align-items: stretch;
+  flex: none;
+  align-items: center;
+  gap: var(--space-0h);
+  box-sizing: border-box;
+  width: 96px;
+  padding-right: var(--space-2);
   overflow: hidden;
 }
 
@@ -169,15 +188,23 @@
 }
 
 .num input {
-  width: 56px;
-  min-width: 56px;
-  padding: 0 var(--space-2);
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  padding: 0 0 0 var(--space-2);
   border: 0;
   outline: 0;
   background: none;
+  color: inherit;
+  font: inherit;
   text-align: right;
   font-variant-numeric: tabular-nums;
   appearance: textfield;
+}
+
+.num:not(:has(.unit)) {
+  padding-right: var(--space-2);
 }
 
 .num input::-webkit-inner-spin-button,
@@ -186,22 +213,10 @@
   appearance: none;
 }
 
-.num button {
-  width: 24px;
-  padding: 0;
-  border: 0;
-  border-left: var(--border-width) solid var(--border);
-  background: none;
+.unit {
+  flex: none;
   color: var(--text-muted);
-}
-
-.num button:hover {
-  background: var(--surface-hover);
-}
-
-.num button:disabled {
-  color: var(--text-disabled);
-  background: none;
+  font-size: var(--type-caption-size);
 }
 
 .select {
@@ -302,10 +317,25 @@
 
 .cb:disabled,
 .radio:disabled,
-.cb:disabled + svg,
 .switch:disabled {
-  opacity: 0.45;
+  border-color: var(--border);
+  background: var(--surface-sunken);
   pointer-events: none;
+}
+
+.radio:checked:disabled,
+.cb:checked:disabled,
+.switch[aria-checked="true"]:disabled {
+  border-color: var(--border-strong);
+  background: var(--border-strong);
+}
+
+.radio:checked:disabled {
+  background: transparent;
+}
+
+.check:has(:disabled) {
+  color: var(--text-disabled);
 }
 
 .switch {

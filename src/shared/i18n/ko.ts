@@ -2506,5 +2506,12 @@ export const ko: Dict = {
     busyTitle: "작업이 진행 중입니다",
     busyText: "학습·오토라벨·가져오기 같은 작업이 완료되면 삭제할 수 있습니다.",
     ok: "확인",
+    advanced: "고급 설정",
+    advancedSame: "기본값 그대로",
+    advancedChanged: (n: number) => `${n}개 변경됨`,
+    advancedReset: "기본값으로 되돌리기",
+    changed: "기본값과 다름",
+    toFix: (n: number) => `고칠 값 ${n}개`,
+    locked: "실행 중에는 변경할 수 없습니다",
   },
 };

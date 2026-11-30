@@ -2571,6 +2571,13 @@ export const en = {
     busyText:
       "You can delete once jobs like training, auto-label or adding finish.",
     ok: "OK",
+    advanced: "Advanced",
+    advancedSame: "Defaults",
+    advancedChanged: (n: number) => `${n} changed`,
+    advancedReset: "Restore Defaults",
+    changed: "Differs from default",
+    toFix: (n: number) => `${n} ${n === 1 ? "value" : "values"} to fix`,
+    locked: "Can't be changed while running",
   },
 };
 
