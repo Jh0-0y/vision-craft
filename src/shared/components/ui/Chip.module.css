@@ -1,6 +1,6 @@
 /* components.html 8절: .fchip, .pill */
 .chip {
-  height: 26px;
+  height: var(--control-height);
   display: inline-flex;
   flex: none;
   align-items: center;
@@ -39,7 +39,7 @@
   align-items: center;
   gap: var(--space-1);
   padding: 0 var(--space-2);
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-sm);
   font-size: var(--type-caption-size);
   font-weight: var(--fw-semibold);
   white-space: nowrap;

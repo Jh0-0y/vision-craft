@@ -345,29 +345,6 @@ button.item:active {
   white-space: nowrap;
 }
 
-.badge {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  height: 18px;
-  padding: 0 6px;
-  border-radius: var(--radius-sm);
-  font-size: var(--type-caption-size);
-  font-weight: var(--type-label-weight);
-  white-space: nowrap;
-}
-
-.labeled,
-.negative {
-  background: var(--accent-soft);
-  color: var(--accent-text);
-}
-
-.thumb[aria-pressed="true"] .labeled,
-.thumb[aria-pressed="true"] .negative {
-  background: var(--surface);
-}
-
 .none {
   padding: 0 2px;
   color: var(--text-muted);
@@ -644,32 +621,6 @@ button.item:active {
 
 .reviewCard p {
   margin: 0;
-}
-
-/* Review mark on a thumbnail (design system v8 "작업 상태와 검수 표시"). */
-.pill {
-  position: absolute;
-  top: 6px;
-  right: 6px;
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  height: 18px;
-  padding: 0 6px;
-  border-radius: var(--radius-full);
-  font-size: var(--type-caption-size);
-  font-weight: var(--type-label-weight);
-  white-space: nowrap;
-}
-
-.ok {
-  background: var(--success-bg);
-  color: var(--success);
-}
-
-.warnPill {
-  background: var(--warning-bg);
-  color: var(--warning);
 }
 
 .nameRow {

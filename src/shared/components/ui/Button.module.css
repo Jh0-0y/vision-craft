@@ -93,37 +93,42 @@
   pointer-events: none;
 }
 
-.spin {
-  position: absolute;
-  top: 50%;
-  left: 50%;
+/* The one spinner (D9-07 #25): in a busy button and wherever a wait is shown inline. */
+.spinner {
+  display: inline-block;
+  flex: none;
   width: 14px;
   height: 14px;
   border: 2px solid var(--text-muted);
   border-right-color: transparent;
   border-radius: 50%;
-  transform: translate(-50%, -50%);
   animation: spin 0.8s linear infinite;
 }
 
-.primary .spin {
+.busy .spinner {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+}
+
+.primary .spinner {
   border-color: var(--on-accent);
   border-right-color: transparent;
 }
 
-.btn:disabled .spin {
+.btn:disabled .spinner {
   border-color: var(--text-disabled);
   border-right-color: transparent;
 }
 
 @keyframes spin {
   to {
-    transform: translate(-50%, -50%) rotate(360deg);
+    transform: rotate(360deg);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .spin {
+  .spinner {
     animation: none;
   }
 }
@@ -141,7 +146,7 @@
 /* Top-bar icon button (.tbtn): no border, muted until hovered. */
 .bar {
   position: relative;
-  height: 22px;
+  height: var(--control-height-sm);
   min-width: 28px;
   display: inline-flex;
   flex: none;

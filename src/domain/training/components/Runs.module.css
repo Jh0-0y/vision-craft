@@ -56,38 +56,6 @@
   max-width: 320px;
 }
 
-/* UI-47 failure, 38a update */
-.alertBar {
-  display: flex;
-  flex: none;
-  gap: var(--space-3);
-  align-items: flex-start;
-  padding: var(--space-3) var(--space-4);
-  border-bottom: var(--border-width) solid var(--border);
-  background: var(--danger-bg);
-  color: var(--text);
-  font-size: var(--type-label-size);
-}
-
-.alertBar > svg {
-  flex: none;
-  color: var(--danger);
-}
-
-.alertBar.warnBar {
-  background: var(--warning-bg);
-}
-
-.alertBar.warnBar > svg {
-  color: var(--warning);
-}
-
-.alertBar > div {
-  display: grid;
-  flex: 1;
-  gap: var(--space-1);
-}
-
 /* underline tabs */
 .utabs {
   display: flex;

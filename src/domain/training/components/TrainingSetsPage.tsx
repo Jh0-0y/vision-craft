@@ -24,7 +24,7 @@ import {
   useTrainingSets,
 } from "@/domain/training/queries/training";
 import type { AppError } from "@/shared/api/common.dto";
-import Button, { IconButton } from "@/shared/components/ui/Button";
+import Button, { IconButton, Spinner } from "@/shared/components/ui/Button";
 import { Badge } from "@/shared/components/ui/Chip";
 import Dialog from "@/shared/components/ui/Dialog";
 import { Checkbox } from "@/shared/components/ui/Field";
@@ -525,7 +525,7 @@ export default function TrainingSetsPage({
                     <td className={styles.muted}>{created(set.createdAt)}</td>
                     <td className={styles.r}>
                       {building || deleting === set.id ? (
-                        <span className={styles.spin} aria-hidden="true" />
+                        <Spinner />
                       ) : (
                         <IconButton
                           icon="more"

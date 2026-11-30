@@ -67,9 +67,8 @@
 .help svg,
 .error svg,
 .warning svg {
-  width: 14px;
-  height: 14px;
-  margin-top: 1px;
+  width: var(--icon-sm);
+  height: var(--icon-sm);
 }
 
 .input,

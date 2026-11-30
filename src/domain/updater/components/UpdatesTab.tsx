@@ -11,7 +11,7 @@ import {
   useUpdateInstall,
   useUpdateStatus,
 } from "@/domain/updater/queries/updater";
-import Button from "@/shared/components/ui/Button";
+import Button, { Spinner } from "@/shared/components/ui/Button";
 import { ProgressBar } from "@/shared/components/ui/Feedback";
 import { Group, Row } from "@/shared/components/ui/DialogParts";
 import { Switch } from "@/shared/components/ui/Field";
@@ -55,7 +55,7 @@ export default function UpdatesTab() {
     ) : status.status === "ready" ? (
       s.readyText(status.version)
     ) : status.status === "checking" ? (
-      <i className={styles.spinner} aria-hidden="true" />
+      <Spinner />
     ) : status.status === "upToDate" ? (
       `${s.upToDate} · ${s.checkedAt(at(status.checkedAt))}`
     ) : status.status === "failed" ? (

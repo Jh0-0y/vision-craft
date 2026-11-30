@@ -9,7 +9,7 @@ import type {
 } from "@/domain/monitor/apis/monitor.dto";
 import styles from "@/domain/monitor/components/JobChip.module.css";
 import { useMonitor } from "@/domain/monitor/queries/monitor";
-import Button, { IconButton } from "@/shared/components/ui/Button";
+import Button, { IconButton, Spinner } from "@/shared/components/ui/Button";
 import { ProgressBar } from "@/shared/components/ui/Feedback";
 import Icon, { type IconName } from "@/shared/components/ui/Icon";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
@@ -176,7 +176,7 @@ export default function JobChip({
       >
         {job.stopping ? (
           <>
-            <span className={styles.spin} aria-hidden="true" />
+            <Spinner />
             <span className={styles.name}>{m.stopping}</span>
           </>
         ) : (

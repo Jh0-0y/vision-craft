@@ -394,24 +394,6 @@
   background: var(--surface-active);
 }
 
-.chip {
-  display: inline-flex;
-  gap: var(--space-1);
-  align-items: center;
-  height: 20px;
-  padding: 0 6px;
-  border-radius: var(--radius-sm);
-  background: var(--neutral-bg);
-  color: var(--neutral);
-  font-size: var(--type-caption-size);
-  font-weight: var(--type-label-weight);
-}
-
-.chip.info {
-  background: var(--info-bg);
-  color: var(--info);
-}
-
 .foot {
   display: flex;
   gap: var(--space-2);

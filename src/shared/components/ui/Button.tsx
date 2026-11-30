@@ -38,9 +38,14 @@ export default function Button({
     >
       {icon && <Icon name={icon} size="sm" />}
       {children}
-      {busy && <span className={styles.spin} aria-hidden="true" />}
+      {busy && <Spinner />}
     </button>
   );
+}
+
+/** The one inline spinner (the busy button's). */
+export function Spinner() {
+  return <span className={styles.spinner} aria-hidden="true" />;
 }
 
 /** Icon-only button. `label` is its accessible name and tooltip.

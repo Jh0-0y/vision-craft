@@ -1035,15 +1035,11 @@ export default function InferencePage({
                     </span>
                   )}
                 </div>
-                {vr && vr.total > 0 ? (
-                  <ProgressBar
-                    value={vr.ready}
-                    max={vr.total}
-                    label={ti.runningTitle}
-                  />
-                ) : (
-                  <Skeleton width="100%" />
-                )}
+                <ProgressBar
+                  value={vr && vr.total > 0 ? vr.ready : null}
+                  max={vr?.total ?? 0}
+                  label={ti.runningTitle}
+                />
                 {vr && vr.total > 0 && (
                   <span className={`${styles.small} ${sets.muted} ${sets.num}`}>
                     {ti.framesValue(vr.ready, vr.total)}

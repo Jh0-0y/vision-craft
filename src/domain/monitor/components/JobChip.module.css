@@ -107,22 +107,6 @@
   color: var(--text-muted);
 }
 
-.spin {
-  flex: none;
-  width: 14px;
-  height: 14px;
-  border: 2px solid var(--surface-active);
-  border-top-color: var(--text-muted);
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
 /* D2 ⑦: under 1180 (--job-chip-compact-below) the memory value goes. */
 @media (width < 1180px) {
   .wide {
@@ -231,8 +215,8 @@
   /* The bell (and the gap before it) sits to the right of the chip. */
   right: calc(-1 * (var(--titlebar-button-width) + var(--job-chip-gap)));
   z-index: var(--z-popover);
-  width: var(--job-popover-width);
-  border-radius: var(--radius-lg);
+  width: var(--popover-width);
+  border-radius: var(--radius-xl);
   outline: var(--border-width) solid var(--border);
   background: var(--surface);
   box-shadow: var(--shadow-lg);

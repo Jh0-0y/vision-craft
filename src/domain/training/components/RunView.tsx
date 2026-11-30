@@ -31,6 +31,7 @@ import PageHead, {
   PageHeadGrow,
 } from "@/shared/components/ui/PageHead";
 import Dialog from "@/shared/components/ui/Dialog";
+import { Band } from "@/shared/components/ui/DialogParts";
 import {
   EmptyState,
   ProgressBar,
@@ -198,33 +199,35 @@ export default function RunView({
   } else if (failed) {
     const at = (run.stoppedAtEpoch ?? run.epochsDone) || 0;
     bar = (
-      <div className={styles.alertBar} role="alert">
-        <Icon name="alert-circle" size="sm" />
-        <div>
-          <b>
+      <Band
+        flush
+        tone="danger"
+        title={
+          <>
             {at > 0 ? r.failedAt(at) : r.failedBefore}
             {" — "}
             {r.fail[failKey(run.failCode)]}
-          </b>
-          {run.checkpointEpoch !== null && <span>{r.keptLast}</span>}
-        </div>
-      </div>
+          </>
+        }
+      >
+        {run.checkpointEpoch !== null && r.keptLast}
+      </Band>
     );
   } else {
     const banner = runBanner(run);
     if (banner)
       bar = (
-        <div className={`${styles.alertBar} ${styles.warnBar}`} role="status">
-          <Icon name="alert-triangle" size="sm" />
-          <div>
-            <b>
-              {banner === "cut"
-                ? r.cutAt(run.stoppedAtEpoch ?? kept + 1)
-                : t.training.banner.cannot}
-            </b>
-            {banner !== "cut" && <span>{t.training.banner[banner]}</span>}
-          </div>
-        </div>
+        <Band
+          flush
+          tone="warning"
+          title={
+            banner === "cut"
+              ? r.cutAt(run.stoppedAtEpoch ?? kept + 1)
+              : t.training.banner.cannot
+          }
+        >
+          {banner !== "cut" && t.training.banner[banner]}
+        </Band>
       );
   }
 

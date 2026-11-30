@@ -11,7 +11,7 @@ import {
   usePickWorkspace,
   useRecentProjects,
 } from "@/domain/workspace/queries/workspace";
-import Button from "@/shared/components/ui/Button";
+import Button, { Spinner } from "@/shared/components/ui/Button";
 import Dialog from "@/shared/components/ui/Dialog";
 import Icon from "@/shared/components/ui/Icon";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
@@ -123,11 +123,7 @@ export default function ProjectPicker({
           void showMenu();
         }}
       >
-        {bar && opening ? (
-          <span className={styles.pickerSpin} aria-hidden="true" />
-        ) : (
-          <Icon name="folder" size="sm" />
-        )}
+        {bar && opening ? <Spinner /> : <Icon name="folder" size="sm" />}
         <span>{name}</span>
         <Icon name="chevron-down" size="sm" />
       </button>

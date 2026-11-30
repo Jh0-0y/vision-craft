@@ -42,14 +42,13 @@ import Button from "@/shared/components/ui/Button";
 import { Badge } from "@/shared/components/ui/Chip";
 import Dialog from "@/shared/components/ui/Dialog";
 import StopConfirm from "@/shared/components/ui/StopConfirm";
-import { Caption, Conseq } from "@/shared/components/ui/DialogParts";
+import { Band, Caption, Conseq } from "@/shared/components/ui/DialogParts";
 import {
   EmptyState,
   ProgressBar,
   Skeleton,
 } from "@/shared/components/ui/Feedback";
 import { Checkbox } from "@/shared/components/ui/Field";
-import Icon from "@/shared/components/ui/Icon";
 import PageHead, { PageHeadGrow } from "@/shared/components/ui/PageHead";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 import { useStore } from "@/shared/store/rootStore";
@@ -325,46 +324,46 @@ export default function TrainingPage({
       : d.toLocaleDateString(locale, { month: "short", day: "numeric" });
   };
 
+  // D9-08: an engine update is info on every tab (warning colour only for what blocks).
   const updateBar = engine?.updateNeeded && (
-    <div className={`${styles.alertBar} ${styles.warnBar}`} role="status">
-      <Icon name="alert-triangle" size="sm" />
-      <div>
-        {updating && engineDone > 0 && engine?.downloadBytes ? (
-          <>
-            <b>
-              {r.updatingPct(
-                Math.min(
-                  100,
-                  Math.round((engineDone / engine.downloadBytes) * 100),
-                ),
-                engineLeft === null ? null : Math.ceil(engineLeft / 60),
-              )}
-            </b>
-            <ProgressBar
-              value={engineDone}
-              max={engine.downloadBytes}
-              label={r.update}
-            />
-          </>
-        ) : updating ? (
-          <b>{r.updatingWait}</b>
-        ) : engineError ? (
-          <b>
-            {r.updateFailed} {errorMessage(engineError, t.errors)}
-          </b>
-        ) : (
-          <span>{r.updateBanner}</span>
-        )}
-      </div>
-      {!updating && (
-        <Button
-          icon="download"
-          onClick={() => setAskUpdate(() => () => undefined)}
-        >
-          {engineError ? r.retry : r.update}
-        </Button>
+    <Band
+      flush
+      title={
+        updating && engineDone > 0 && engine?.downloadBytes
+          ? r.updatingPct(
+              Math.min(
+                100,
+                Math.round((engineDone / engine.downloadBytes) * 100),
+              ),
+              engineLeft === null ? null : Math.ceil(engineLeft / 60),
+            )
+          : updating
+            ? r.updatingWait
+            : engineError
+              ? `${r.updateFailed} ${errorMessage(engineError, t.errors)}`
+              : undefined
+      }
+      action={
+        !updating && (
+          <Button
+            icon="download"
+            onClick={() => setAskUpdate(() => () => undefined)}
+          >
+            {engineError ? r.retry : r.update}
+          </Button>
+        )
+      }
+    >
+      {updating && engineDone > 0 && engine?.downloadBytes ? (
+        <ProgressBar
+          value={engineDone}
+          max={engine.downloadBytes}
+          label={r.update}
+        />
+      ) : (
+        !updating && !engineError && r.updateBanner
       )}
-    </div>
+    </Band>
   );
   const startOff = !ready || !!engine?.updateNeeded;
   // ⌘R and Training Sets' Start Training open the sheet from outside: the engine comes first.

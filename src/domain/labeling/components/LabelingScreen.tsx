@@ -20,6 +20,7 @@ import DeleteImagesDialog from "@/domain/dataset/components/DeleteImagesDialog";
 import call from "@/shared/api";
 import Button, { IconButton } from "@/shared/components/ui/Button";
 import { EmptyState, Note, Skeleton } from "@/shared/components/ui/Feedback";
+import { Badge } from "@/shared/components/ui/Chip";
 import Icon from "@/shared/components/ui/Icon";
 import PageHead, { PageBack } from "@/shared/components/ui/PageHead";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
@@ -790,9 +791,7 @@ export default function LabelingScreen({
                   {nr ? (
                     <>
                       <div className={styles.revState}>
-                        <span className={`${styles.pill} ${styles.warnPill}`}>
-                          {t.images.chips.nr}
-                        </span>
+                        <Badge tone="warn">{t.images.chips.nr}</Badge>
                         {!image.human && image.labelState !== "none" && (
                           <span className={styles.muted}>{d.auto}</span>
                         )}
@@ -812,10 +811,10 @@ export default function LabelingScreen({
                   ) : (
                     <>
                       <div className={styles.revState}>
-                        <span className={`${styles.pill} ${styles.okPill}`}>
+                        <Badge tone="ok">
                           <Icon name="check" size="sm" />
                           {t.datasets.review.reviewed}
-                        </span>
+                        </Badge>
                       </div>
                       <p className={styles.muted}>{d.reviewedText}</p>
                       <Button

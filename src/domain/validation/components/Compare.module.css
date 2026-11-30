@@ -116,7 +116,7 @@
 }
 
 .cmc {
-  height: 36px;
+  height: var(--list-row-height);
   border-radius: var(--radius-sm);
   outline: var(--border-width) solid var(--border);
   outline-offset: calc(var(--border-width) * -1);

@@ -4,6 +4,7 @@ import styles from "@/domain/inference/components/Inference.module.css";
 import type { Box, ProbeVideo } from "@/domain/inference/apis/inference.dto";
 import { tagShape } from "@/domain/inference/components/tag";
 import { IconButton } from "@/shared/components/ui/Button";
+import { Badge } from "@/shared/components/ui/Chip";
 import Icon from "@/shared/components/ui/Icon";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 import { mediaUrl } from "@/utils/media";
@@ -257,9 +258,11 @@ export default function VideoStage({
           </div>
           {/* D6: the real inference speed, once a run has said it. */}
           {fps !== null && (
-            <span className={`${styles.chip} ${styles.info} ${styles.num}`}>
-              {ti.realFps(fps.toFixed(fps < 10 ? 1 : 0))}
-            </span>
+            <Badge tone="info">
+              <span className={styles.num}>
+                {ti.realFps(fps.toFixed(fps < 10 ? 1 : 0))}
+              </span>
+            </Badge>
           )}
         </div>
       </div>

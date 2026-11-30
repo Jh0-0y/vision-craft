@@ -201,16 +201,19 @@ export function Advanced({
   );
 }
 
-/** D3 band at the top of the body: what is wrong, how to fix it, one button. */
+/** D9 band: what is wrong, how to fix it, one action at the end.
+ * `flush` = right under a page head (D8): full width, no corners, rule below. */
 export function Band({
   tone = "info",
   title,
   action,
+  flush,
   children,
 }: Readonly<{
   tone?: "info" | "warning" | "danger" | "neutral";
   title?: ReactNode;
   action?: ReactNode;
+  flush?: boolean;
   children?: ReactNode;
 }>) {
   const icon =
@@ -221,7 +224,7 @@ export function Band({
         : "info";
   return (
     <div
-      className={`${styles.band} ${styles[tone]}`}
+      className={`${styles.band} ${styles[tone]} ${flush ? styles.flush : ""}`}
       role={tone === "danger" ? "alert" : undefined}
     >
       <Icon name={icon} size="sm" />

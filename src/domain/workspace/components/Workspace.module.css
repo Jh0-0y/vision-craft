@@ -368,7 +368,7 @@
   white-space: nowrap;
 }
 
-.picker > span:not(.pickerSpin) {
+.picker > span {
   max-width: var(--project-picker-name-max);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -397,26 +397,4 @@
 :global(:root[data-inactive]) .picker,
 :global(:root[data-inactive]) .picker > svg {
   color: var(--text-muted);
-}
-
-.pickerSpin {
-  flex: none;
-  width: var(--icon-sm);
-  height: var(--icon-sm);
-  border: 2px solid var(--text-muted);
-  border-right-color: transparent;
-  border-radius: var(--radius-full);
-  animation: pickerSpin 0.8s linear infinite;
-}
-
-@keyframes pickerSpin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .pickerSpin {
-    animation: none;
-  }
 }

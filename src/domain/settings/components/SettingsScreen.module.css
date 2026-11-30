@@ -100,27 +100,6 @@
   white-space: nowrap;
 }
 
-.spinner {
-  width: 14px;
-  height: 14px;
-  border: 2px solid var(--text-muted);
-  border-right-color: transparent;
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .spinner {
-    animation: none;
-  }
-}
-
 .load {
   display: inline-flex;
   align-items: center;

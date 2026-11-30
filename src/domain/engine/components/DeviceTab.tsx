@@ -1,6 +1,6 @@
 import { useEngineStatus } from "@/domain/engine/queries/engine";
 import styles from "@/domain/settings/components/SettingsScreen.module.css";
-import Button from "@/shared/components/ui/Button";
+import Button, { Spinner } from "@/shared/components/ui/Button";
 import { Group, Row } from "@/shared/components/ui/DialogParts";
 import { Note } from "@/shared/components/ui/Feedback";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
@@ -31,7 +31,7 @@ export default function DeviceTab({
         <Row label={s.deviceName} help={s.deviceHelp}>
           {!engine ? (
             <span className={styles.load} aria-label={t.install.installing}>
-              <i className={styles.spinner} />
+              <Spinner />
             </span>
           ) : (
             <span className={installed ? "" : styles.muted} data-selectable>

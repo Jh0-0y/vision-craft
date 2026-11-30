@@ -18,7 +18,7 @@ import {
 } from "@/domain/engine/queries/engine";
 import cs from "@/domain/components/components/ComponentsTab.module.css";
 import styles from "@/domain/settings/components/SettingsScreen.module.css";
-import Button from "@/shared/components/ui/Button";
+import Button, { Spinner } from "@/shared/components/ui/Button";
 import { Badge } from "@/shared/components/ui/Chip";
 import Dialog from "@/shared/components/ui/Dialog";
 import {
@@ -51,7 +51,7 @@ export default function ComponentsTab({
   if (!engine) {
     return (
       <span className={styles.load} aria-label={t.install.installing}>
-        <i className={styles.spinner} />
+        <Spinner />
       </span>
     );
   }

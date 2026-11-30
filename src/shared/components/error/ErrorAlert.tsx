@@ -18,13 +18,15 @@ export default function ErrorAlert() {
   }
 
   return (
-    <div role="alert">
-      <Note tone="danger">
-        {errorMessage(error, t.errors)}{" "}
+    <Note
+      tone="danger"
+      actions={
         <Button variant="plain" onClick={dismissError}>
           {t.errors.dismiss}
         </Button>
-      </Note>
-    </div>
+      }
+    >
+      {errorMessage(error, t.errors)}
+    </Note>
   );
 }

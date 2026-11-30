@@ -1,5 +1,6 @@
 import type { CSSProperties, ReactNode } from "react";
 
+import { Band } from "@/shared/components/ui/DialogParts";
 import styles from "@/shared/components/ui/Feedback.module.css";
 import Icon, { type IconName } from "@/shared/components/ui/Icon";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
@@ -132,7 +133,7 @@ export function Toast({
   );
 }
 
-/** Banner (`.banner`) across the top of the body: info, warning or danger, an optional button at the end. */
+/** Band right under a page head: the one D9 band, full width. */
 export function Note({
   tone = "info",
   actions,
@@ -142,17 +143,9 @@ export function Note({
   actions?: ReactNode;
   children: ReactNode;
 }>) {
-  const icon =
-    tone === "info"
-      ? "info"
-      : tone === "warning"
-        ? "alert-triangle"
-        : "alert-circle";
   return (
-    <div className={`${styles.note} ${styles[tone]}`}>
-      <Icon name={icon} size="sm" />
-      <div className={styles.grow}>{children}</div>
-      {actions}
-    </div>
+    <Band flush tone={tone} action={actions}>
+      {children}
+    </Band>
   );
 }
