@@ -39,7 +39,7 @@ type T = ReturnType<typeof useI18n>["t"]["monitor"];
 const count = (j: MonitorJob) =>
   j.done !== null && j.total !== null ? `${j.done}/${j.total}` : null;
 
-/** "에포크 12/100", "준비 중" or "멈추는 중…". */
+/** "에포크 12/100", "준비 중" or "중지하는 중…". */
 function stepText(m: T, j: MonitorJob) {
   if (j.stopping) return m.stopping;
   if (j.done === null || j.total === null) return m.preparing;

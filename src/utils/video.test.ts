@@ -5,6 +5,7 @@ import type { VideoInfo } from "@/domain/video/apis/video.dto";
 import type { VideoBox } from "@/domain/inference/apis/inference.dto";
 import {
   MAX_BOXES,
+  MAX_IMAGE_BOXES,
   RESERVE,
   SIMILAR,
   clock,
@@ -78,13 +79,38 @@ test("keepFrames keeps frames up to the box limit and stops at the one that pass
     frames.map((f) => f.length),
     [2, 0, 3],
   );
-  assert.equal(keepFrames(frames, 5, msg(3, [0, 1, 4]), 5), 6);
+  assert.equal(keepFrames(frames, 5, msg(3, [0, 1, 4]), 5), Infinity);
   assert.deepEqual(
     frames.map((f) => f.length),
     [2, 0, 3, 0],
     "frame 4 crossed it, 5 never read",
   );
   assert.equal(MAX_BOXES, 2_000_000);
+});
+
+test("keepFrames stops at a frame with more than 200 boxes and keeps the ones before (H24)", () => {
+  const box = {} as VideoBox;
+  const frames: VideoBox[][] = [];
+  const at = (i: number, n: number): [number, number, VideoBox[]] => [
+    i,
+    0,
+    Array(n).fill(box),
+  ];
+  assert.equal(MAX_IMAGE_BOXES, 200);
+  assert.equal(
+    keepFrames(frames, 0, [at(0, 200), at(1, 3)]),
+    203,
+    "200 is still fine",
+  );
+  assert.equal(
+    keepFrames(frames, 203, [at(2, 5), at(3, 201), at(4, 1)]),
+    Infinity,
+  );
+  assert.deepEqual(
+    frames.map((f) => f.length),
+    [200, 3, 5],
+    "frame 3 crossed it, 4 never read",
+  );
 });
 
 test("UI-12 defaults are 1 per second over the whole video, no limit, similar skipped", () => {

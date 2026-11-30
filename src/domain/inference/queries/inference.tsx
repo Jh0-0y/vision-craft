@@ -87,7 +87,8 @@ export function useInference(session: string) {
     fullSize: null,
     tileSize: null,
     overlap: null,
-    conf: 0.25,
+    // D6b 3: the inference screen alone starts at 0.5 (Auto-label and Validation keep 0.25).
+    conf: 0.5,
     mergeOpen: false,
     shown: null,
   });
@@ -104,7 +105,7 @@ export interface VideoRun {
   fps: number | null;
   names: string[];
   outcome: VideoOutcome | null;
-  /** Stopped by the screen at {@link MAX_BOXES} (PM H-3 6). */
+  /** Stopped by the screen at {@link MAX_BOXES}, or at a frame past `MAX_IMAGE_BOXES` (H24). */
   tooMany: boolean;
 }
 

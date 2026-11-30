@@ -127,18 +127,23 @@ export function parseClock(text: string) {
  * stopped; the frames so far stay. */
 export const MAX_BOXES = 2_000_000;
 
+/** Boxes one image or one video frame may have (대표님 H24): past it inference stops as "too
+ * many boxes" and what came before stays. */
+export const MAX_IMAGE_BOXES = 200;
+
 /** Keeps one `predict-video` message's frames in `frames` while the run's boxes stay within
- * `max` (PM H-3 6). Returns the new count; past `max` the frame that crossed it and the rest
- * are dropped and the run must stop. */
+ * `max` and each frame's within `perFrame` (PM H-3 6, H24). Returns the new count; past either
+ * limit it is `Infinity`, the frame that crossed it and the rest are dropped and the run must stop. */
 export function keepFrames(
   frames: VideoBox[][],
   count: number,
   incoming: [number, number, VideoBox[]][],
   max = MAX_BOXES,
+  perFrame = MAX_IMAGE_BOXES,
 ) {
   for (const [i, , boxes] of incoming) {
     count += boxes.length;
-    if (count > max) return count;
+    if (count > max || boxes.length > perFrame) return Infinity;
     frames[i] = boxes;
   }
 

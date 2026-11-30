@@ -24,7 +24,6 @@ export default function VideoStage({
   ready,
   running,
   fps,
-  slice,
   frame,
   boxesAt,
   name,
@@ -38,7 +37,6 @@ export default function VideoStage({
   running: boolean;
   /** Real inference fps, null before the first report. */
   fps: number | null;
-  slice: boolean;
   frame: number;
   /** Frame k's boxes, already filtered; read when that frame is drawn. */
   boxesAt: (k: number) => Box[];
@@ -170,7 +168,6 @@ export default function VideoStage({
   const secs = (k: number) => (k * video.fps[1]) / video.fps[0];
   const pct = (n: number) =>
     `${(Math.min(n, total) / Math.max(1, total)) * 100}%`;
-  const fpsText = fps === null ? "—" : fps.toFixed(fps < 10 ? 1 : 0);
   const preparingFirst = running && ready === 0;
 
   return (
@@ -234,7 +231,7 @@ export default function VideoStage({
           <IconButton
             icon={playing || holding ? "pause" : "play"}
             label={
-              ready === 0 ? ti.waiting : playing || holding ? ti.pause : ti.play
+              ready === 0 || holding ? ti.waiting : playing ? ti.pause : ti.play
             }
             disabled={ready === 0}
             onClick={toggle}
@@ -258,19 +255,12 @@ export default function VideoStage({
               {ti.notYet}
             </span>
           </div>
-          <span className={`${styles.chip} ${styles.num}`}>
-            {ti.readyUntil(clock(secs(ready)))}
-          </span>
-          <span className={`${styles.chip} ${styles.info} ${styles.num}`}>
-            {ti.realFps(fpsText)}
-          </span>
-        </div>
-        <div className={styles.foot}>
-          <Icon name="info" size="sm" />
-          <span>
-            {ti.videoNote}
-            {slice && ` ${ti.sliceSlow}`}
-          </span>
+          {/* D6: the real inference speed, once a run has said it. */}
+          {fps !== null && (
+            <span className={`${styles.chip} ${styles.info} ${styles.num}`}>
+              {ti.realFps(fps.toFixed(fps < 10 ? 1 : 0))}
+            </span>
+          )}
         </div>
       </div>
     </>

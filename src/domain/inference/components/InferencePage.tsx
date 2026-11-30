@@ -24,11 +24,7 @@ import {
   usePickProbe,
 } from "@/domain/inference/queries/inference";
 import ImportModel from "@/domain/model_import/components/ImportModel";
-import {
-  TileNote,
-  tileFieldsOk,
-} from "@/domain/training/components/TileFields";
-import SizeFields from "@/domain/validation/components/SizeFields";
+import { tileFieldsOk, tileOk } from "@/domain/training/components/TileFields";
 import { stopJob } from "@/domain/training/apis/training";
 import { useMonitor } from "@/domain/monitor/queries/monitor";
 import {
@@ -49,6 +45,7 @@ import {
 import Icon from "@/shared/components/ui/Icon";
 import Segmented from "@/shared/components/ui/Segmented";
 import Term from "@/shared/components/ui/Term";
+import Tooltip from "@/shared/components/ui/Tooltip";
 import type { AppError } from "@/shared/api/common.dto";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 import { useVirtualGrid } from "@/shared/hooks/useVirtualGrid";
@@ -58,10 +55,16 @@ import { useStore } from "@/shared/store/rootStore";
 import { formatBytes } from "@/utils/bytes";
 import { errorMessage } from "@/utils/errorMessage";
 import { sizeOk } from "@/utils/autolabel";
-import { overlapShare, startOverlap } from "@/utils/trainingSet";
+import {
+  fitPx,
+  overlapOk,
+  overlapShare,
+  startOverlap,
+} from "@/utils/trainingSet";
 import { failureBranch, jobFailKey } from "@/utils/modelReject";
 import { byFamily } from "@/utils/weights";
-import { type Ran, changed, summary } from "@/utils/inferenceRun";
+import { type Ran, changed } from "@/utils/inferenceRun";
+import { MAX_IMAGE_BOXES } from "@/utils/video";
 
 import { Menu } from "@tauri-apps/api/menu";
 
@@ -339,7 +342,7 @@ export default function InferencePage({
         <EmptyState
           icon="hourglass"
           title={ti.busy[busy]}
-          text={busy === "training" ? ti.busyText : ti.busyOtherText}
+          text={ti.busyText}
           actions={
             <Button
               variant="primary"
@@ -358,7 +361,8 @@ export default function InferencePage({
       <div className={sets.page}>
         <EmptyState
           icon="package"
-          title={t.errors.ENGINE_MISSING}
+          title={ti.engineTitle}
+          text={ti.engineText}
           actions={
             <Button variant="primary" onClick={onNeedEngine}>
               {t.install.openComponents}
@@ -408,6 +412,8 @@ export default function InferencePage({
           const b = failureBranch(outcome.failure);
           if (b) return t.models.reasons[b];
           const k = jobFailKey(outcome.failure.code);
+          if (k === "memory")
+            return ran?.slice ? ti.failMemoryTiled : ti.failMemory;
           if (k !== "data") return t.scores.failed[k];
           const reason = String(outcome.failure.reason);
           if (isVideo)
@@ -515,7 +521,15 @@ export default function InferencePage({
           }
         : { fullSize: ran.size }),
     });
-  const failed = failure ?? (vr?.tooMany ? ti.tooManyBoxes : null);
+  // H24: one image or one video frame past MAX_IMAGE_BOXES stops as "too many boxes"; what came stays.
+  const tooMany = isVideo
+    ? !!vr?.tooMany
+    : !!done && done.boxes.length > MAX_IMAGE_BOXES;
+  const nChanged = diff
+    ? [diff.model, diff.mode, diff.size, diff.conf, diff.merge].filter(Boolean)
+        .length
+    : 0;
+  // D6c: the run section says the values are wrong; the fields say which and how.
   const invalidLine = okSettings ? null : (
     <span className={ev.err}>{ti.invalidRun}</span>
   );
@@ -529,6 +543,42 @@ export default function InferencePage({
       {ti.runAgain}
     </Button>
   );
+  const saveBtn = (primary: boolean) => (
+    <Button
+      variant={primary ? "primary" : undefined}
+      icon="download"
+      disabled={!done || !image || saving}
+      onClick={saveShown}
+    >
+      {ti.saveResult}
+    </Button>
+  );
+  /** A D6b value field: the number and its unit in one 96-wide box. */
+  const valueBox = (input: ReactNode, bad: boolean, unit?: string) => (
+    <span
+      className={`${styles.gi} ${locked ? styles.giOff : ""} ${bad ? styles.giErr : ""}`}
+    >
+      {input}
+      {unit && <span className={styles.gu}>{unit}</span>}
+    </span>
+  );
+  const row = (label: ReactNode, value: ReactNode, inner?: boolean) => (
+    <div
+      className={`${styles.gr} ${inner ? styles.grIn : ""} ${locked ? styles.grOff : ""}`}
+    >
+      <span className={styles.gl}>{label}</span>
+      {value}
+    </div>
+  );
+  const badLine = (text: string, inner?: boolean) => (
+    <span className={`${styles.gerr} ${inner ? styles.grIn : ""}`} role="alert">
+      {text}
+    </span>
+  );
+  const tileGood = tileOk(size, 1920);
+  const overlapBad = tileGood && !overlapOk(size, overlap);
+  const fit = slice && tileGood ? fitPx(size) : null;
+  const ns = t.trainingSets.sheet;
 
   const stage = isVideo ? (
     vrun.preparing !== null ? (
@@ -551,28 +601,14 @@ export default function InferencePage({
         ready={vr?.ready ?? 0}
         running={vRunning}
         fps={vr?.fps ?? null}
-        slice={vr?.ran.slice ?? slice}
         frame={frame}
         boxesAt={frameBoxes}
         name={name}
         onFrame={showFrame}
       />
     ) : (
-      <EmptyState
-        icon="film"
-        title={ti.emptyTitle}
-        text={ti.videoEmptyText}
-        actions={
-          <Button
-            variant="primary"
-            icon="folder-open"
-            disabled={!!busy}
-            onClick={pickVideo}
-          >
-            {ti.openFile}
-          </Button>
-        }
-      />
+      // D6b 1: nothing in the body before a file is in; the toolbar opens one.
+      <div className={styles.canvas} />
     )
   ) : image ? (
     <div className={styles.canvas}>
@@ -607,30 +643,7 @@ export default function InferencePage({
       </svg>
     </div>
   ) : (
-    <EmptyState
-      icon="scan-eye"
-      title={ti.emptyTitle}
-      text={ti.emptyText}
-      actions={
-        <>
-          <Button
-            variant="primary"
-            icon="folder-open"
-            disabled={probe.isPending || !!busy}
-            onClick={pickFile}
-          >
-            {ti.openFile}
-          </Button>
-          <Button
-            icon="images"
-            disabled={!!busy}
-            onClick={() => setChoosing(true)}
-          >
-            {ti.chooseImages}
-          </Button>
-        </>
-      }
-    />
+    <div className={styles.canvas} />
   );
 
   return (
@@ -652,27 +665,26 @@ export default function InferencePage({
           ]}
         />
         <span className={sets.sp} />
-        {isVideo
-          ? video && (
-              <Button
-                icon="folder-open"
-                disabled={vrun.preparing !== null || !!busy}
-                onClick={pickVideo}
-              >
-                {ti.openFile}
-              </Button>
-            )
-          : image && (
-              <Button
-                icon="folder-open"
-                aria-haspopup="menu"
-                disabled={probe.isPending || !!busy}
-                onClick={() => void openMenu()}
-              >
-                {ti.openImage}
-                <Icon name="chevron-down" size="sm" />
-              </Button>
-            )}
+        {/* D6b 1: opening sits at the right end, before and after a file is in. */}
+        {isVideo ? (
+          <Button
+            icon="film"
+            disabled={vrun.preparing !== null || !!busy}
+            onClick={pickVideo}
+          >
+            {ti.openVideo}
+          </Button>
+        ) : (
+          <Button
+            icon="scan-eye"
+            aria-haspopup="menu"
+            disabled={probe.isPending || !!busy}
+            onClick={() => void openMenu()}
+          >
+            {ti.openImage}
+            <Icon name="chevron-down" size="sm" />
+          </Button>
+        )}
       </div>
       {pickError && (
         <div className={styles.line}>
@@ -762,203 +774,273 @@ export default function InferencePage({
               )}
             </Select>
           </Field>
-          <span className={`${styles.small} ${sets.muted}`}>
-            {al.trainedSize(model.imgsz)}
-          </span>
-          {mine.length + partial.length === 0 && <Note>{noMine}</Note>}
-          <h3 className={styles.secH}>
-            {ti.settingsHead}
-            {locked && (
-              <span className={styles.lock}>
-                <Icon name="lock" size="sm" />
-                {ti.lockedNote}
-              </span>
+          <span className={`${styles.meta} ${styles.small} ${sets.muted}`}>
+            <span>{al.trainedSize(model.imgsz)}</span>
+            {mine.length + partial.length === 0 && (
+              <span>{ti.noMineShort}</span>
             )}
+          </span>
+          <h3 className={styles.secH}>
+            <span className={styles.secT}>
+              {ti.settingsHead}
+              {/* Q3 ①: the lock icon, its why on hover. */}
+              {locked && (
+                <Tooltip label={ti.lockedNote}>
+                  <span
+                    className={styles.lock}
+                    role="img"
+                    aria-label={ti.lockedNote}
+                  >
+                    <Icon name="lock" size="sm" />
+                  </span>
+                </Tooltip>
+              )}
+            </span>
           </h3>
-          <div className={styles.setRow}>
-            <span className={ev.lab}>
-              {t.evaluate.mode}
-              {dot(diff?.mode)}
-            </span>
-            <Segmented
-              label={t.evaluate.mode}
-              value={slice ? "tiled" : "full"}
-              disabled={locked}
-              options={[
-                { value: "full", label: al.full },
-                { value: "tiled", label: al.tiled },
-              ]}
-              onChange={(m) => set({ slice: m === "tiled" })}
-            />
-          </div>
-          <div className={styles.sizes}>
-            {diff?.size && <span className={styles.dotRow}>{dot(true)}</span>}
-            <SizeFields
-              names
-              mode={slice ? "tiled" : "full"}
-              size={size}
-              overlap={overlap}
-              auto={view.overlap === null}
-              disabled={locked}
-              onChange={setSize}
-            />
-          </div>
-          {slice && <TileNote size={size} overlap={overlap} />}
-          {!okSize && !slice && <span className={ev.err}>{al.sizeBad}</span>}
-          <div className={styles.setRow}>
-            <span className={ev.lab}>
-              <Term id="confidence" />
-              {dot(diff?.conf)}
-            </span>
-            <NumberInput
-              label={t.terms.confidence.name}
-              value={Number.isNaN(conf) ? null : conf}
-              min={0.05}
-              max={0.95}
-              step={0.05}
-              invalid={!okConf}
-              disabled={locked}
-              onChange={(v) => set({ conf: Math.round(v * 100) / 100 })}
-              onClear={() => set({ conf: NaN })}
-            />
-          </div>
-          {!okConf && <span className={ev.err}>{ti.confBad}</span>}
-          {slice && (
-            <button
-              type="button"
-              className={styles.more}
-              aria-expanded={view.mergeOpen}
-              onClick={() => set({ mergeOpen: !view.mergeOpen })}
-            >
-              <Icon
-                name={view.mergeOpen ? "chevron-down" : "chevron-right"}
-                size="sm"
+          <div className={styles.gw}>
+            <div className={styles.modeRow}>
+              <Segmented
+                label={t.evaluate.mode}
+                value={slice ? "tiled" : "full"}
+                disabled={locked}
+                options={[
+                  { value: "full", label: al.full },
+                  { value: "tiled", label: al.tiled },
+                ]}
+                onChange={(m) => set({ slice: m === "tiled" })}
               />
-              {ti.merge}
-              {dot(diff?.merge)}
-              {!view.mergeOpen &&
-                (okMerge ? (
-                  <span className={`${sets.num} ${sets.muted}`}>
-                    {match === "ios" ? "IoS" : "IoU"} {threshold.toFixed(2)}
+              {dot(diff?.mode)}
+            </div>
+            <div className={styles.grp}>
+              {slice ? (
+                <>
+                  {row(
+                    <>
+                      {t.terms.tileSize.name}
+                      {dot(diff?.size)}
+                    </>,
+                    valueBox(
+                      <NumberInput
+                        label={t.terms.tileSize.name}
+                        value={Number.isNaN(size) ? null : size}
+                        min={320}
+                        max={1920}
+                        step={32}
+                        invalid={!tileGood}
+                        disabled={locked}
+                        onChange={(v) => setSize({ size: v })}
+                        onClear={() => setSize({ size: NaN })}
+                      />,
+                      !tileGood,
+                      "px",
+                    ),
+                  )}
+                  {!tileGood && badLine(ns.tileBad(1920))}
+                  {row(
+                    t.terms.overlapPx.name,
+                    valueBox(
+                      <NumberInput
+                        label={t.terms.overlapPx.name}
+                        value={Number.isNaN(overlap) ? null : overlap}
+                        min={0}
+                        max={
+                          Number.isNaN(size) ? undefined : Math.floor(size / 2)
+                        }
+                        step={32}
+                        invalid={overlapBad}
+                        disabled={locked}
+                        onChange={(v) => setSize({ overlap: v })}
+                        onClear={() => setSize({ overlap: NaN })}
+                      />,
+                      overlapBad,
+                      "px",
+                    ),
+                  )}
+                  {overlapBad && badLine(ns.overlapBad(size))}
+                  {fit !== null && fit !== overlap && (
+                    <div className={styles.gfit}>
+                      <Button
+                        variant="plain"
+                        disabled={locked}
+                        onClick={() => setSize({ overlap: fit })}
+                      >
+                        {ti.fitOverlap(fit)}
+                      </Button>
+                    </div>
+                  )}
+                </>
+              ) : (
+                <>
+                  {row(
+                    <>
+                      <Term id="imageSize" />
+                      {dot(diff?.size)}
+                    </>,
+                    valueBox(
+                      <NumberInput
+                        label={t.terms.imageSize.name}
+                        value={Number.isNaN(size) ? null : size}
+                        min={320}
+                        max={1920}
+                        step={32}
+                        invalid={!okSize}
+                        disabled={locked}
+                        onChange={(v) => setSize({ size: v })}
+                        onClear={() => setSize({ size: NaN })}
+                      />,
+                      !okSize,
+                      "px",
+                    ),
+                  )}
+                  {!okSize && badLine(al.sizeBad)}
+                </>
+              )}
+              {row(
+                <>
+                  <Term id="confidence" />
+                  {dot(diff?.conf)}
+                </>,
+                valueBox(
+                  <NumberInput
+                    label={t.terms.confidence.name}
+                    value={Number.isNaN(conf) ? null : conf}
+                    min={0.05}
+                    max={0.95}
+                    step={0.05}
+                    invalid={!okConf}
+                    disabled={locked}
+                    onChange={(v) => set({ conf: Math.round(v * 100) / 100 })}
+                    onClear={() => set({ conf: NaN })}
+                  />,
+                  !okConf,
+                ),
+              )}
+              {!okConf && badLine(ti.confBad)}
+              {slice && (
+                // D6c: folding only shows or hides, so it stays on while inference runs.
+                <button
+                  type="button"
+                  className={`${styles.gr} ${styles.ghead}`}
+                  aria-expanded={view.mergeOpen}
+                  onClick={() => set({ mergeOpen: !view.mergeOpen })}
+                >
+                  <span className={styles.gl}>
+                    <Icon
+                      name={view.mergeOpen ? "chevron-down" : "chevron-right"}
+                      size="sm"
+                    />
+                    {ti.merge}
+                    {dot(diff?.merge)}
                   </span>
-                ) : (
-                  <span className={styles.bad}>
-                    <Icon name="alert-circle" size="sm" />
-                    {ti.mergeBadShort(
-                      match === "ios" ? ti.mergeIos : ti.mergeIou,
-                    )}
-                  </span>
-                ))}
-            </button>
-          )}
-          {slice && view.mergeOpen && (
+                  {!view.mergeOpen &&
+                    (okMerge ? (
+                      <span className={`${sets.num} ${sets.muted}`}>
+                        {match === "ios" ? "IoS" : "IoU"} {threshold.toFixed(2)}
+                      </span>
+                    ) : (
+                      <span className={styles.bad}>
+                        <Icon name="alert-circle" size="sm" />
+                        {ti.mergeBadShort(
+                          match === "ios" ? ti.mergeIos : ti.mergeIou,
+                        )}
+                      </span>
+                    ))}
+                </button>
+              )}
+              {slice && view.mergeOpen && (
+                <>
+                  {row(
+                    ti.mergeBy,
+                    <span className={styles.seg96}>
+                      <Segmented
+                        label={ti.mergeBy}
+                        value={match}
+                        disabled={locked}
+                        onChange={(v) => set({ match: v })}
+                        options={[
+                          { value: "iou", label: "IoU" },
+                          { value: "ios", label: "IoS" },
+                        ]}
+                      />
+                    </span>,
+                    true,
+                  )}
+                  {row(
+                    match === "ios" ? ti.mergeIos : ti.mergeIou,
+                    valueBox(
+                      <NumberInput
+                        label={match === "ios" ? ti.mergeIos : ti.mergeIou}
+                        value={Number.isNaN(threshold) ? null : threshold}
+                        min={0.3}
+                        max={0.9}
+                        step={0.05}
+                        invalid={!okMerge}
+                        disabled={locked}
+                        onChange={(v) =>
+                          set({ threshold: Math.round(v * 100) / 100 })
+                        }
+                        onClear={() => set({ threshold: NaN })}
+                      />,
+                      !okMerge,
+                    ),
+                    true,
+                  )}
+                  {!okMerge && badLine(ti.mergeBad, true)}
+                </>
+              )}
+            </div>
+          </div>
+          {/* D6: the result group shows only once there is a result or a run. */}
+          {(hasResult || running) && (
             <>
-              <div className={styles.setRow}>
-                <span className={ev.lab}>{ti.mergeBy}</span>
-                <Segmented
-                  label={ti.mergeBy}
-                  value={match}
-                  disabled={locked}
-                  onChange={(v) => set({ match: v })}
-                  options={[
-                    { value: "iou", label: "IoU" },
-                    { value: "ios", label: "IoS" },
-                  ]}
-                />
-              </div>
-              <div className={styles.setRow}>
-                <span className={ev.lab}>
-                  {match === "ios" ? ti.mergeIos : ti.mergeIou}
-                </span>
-                <NumberInput
-                  label={match === "ios" ? ti.mergeIos : ti.mergeIou}
-                  value={Number.isNaN(threshold) ? null : threshold}
-                  min={0.3}
-                  max={0.9}
-                  step={0.05}
-                  invalid={!okMerge}
-                  disabled={locked}
-                  onChange={(v) =>
-                    set({ threshold: Math.round(v * 100) / 100 })
-                  }
-                  onClear={() => set({ threshold: NaN })}
-                />
-              </div>
-              {!okMerge && <span className={ev.err}>{ti.mergeBad}</span>}
+              <h3 className={styles.secH}>{ti.resultHead}</h3>
+              <table className={`${sets.tbl} ${styles.counts}`}>
+                <thead>
+                  <tr>
+                    <th>{ti.colClass}</th>
+                    <th className={sets.r}>
+                      {isVideo ? ti.colFrame : ti.colCount}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {!hasResult ? (
+                    <tr>
+                      <td>
+                        <Skeleton width={80} />
+                      </td>
+                      <td className={sets.r}>
+                        <Skeleton width={20} />
+                      </td>
+                    </tr>
+                  ) : (
+                    [...counts]
+                      .sort((a, b) => b[1] - a[1])
+                      .map(([cls, n]) => (
+                        <tr key={cls}>
+                          <td>
+                            <span className={styles.clsRow}>
+                              <i
+                                className={styles.sw}
+                                style={{ background: color(cls) }}
+                              />
+                              <span className={styles.clsName}>
+                                {name(cls)}
+                              </span>
+                            </span>
+                          </td>
+                          <td className={`${sets.r} ${sets.num}`}>{n}</td>
+                        </tr>
+                      ))
+                  )}
+                </tbody>
+              </table>
             </>
           )}
-          <h3 className={styles.secH}>{ti.resultHead}</h3>
-          {ran && (
-            <span
-              className={`${styles.small} ${stale ? styles.struck : sets.muted} ${sets.num}`}
-            >
-              {summary(ran, ti.resultOverlap)}
-              {vr && (running || outcome?.kind === "stopped")
-                ? ` ${ti.resultUpTo(vr.ready)}`
-                : ""}
-            </span>
-          )}
-          {stale && (
-            <Note
-              tone="warning"
-              actions={
-                <Button variant="plain" icon="undo" onClick={revert}>
-                  {ti.revert}
-                </Button>
-              }
-            >
-              {ti.staleNote}
-            </Note>
-          )}
-          {hasResult || running ? (
-            <table className={`${sets.tbl} ${styles.counts}`}>
-              <thead>
-                <tr>
-                  <th>{ti.colClass}</th>
-                  <th className={sets.r}>
-                    {isVideo ? ti.colFrame : ti.colCount}
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {!hasResult ? (
-                  <tr>
-                    <td>
-                      <Skeleton width={80} />
-                    </td>
-                    <td className={sets.r}>
-                      <Skeleton width={20} />
-                    </td>
-                  </tr>
-                ) : (
-                  [...counts]
-                    .sort((a, b) => b[1] - a[1])
-                    .map(([cls, n]) => (
-                      <tr key={cls}>
-                        <td>
-                          <span className={styles.clsRow}>
-                            <i
-                              className={styles.sw}
-                              style={{ background: color(cls) }}
-                            />
-                            <span className={styles.clsName}>{name(cls)}</span>
-                          </span>
-                        </td>
-                        <td className={`${sets.r} ${sets.num}`}>{n}</td>
-                      </tr>
-                    ))
-                )}
-              </tbody>
-            </table>
-          ) : (
-            <span className={`${styles.small} ${sets.muted}`}>
-              {ti.resultHint}
-            </span>
-          )}
-          {/* D3-16: progress and Stop live here only, not on the stage or the job chip. D5 9:
-              stopped, failed and stale say so here too. */}
+          {/* D3-16: progress and Stop live here only, not on the stage or the job chip. D6: the
+              run, a stop, a failure and changed settings are said here and nowhere else. */}
           <div
-            className={`${styles.runbar} ${failed && !running ? styles.runFail : ""}`}
+            className={`${styles.runbar} ${failure && !running && !tooMany ? styles.runFail : ""}`}
           >
             {running ? (
               <>
@@ -1006,24 +1088,40 @@ export default function InferencePage({
                   </Button>
                 </div>
               </>
-            ) : failed ? (
+            ) : tooMany ? (
+              <>
+                {/* D6 Q2: a stop, not a failure; what came stays, and so does Save Result…. */}
+                <b className={styles.warnHead} role="status">
+                  <Icon name="alert-triangle" size="sm" />
+                  {ti.tooManyTitle}
+                </b>
+                <span className={`${styles.small} ${sets.muted} ${sets.num}`}>
+                  {vr
+                    ? `${ti.stoppedAt(vr.ready, vr.total)} · ${ti.tooManyText}`
+                    : ti.tooManyText}
+                </span>
+                {invalidLine}
+                <div className={styles.runBtns}>
+                  {!isVideo && saveBtn(false)}
+                  {againBtn(true)}
+                </div>
+              </>
+            ) : failure ? (
               <>
                 <b className={styles.failHead} role="alert">
                   <Icon name="alert-circle" size="sm" />
                   {ti.failedTitle}
                 </b>
-                <span className={styles.small}>{failed}</span>
+                <span className={styles.small}>{failure}</span>
                 {invalidLine}
                 <div className={styles.runBtns}>{againBtn(true)}</div>
               </>
             ) : outcome?.kind === "stopped" ? (
               <>
-                <b role="status">
-                  {vr ? ti.stoppedAt(vr.ready, vr.total) : ti.stopped}
-                </b>
+                <b role="status">{ti.stopped}</b>
                 {vr && (
-                  <span className={`${styles.small} ${sets.muted}`}>
-                    {ti.stoppedText}
+                  <span className={`${styles.small} ${sets.muted} ${sets.num}`}>
+                    {ti.stoppedAt(vr.ready, vr.total)}
                   </span>
                 )}
                 {invalidLine}
@@ -1032,12 +1130,12 @@ export default function InferencePage({
             ) : finished ? (
               <>
                 {stale ? (
-                  <>
-                    <b>{ti.staleTitle}</b>
-                    <span className={`${styles.small} ${sets.muted}`}>
-                      {ti.staleText}
-                    </span>
-                  </>
+                  <span className={styles.staleRow}>
+                    <b className={styles.small}>{ti.staleTitle(nChanged)}</b>
+                    <Button variant="plain" icon="undo" onClick={revert}>
+                      {ti.revert}
+                    </Button>
+                  </span>
                 ) : (
                   <span className={`${styles.small} ${sets.num}`}>
                     {isVideo
@@ -1050,21 +1148,20 @@ export default function InferencePage({
                 {invalidLine}
                 <div className={styles.runBtns}>
                   {stale && againBtn(true)}
-                  {!isVideo && (
-                    <Button
-                      variant={stale ? undefined : "primary"}
-                      icon="download"
-                      disabled={!done || !image || saving}
-                      onClick={saveShown}
-                    >
-                      {ti.saveResult}
-                    </Button>
-                  )}
+                  {!isVideo && saveBtn(!stale)}
                   {!stale && againBtn(isVideo)}
                 </div>
               </>
             ) : (
               <>
+                {invalidLine ??
+                  (isVideo && video?.frames ? (
+                    <span
+                      className={`${styles.small} ${sets.muted} ${sets.num}`}
+                    >
+                      {ti.runIdleFrames(video.frames)}
+                    </span>
+                  ) : null)}
                 <div className={styles.runBtns}>
                   <Button
                     variant="primary"
@@ -1075,15 +1172,6 @@ export default function InferencePage({
                     {ti.run}
                   </Button>
                 </div>
-                {invalidLine ?? (
-                  <span className={`${styles.small} ${sets.muted}`}>
-                    {!(isVideo ? video : image)
-                      ? ti.runEmpty
-                      : isVideo && video?.frames
-                        ? ti.runIdleFrames(video.frames)
-                        : ti.runIdle}
-                  </span>
-                )}
               </>
             )}
           </div>

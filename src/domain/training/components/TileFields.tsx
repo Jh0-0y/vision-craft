@@ -6,7 +6,7 @@ import Term from "@/shared/components/ui/Term";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 import { fitPx, overlapOk, tileAxes } from "@/utils/trainingSet";
 
-const tileOk = (size: number, max: number) =>
+export const tileOk = (size: number, max: number) =>
   Number.isInteger(size) && size >= 320 && size <= max && size % 32 === 0;
 
 /** Tile Size and overlap in px are both right (the training sheet's rule, PM H12). */

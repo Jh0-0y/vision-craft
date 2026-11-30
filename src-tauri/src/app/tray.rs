@@ -258,7 +258,7 @@ mod tests {
             "Training · Epoch 12/100"
         );
         assert_eq!(job_line(&ko, &job(None, false)), "학습 중 · 준비 중");
-        assert_eq!(job_line(&ko, &job(Some(12), true)), "학습 중 · 멈추는 중…");
+        assert_eq!(job_line(&ko, &job(Some(12), true)), "학습 중 · 중지하는 중…");
         let u = Usage {
             cpu: Some(45.2),
             mem_used: Some(12_992_000_000),
@@ -276,7 +276,7 @@ mod tests {
             ..u.clone()
         };
         assert_eq!(usage_line(&en, Some(&no_gpu)), "Memory 12.1/16 GB");
-        assert_eq!(usage_line(&ko, None), "읽는 중…");
+        assert_eq!(usage_line(&ko, None), "불러오는 중…");
         let mut t = Tick {
             job: Some(job(Some(12), false)),
             usage: Some(u),
