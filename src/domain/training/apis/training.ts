@@ -41,8 +41,9 @@ export const buildTrainingSetFiles = (id: string, allowCopy: boolean) =>
 export const deleteTrainingSetFiles = (id: string) =>
   call<void>("delete_training_set_files", { id });
 
-export const deleteTrainingSet = (id: string) =>
-  call<void>("delete_training_set", { id });
+/** H26: runs made from it stay unless `withRuns` deletes them too. */
+export const deleteTrainingSet = (id: string, withRuns = false) =>
+  call<void>("delete_training_set", { id, withRuns });
 
 /** Stops the worker job (tile cutting now, training later). */
 export const stopJob = () => call<void>("stop_job");

@@ -61,9 +61,15 @@ pub fn delete_training_set_files(state: State<AppState>, id: String) -> AppResul
 }
 
 #[tauri::command]
-pub fn delete_training_set(state: State<AppState>, id: String) -> AppResult<()> {
+pub fn delete_training_set(app: AppHandle, id: String, with_runs: Option<bool>) -> AppResult<()> {
+    let with_runs = with_runs.unwrap_or(false);
+    // A job may be reading the weights of the runs that go too.
+    if with_runs && app.state::<job::Runner>().busy() {
+        return Err(AppError::JobBusy);
+    }
+    let state = app.state::<AppState>();
     with_conn_mut(&state.workspace, |ws, c| {
-        super::manage::delete_set(c, &ws.root, &id)
+        super::manage::delete_set(c, &ws.root, &id, with_runs)
     })
 }
 

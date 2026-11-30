@@ -75,6 +75,10 @@ export interface Run {
   peakMemBytes: number | null;
   /** H16: mean GPU usage %, null = not read. */
   avgGpuPct: number | null;
+  /** H26: "Training N" — its place among every run made here, deleted ones too. */
+  no: number;
+  /** H26: bytes of `runs/<id>` (0 while it runs). */
+  bytes: number;
 }
 
 export interface Model {

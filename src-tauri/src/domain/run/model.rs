@@ -107,6 +107,10 @@ pub struct Run {
     pub peak_mem_bytes: Option<i64>,
     /// Mean GPU usage % over its samples; `None` = GPU not read.
     pub avg_gpu_pct: Option<f64>,
+    /// "Training N": its place among every run made here, deleted ones too (H26).
+    pub no: u32,
+    /// What `runs/<id>` holds on disk; only `list_training_runs` fills it.
+    pub bytes: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]

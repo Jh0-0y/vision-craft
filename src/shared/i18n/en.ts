@@ -1076,9 +1076,12 @@ export const en = {
     deleteFilesGone: (size: string) => `Tile PNGs and training files, ${size}`,
     deleteFilesKeep:
       "The record (split, tile settings, ID list) · the same files are made again when needed",
-    inUseTitleOf: (name: string) => `${name} can't be deleted`,
-    inUseHint:
-      "Delete the runs that use this training data first, then you can delete it.",
+    deleteSetRunsKeep: (n: number) =>
+      `${n} ${n === 1 ? "training run" : "training runs"} made from it (records, scores, weights) · the training data shows as "(deleted)"`,
+    deleteSetRunsGone: (n: number) =>
+      `${n} ${n === 1 ? "training run" : "training runs"} made from it (records, scores, weights, logs, charts)`,
+    deleteSetWithRuns: (n: number) =>
+      `Also delete the ${n} ${n === 1 ? "training run" : "training runs"} made from this data`,
     tileOverlapValue: (size: number, overlap: number, long = false) =>
       `${long ? "Tile " : ""}${size}px · overlap ${overlap}px`,
     detail: {
@@ -1155,8 +1158,6 @@ export const en = {
     listHint:
       "Click a row to see what went in (images and boxes in train and val). Making training data never changes the original images or labels.",
     inUseTitle: "Can't delete",
-    inUseText: (n: number) =>
-      `${n} ${n === 1 ? "training run uses" : "training runs use"} this training data.`,
     sheet: {
       title: "New Training Data",
       unchanged: "Original images and labels stay as they are.",
@@ -1460,6 +1461,24 @@ export const en = {
   runs: {
     title: "Training",
     start: "Start Training…",
+    select: (name: string) => `Select ${name}`,
+    selectAll: "Select All",
+    runningNoDelete: "Stop a running training before you delete it.",
+    deleteSelected: (n: number) => (n === 1 ? "Delete…" : `Delete ${n}…`),
+    deleteRunsTitle: (name: string, n: number) =>
+      n === 1 ? `Delete ${name}?` : `Delete ${n} training runs?`,
+    deleteRunsGone: (size: string) =>
+      `Training records, scores, weights (best.pt, last.pt), logs and charts, ${size}`,
+    deleteRunsUsed:
+      "They leave the model lists of Inference, Auto-label and Compare Models",
+    deleteRunsStarted: (n: number) =>
+      `${n} ${n === 1 ? "training run" : "training runs"} started from these models stay; their start weights show as "—"`,
+    deleteRunsKeep:
+      "The training data, original images and labels, labels already added by Auto-label, and inference results on screen",
+    deleteRunsConfirm: (n: number) =>
+      n === 1 ? "Delete Training" : `Delete ${n} Training Runs`,
+    deletedRuns: (n: number) =>
+      n === 1 ? "Training deleted" : `${n} training runs deleted`,
     emptyTitle: "No training yet",
     emptyText:
       "Pick a Training Set and start training. The defaults are good enough to begin.",
@@ -2478,8 +2497,6 @@ export const en = {
       "Can't find the model file. Choose another model or import it again.",
     TRAINING_SET_IN_USE:
       "A training or validation is using this training set, so its files can't be deleted or rebuilt.",
-    TRAINING_SET_HAS_RUNS:
-      "Training runs use this training set, so it can't be deleted. You can delete its files only.",
     RUN_NOT_RESUMABLE: "This training can't be resumed.",
     RESUME_VERSION_MISMATCH:
       "The training engine changed, so this training can't be resumed. Start a new training from these weights.",

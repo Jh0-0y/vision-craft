@@ -172,6 +172,7 @@ pub fn run() {
             run::commands::list_models,
             run::commands::rename_model,
             run::commands::delete_model,
+            run::commands::delete_training_runs,
             run::commands::export_model,
             run::commands::check_training_start,
             run::commands::get_run_log,

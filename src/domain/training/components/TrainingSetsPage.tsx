@@ -27,6 +27,7 @@ import type { AppError } from "@/shared/api/common.dto";
 import Button, { IconButton } from "@/shared/components/ui/Button";
 import { Badge } from "@/shared/components/ui/Chip";
 import Dialog from "@/shared/components/ui/Dialog";
+import { Checkbox } from "@/shared/components/ui/Field";
 import PageHead, { PageHeadGrow } from "@/shared/components/ui/PageHead";
 import {
   Caption,
@@ -45,7 +46,7 @@ import { errorMessage } from "@/utils/errorMessage";
 import { buildNeedsEngine, canBuild, setChips } from "@/utils/trainingSet";
 
 type Confirm =
-  | { kind: "files" | "set" | "inUse"; item: SetItem }
+  | { kind: "files" | "set"; item: SetItem }
   /** `sheet`: asked over New Training Set before it closes (Cancel drops the new record). */
   | {
       kind: "copy";
@@ -106,6 +107,8 @@ export default function TrainingSetsPage({
   const [from, setFrom] = useState<TrainingSet | null>(null);
   const [checking, setChecking] = useState(false);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
+  // H26: off each time the delete dialog opens.
+  const [withRuns, setWithRuns] = useState(false);
   const [deleting, setDeleting] = useState<string | null>(null);
   /** The set the Export sheet (UI-19) opens with. */
   const [exporting, setExporting] = useState<string | null>(null);
@@ -205,9 +208,9 @@ export default function TrainingSetsPage({
       .finally(() => setChecking(false));
   };
 
-  const remove = (item: SetItem) => {
+  const remove = (item: SetItem, runsToo: boolean) => {
     setDeleting(item.set.id);
-    deleteSet(item.set.id)
+    deleteSet(item.set.id, runsToo)
       .then(() => {
         if (detail === item.set.id) setDetail(null);
         toast({
@@ -257,8 +260,10 @@ export default function TrainingSetsPage({
           id: "set",
           text: ts.deleteSet,
           enabled: !busy,
-          action: () =>
-            setConfirm({ kind: item.runs > 0 ? "inUse" : "set", item }),
+          action: () => {
+            setWithRuns(false);
+            setConfirm({ kind: "set", item });
+          },
         },
       ],
     });
@@ -584,7 +589,7 @@ export default function TrainingSetsPage({
                 variant="destructive"
                 onClick={() => {
                   setConfirm(null);
-                  remove(confirm.item);
+                  remove(confirm.item, withRuns);
                 }}
               >
                 {ts.deleteSetButton}
@@ -593,25 +598,25 @@ export default function TrainingSetsPage({
           }
         >
           <DeleteConseq
-            gone={[ts.deleteSetGone(formatBytes(confirm.item.bytes))]}
-            keep={[ts.deleteSetKeep]}
-            note={t.dialog.cantUndo}
+            gone={[
+              ts.deleteSetGone(formatBytes(confirm.item.bytes)),
+              ...(withRuns ? [ts.deleteSetRunsGone(confirm.item.runs)] : []),
+            ]}
+            keep={[
+              ts.deleteSetKeep,
+              ...(confirm.item.runs > 0 && !withRuns
+                ? [ts.deleteSetRunsKeep(confirm.item.runs)]
+                : []),
+            ]}
           />
-        </Dialog>
-      )}
-      {confirm?.kind === "inUse" && (
-        <Dialog
-          size="alert"
-          title={ts.inUseTitleOf(confirm.item.set.name)}
-          description={ts.inUseText(confirm.item.runs)}
-          onClose={() => setConfirm(null)}
-          footer={
-            <Button variant="primary" onClick={() => setConfirm(null)}>
-              {t.dialog.ok}
-            </Button>
-          }
-        >
-          <Caption>{ts.inUseHint}</Caption>
+          {confirm.item.runs > 0 && (
+            <Checkbox
+              label={ts.deleteSetWithRuns(confirm.item.runs)}
+              checked={withRuns}
+              onChange={(e) => setWithRuns(e.target.checked)}
+            />
+          )}
+          <Caption>{t.dialog.cantUndo}</Caption>
         </Dialog>
       )}
       {confirm?.kind === "copy" && (

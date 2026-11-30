@@ -235,12 +235,12 @@ export function axisOf(
 export const ticksOf = ([lo, hi]: [number, number]) =>
   [0, 0.25, 0.5, 0.75, 1].map((f) => lo + (hi - lo) * f);
 
-/** The run's number in the project, oldest first (no names until Models has them, P13). */
+/**
+ * The run's number in the project, oldest first (no names until Models has them, P13). Rust
+ * counts deleted runs too, so deleting one doesn't rename the rest (H26).
+ */
 export function runNumbers(runs: readonly Run[]): Map<string, number> {
-  const old = [...runs].sort(
-    (a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id),
-  );
-  return new Map(old.map((r, i) => [r.id, i + 1]));
+  return new Map(runs.map((r) => [r.id, r.no]));
 }
 
 /** UI-40 Status chip, by the design's seven names. */

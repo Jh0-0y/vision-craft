@@ -78,7 +78,9 @@ const RUN_COLS: &str = "id, set_id, start_weights, epochs, imgsz, batch, seed, d
       ORDER BY 0.1 * json_extract(e.metrics, '$.mAP50')
              + 0.9 * COALESCE(json_extract(e.metrics, '$.\"mAP50-95\"'), 0) DESC, e.epoch DESC
       LIMIT 1),
-    peak_mem_bytes, CASE WHEN gpu_samples > 0 THEN gpu_pct_sum / gpu_samples END";
+    peak_mem_bytes, CASE WHEN gpu_samples > 0 THEN gpu_pct_sum / gpu_samples END,
+    (SELECT COUNT(*) FROM training_runs o
+      WHERE (o.created_at, o.id) <= (training_runs.created_at, training_runs.id))";
 
 fn run_row(r: &Row) -> rusqlite::Result<Run> {
     Ok(Run {
@@ -108,13 +110,15 @@ fn run_row(r: &Row) -> rusqlite::Result<Run> {
         has_best: false,
         peak_mem_bytes: r.get(20)?,
         avg_gpu_pct: r.get(21)?,
+        no: r.get(22)?,
+        bytes: 0,
     })
 }
 
 pub fn get(conn: &Connection, id: &str) -> AppResult<Option<Run>> {
     Ok(conn
         .query_row(
-            &format!("SELECT {RUN_COLS} FROM training_runs WHERE id = ?1"),
+            &format!("SELECT {RUN_COLS} FROM training_runs WHERE id = ?1 AND deleted_at IS NULL"),
             [id],
             run_row,
         )
@@ -123,7 +127,8 @@ pub fn get(conn: &Connection, id: &str) -> AppResult<Option<Run>> {
 
 pub fn list(conn: &Connection) -> AppResult<Vec<Run>> {
     let mut st = conn.prepare(&format!(
-        "SELECT {RUN_COLS} FROM training_runs ORDER BY created_at DESC, rowid DESC"
+        "SELECT {RUN_COLS} FROM training_runs WHERE deleted_at IS NULL
+         ORDER BY created_at DESC, rowid DESC"
     ))?;
     Ok(st.query_map([], run_row)?.collect::<Result<_, _>>()?)
 }
@@ -294,7 +299,7 @@ pub fn partial_model(conn: &Connection, run_id: &str) -> AppResult<Option<(Model
                     'runs/' || r.id || '/weights/best.pt', r.classes, r.imgsz, 'detect',
                     s.tile_size, s.tile_stride, NULL, r.ultralytics, r.created_at, r.cleaned, NULL
              FROM training_runs r LEFT JOIN training_sets s ON s.id = r.set_id
-             WHERE r.id = ?1 AND r.state IN ('stopped', 'cut')",
+             WHERE r.id = ?1 AND r.state IN ('stopped', 'cut') AND r.deleted_at IS NULL",
             [run_id],
             model_row,
         )
@@ -403,6 +408,21 @@ pub fn delete_model(conn: &Connection, id: &str, now: i64) -> AppResult<Vec<Stri
     )?;
     tx.commit()?;
     Ok(files)
+}
+
+/// H26: a run's models, their scores and its epochs go; the run row stays as `deleted_at`.
+pub fn delete_run(tx: &Connection, id: &str, now: i64) -> AppResult<()> {
+    tx.execute(
+        "DELETE FROM val_scores WHERE model_id IN (SELECT id FROM models WHERE run_id = ?1)",
+        [id],
+    )?;
+    tx.execute("DELETE FROM models WHERE run_id = ?1", [id])?;
+    tx.execute("DELETE FROM run_epochs WHERE run_id = ?1", [id])?;
+    tx.execute(
+        "UPDATE training_runs SET deleted_at = ?2 WHERE id = ?1",
+        params![id, now],
+    )?;
+    Ok(())
 }
 
 pub struct Imported<'a> {

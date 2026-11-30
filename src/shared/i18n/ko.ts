@@ -1060,10 +1060,11 @@ export const ko: Dict = {
     deleteFilesGone: (size: string) => `타일 PNG와 학습용 파일 ${size}`,
     deleteFilesKeep:
       "기록(분할, 타일 설정, 번호표) · 필요할 때 같은 파일을 다시 생성합니다",
-    inUseTitleOf: (name: string) =>
-      `${name}${josa(name, "을/를")} 삭제할 수 없습니다`,
-    inUseHint:
-      "이 학습 데이터를 사용하는 학습 기록을 먼저 삭제하면 삭제할 수 있습니다.",
+    deleteSetRunsKeep: (n: number) =>
+      `이 데이터로 한 학습 ${n}개(기록·점수·가중치) · 학습 데이터는 "(삭제됨)"으로 보입니다`,
+    deleteSetRunsGone: (n: number) =>
+      `이 데이터로 한 학습 ${n}개(기록·점수·가중치·로그·차트)`,
+    deleteSetWithRuns: (n: number) => `이 데이터로 한 학습 ${n}개도 함께 삭제`,
     tileOverlapValue: (size: number, overlap: number, long = false) =>
       `${long ? "타일 " : ""}${size}px · 겹침 ${overlap}px`,
     detail: {
@@ -1142,7 +1143,6 @@ export const ko: Dict = {
     listHint:
       "줄을 누르면 생성한 결과(train·val에 들어간 이미지와 박스)를 봅니다. 생성해도 원본 이미지·라벨은 변경되지 않습니다.",
     inUseTitle: "삭제할 수 없습니다",
-    inUseText: (n: number) => `학습 기록 ${n}개가 이 학습 데이터를 사용합니다.`,
     sheet: {
       title: "새 학습 데이터",
       unchanged: "생성해도 원본 이미지·라벨은 변경되지 않습니다.",
@@ -1436,6 +1436,25 @@ export const ko: Dict = {
   runs: {
     title: "학습",
     start: "학습 시작…",
+    select: (name: string) => `${name} 선택`,
+    selectAll: "모두 선택",
+    runningNoDelete: "진행 중인 학습은 중지한 뒤 삭제할 수 있습니다.",
+    deleteSelected: (n: number) => (n === 1 ? "삭제…" : `${n}개 삭제…`),
+    deleteRunsTitle: (name: string, n: number) =>
+      n === 1
+        ? `${name}${josa(name, "을/를")} 삭제할까요?`
+        : `학습 ${n}개를 삭제할까요?`,
+    deleteRunsGone: (size: string) =>
+      `학습 기록·점수·가중치(best.pt·last.pt)·로그·차트 ${size}`,
+    deleteRunsUsed: "추론·오토라벨·모델 비교의 모델 목록에서 빠집니다",
+    deleteRunsStarted: (n: number) =>
+      `이 학습의 모델로 시작한 학습 ${n}개는 남고, 시작 가중치가 "—"로 보입니다`,
+    deleteRunsKeep:
+      "학습 데이터와 원본 이미지·라벨, 오토라벨로 이미 넣은 라벨, 화면에 있는 추론 결과",
+    deleteRunsConfirm: (n: number) =>
+      n === 1 ? "학습 삭제" : `학습 ${n}개 삭제`,
+    deletedRuns: (n: number) =>
+      n === 1 ? "학습을 삭제했습니다" : `학습 ${n}개를 삭제했습니다`,
     emptyTitle: "학습 기록이 없습니다",
     emptyText:
       "학습 데이터를 선택해 학습을 시작하세요. 기본값으로도 충분합니다.",
@@ -2418,8 +2437,6 @@ export const ko: Dict = {
       "모델 파일을 찾을 수 없습니다. 다른 모델을 선택하거나 다시 가져와 주세요.",
     TRAINING_SET_IN_USE:
       "이 학습 데이터로 학습하거나 점수를 측정하고 있어 파일을 삭제하거나 다시 생성할 수 없습니다. 완료된 뒤 다시 해 주세요.",
-    TRAINING_SET_HAS_RUNS:
-      "학습 기록이 이 학습 데이터를 사용하고 있어 삭제할 수 없습니다. 파일만 삭제할 수 있습니다.",
     RUN_NOT_RESUMABLE: "이 학습은 재개할 수 없습니다.",
     RESUME_VERSION_MISMATCH:
       "학습 엔진이 변경되어 재개할 수 없습니다. 이 가중치로 새 학습을 시작해 주세요.",

@@ -2,7 +2,7 @@
 
 use super::{Epoch, Model, NewRun, Run, Started, Tracker};
 use crate::app::state::AppState;
-use crate::domain::workspace::{self, with_conn};
+use crate::domain::workspace::{self, with_conn, with_conn_mut};
 use crate::domain::{components, dataset, engine, job};
 use crate::shared::error::{AppError, AppResult};
 use std::sync::Mutex;
@@ -172,6 +172,10 @@ pub fn list_training_runs(state: State<AppState>) -> AppResult<Vec<Run>> {
         for r in &mut runs {
             r.has_best = matches!(r.state, super::RunState::Stopped | super::RunState::Cut)
                 && super::best(&ws.root, &r.id).is_file();
+            // The delete dialog's size; a running run's folder keeps growing.
+            if r.state != super::RunState::Running {
+                r.bytes = workspace::tree_bytes(&super::run_dir(&ws.root, &r.id));
+            }
         }
         Ok(runs)
     })
@@ -226,6 +230,18 @@ pub fn delete_model(app: AppHandle, id: String) -> AppResult<()> {
             }
         }
         Ok(())
+    })
+}
+
+/// H26: deletes runs whole (records, scores, weights, log, plots). Refused while any job runs.
+#[tauri::command]
+pub fn delete_training_runs(app: AppHandle, ids: Vec<String>) -> AppResult<()> {
+    if app.state::<job::Runner>().busy() {
+        return Err(AppError::JobBusy);
+    }
+    let state = app.state::<AppState>();
+    with_conn_mut(&state.workspace, |ws, c| {
+        super::delete_runs(c, &ws.root, &ids, dataset::now_ms())
     })
 }
 

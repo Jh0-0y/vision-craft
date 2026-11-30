@@ -8,6 +8,7 @@ import {
   getRunEpochs,
   listRunPlots,
   deleteModel,
+  deleteTrainingRuns,
   listModels,
   listTrainingRuns,
   renameModel,
@@ -81,6 +82,21 @@ export function useModelEdits(session: string) {
     onSettled: settled,
   });
   return { rename: rename.mutateAsync, remove: remove.mutateAsync };
+}
+
+/** H26: deletes runs whole; every list that shows runs, models or scores reads again. */
+export function useDeleteRuns(session: string) {
+  const queryClient = useQueryClient();
+  const { mutateAsync } = useMutation<void, AppError, string[]>({
+    mutationFn: deleteTrainingRuns,
+    onSettled: () =>
+      Promise.all(
+        ["run", "training", "validation"].map((k) =>
+          queryClient.invalidateQueries({ queryKey: [k, session] }),
+        ),
+      ),
+  });
+  return mutateAsync;
 }
 
 export function useRunEpochs(session: string, id: string | undefined) {

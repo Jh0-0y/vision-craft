@@ -156,7 +156,9 @@ export default function ModelsPage({
       : base.kind === "pretrained"
         ? base.name
         : base.kind === "checkpoint"
-          ? t.runs.runName(numbers.get(base.name) ?? 0)
+          ? numbers.has(base.name)
+            ? t.runs.runName(numbers.get(base.name) ?? 0)
+            : "—"
           : (() => {
               const b = all.find((x) => x.id === base.name);
               return b ? nameOf(b) : "—";

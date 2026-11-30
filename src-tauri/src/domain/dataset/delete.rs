@@ -139,7 +139,7 @@ pub fn summary(conn: &Connection, root: &Path, dataset_id: &str) -> AppResult<Su
         labeled: n("SELECT COUNT(*) FROM images WHERE dataset_id = ?1 AND label_state <> 'none'")?,
         videos: n("SELECT COUNT(*) FROM videos WHERE dataset_id = ?1")?,
         bytes,
-        sets: n("SELECT COUNT(*) FROM training_sets WHERE dataset_id = ?1")?,
+        sets: n("SELECT COUNT(*) FROM training_sets WHERE dataset_id = ?1 AND deleted_at IS NULL")?,
         models: n("SELECT COUNT(DISTINCT m.run_id) FROM models m
                      JOIN training_runs r ON r.id = m.run_id
                      JOIN training_sets s ON s.id = r.set_id

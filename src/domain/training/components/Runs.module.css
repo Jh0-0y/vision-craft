@@ -13,6 +13,11 @@
 }
 
 /* UI-40 list */
+/* H26: the check box column for Delete…, as narrow as the box. */
+.pick {
+  width: 1px;
+}
+
 .runName {
   font-weight: var(--fw-semibold);
 }

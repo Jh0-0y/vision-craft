@@ -45,6 +45,35 @@ fn run_dir_of(root: &Path, id: &str) -> AppResult<PathBuf> {
     }
 }
 
+/// H26: deletes runs whole: their models, scores, epochs and `runs/<id>` (weights, log, plots).
+/// A running one is refused; the caller refuses while any job runs, since a job may read these
+/// weights. Rows first: a crash after the commit leaves a folder nothing points at.
+pub fn delete_runs(conn: &mut Connection, root: &Path, ids: &[String], now: i64) -> AppResult<()> {
+    let dirs: Vec<PathBuf> = ids
+        .iter()
+        .map(|id| run_dir_of(root, id))
+        .collect::<AppResult<_>>()?;
+    let tx = conn.transaction()?;
+    for id in ids {
+        let run = repository::get(&tx, id)?
+            .ok_or_else(|| AppError::InvalidInput("unknown run".into()))?;
+        if run.state == RunState::Running {
+            return Err(AppError::JobBusy);
+        }
+        repository::delete_run(&tx, id, now)?;
+    }
+    tx.commit()?;
+    for dir in dirs {
+        match std::fs::remove_dir_all(&dir) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                log::warn!("delete {}: {e}", dir.display());
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 /// The end of `train.log` as plain text: colour codes dropped, a line Ultralytics redrew with
 /// `\r` shown as its last state. `None` before the run wrote one.
 pub fn read_log(root: &Path, id: &str) -> AppResult<Option<String>> {
@@ -920,6 +949,167 @@ mod tests {
         ));
         drop(c);
         assert_eq!(get(&t, &id).state, RunState::Done, "the run stays");
+    }
+
+    #[test]
+    fn deleting_runs_takes_models_scores_epochs_and_files_but_keeps_the_numbers() {
+        let t = ready();
+        let (first, mut tr) = begin(&t, &new(&t, pre()));
+        feed(
+            &t,
+            &mut tr,
+            &[
+                epoch_end(&t, &first, 1),
+                Event::Done(finished(&t, &first, false, None)),
+                Event::Status(Status::Done),
+            ],
+        );
+        let (second, mut tr) = begin(&t, &new(&t, pre()));
+        assert!(matches!(
+            delete_runs(
+                &mut t.e.db.lock().unwrap(),
+                &t.e.root(),
+                std::slice::from_ref(&second),
+                1
+            ),
+            Err(AppError::JobBusy)
+        ));
+        feed(
+            &t,
+            &mut tr,
+            &[
+                Event::Done(finished(&t, &second, false, None)),
+                Event::Status(Status::Done),
+            ],
+        );
+        let dir = run_dir(&t.e.root(), &first);
+        assert!(dir.join("weights/best.pt").is_file());
+        let mut c = t.e.db.lock().unwrap();
+        let best = repository::detect_models(&c)
+            .unwrap()
+            .into_iter()
+            .find(|m| m.run_id.as_deref() == Some(first.as_str()))
+            .unwrap();
+        c.execute(
+            "INSERT INTO val_scores (id, model_id, set_id, mode, settings, metrics, per_class, images,
+               instances, names_differ, lock_sha256, device, created_at)
+             VALUES ('v', ?1, ?2, 'plain', '{}', '{}', '[]', 1, 1, 0, 'x', 'mps', 0)",
+            [&best.id, &t.set],
+        )
+        .unwrap();
+        // Both started in the same millisecond maybe: make the first one older.
+        c.execute(
+            "UPDATE training_runs SET created_at = created_at - 1 WHERE id = ?1",
+            [&first],
+        )
+        .unwrap();
+        delete_runs(&mut c, &t.e.root(), std::slice::from_ref(&first), 5).unwrap();
+        assert!(!dir.exists());
+        assert!(repository::get(&c, &first).unwrap().is_none());
+        assert!(repository::epochs(&c, &first).unwrap().is_empty());
+        let n = |sql: &str| -> u32 { c.query_row(sql, [], |r| r.get(0)).unwrap() };
+        assert_eq!(n("SELECT COUNT(*) FROM val_scores"), 0);
+        assert_eq!(n("SELECT COUNT(*) FROM models WHERE run_id IS NOT NULL"), 2);
+        let left = repository::list(&c).unwrap();
+        assert_eq!(left.len(), 1);
+        assert_eq!((left[0].id.as_str(), left[0].no), (second.as_str(), 2));
+        assert!(matches!(
+            delete_runs(&mut c, &t.e.root(), &[first], 6),
+            Err(AppError::InvalidInput(_))
+        ));
+        assert!(matches!(
+            delete_runs(&mut c, &t.e.root(), &["../x".into()], 6),
+            Err(AppError::InvalidInput(_))
+        ));
+    }
+
+    /// H26 on a copy of a real workspace (`VC_H26_WS`, never the real one): opens it (migration
+    /// 0017), deletes a set with its runs, a set without its runs, refuses a running run, then
+    /// deletes the last run, printing the lists and folder sizes before and after each step.
+    #[test]
+    #[ignore]
+    fn real_delete_on_copy() {
+        use crate::domain::training::manage;
+        use crate::domain::workspace::tree_bytes;
+        let root = PathBuf::from(std::env::var_os("VC_H26_WS").expect("set VC_H26_WS"));
+        let mut c =
+            crate::shared::db::open(&root.join("visioncraft.db"), crate::shared::db::WORKSPACE)
+                .unwrap();
+        let show = |c: &Connection, step: &str| {
+            println!("== {step}");
+            for r in repository::list(c).unwrap() {
+                let partial = repository::partial_model(c, &r.id).unwrap().is_some();
+                println!(
+                    "run 학습 {} {} {:?} set={} partial_model={partial}",
+                    r.no, r.id, r.state, r.set_id
+                );
+            }
+            for s in manage::list(c, &root).unwrap() {
+                println!(
+                    "set {} {} files={} runs={}",
+                    s.set.id, s.set.name, s.set.files, s.runs
+                );
+            }
+            let hidden: Vec<String> = c
+                .prepare("SELECT id FROM training_sets WHERE deleted_at IS NOT NULL")
+                .unwrap()
+                .query_map([], |r| r.get(0))
+                .unwrap()
+                .collect::<Result<_, _>>()
+                .unwrap();
+            println!("hidden sets {hidden:?}");
+            for dir in ["runs", "training-sets"] {
+                for e in std::fs::read_dir(root.join(dir)).unwrap().flatten() {
+                    println!(
+                        "disk {dir}/{} {} bytes",
+                        e.file_name().to_string_lossy(),
+                        tree_bytes(&e.path())
+                    );
+                }
+            }
+        };
+        let set_of = |c: &Connection, run: &str| -> String {
+            c.query_row(
+                "SELECT set_id FROM training_runs WHERE id = ?1",
+                [run],
+                |r| r.get(0),
+            )
+            .unwrap()
+        };
+        let runs = repository::list(&c).unwrap();
+        assert!(runs.len() >= 2, "needs two runs");
+        let (a, b) = (runs[1].id.clone(), runs[0].id.clone());
+        show(&c, "before");
+        let set_a = set_of(&c, &a);
+        manage::delete_set(&mut c, &root, &set_a, true).unwrap();
+        show(&c, &format!("delete set {set_a} with its runs"));
+        let set_b = set_of(&c, &b);
+        manage::delete_set(&mut c, &root, &set_b, false).unwrap();
+        show(&c, &format!("delete set {set_b} keeping its runs"));
+        let state: String = c
+            .query_row("SELECT state FROM training_runs WHERE id = ?1", [&b], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        c.execute(
+            "UPDATE training_runs SET state = 'running' WHERE id = ?1",
+            [&b],
+        )
+        .unwrap();
+        let refused = delete_runs(&mut c, &root, std::slice::from_ref(&b), 1);
+        println!("== running run {b}: {refused:?}");
+        assert!(matches!(refused, Err(AppError::JobBusy)));
+        c.execute(
+            "UPDATE training_runs SET state = ?2 WHERE id = ?1",
+            [&b, &state],
+        )
+        .unwrap();
+        delete_runs(&mut c, &root, std::slice::from_ref(&b), dataset_now()).unwrap();
+        show(&c, &format!("delete run {b}"));
+    }
+
+    fn dataset_now() -> i64 {
+        crate::domain::dataset::now_ms()
     }
 
     #[test]

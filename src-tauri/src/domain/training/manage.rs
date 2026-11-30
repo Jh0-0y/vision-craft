@@ -31,7 +31,7 @@ pub struct SetItem {
 
 pub fn list(conn: &Connection, root: &Path) -> AppResult<Vec<SetItem>> {
     let ids: Vec<String> = conn
-        .prepare("SELECT id FROM training_sets ORDER BY created_at DESC, rowid DESC")?
+        .prepare("SELECT id FROM training_sets WHERE deleted_at IS NULL ORDER BY created_at DESC, rowid DESC")?
         .query_map([], |r| r.get(0))?
         .collect::<Result<_, _>>()?;
     let mut out = Vec::with_capacity(ids.len());
@@ -106,9 +106,11 @@ fn dir_bytes(dir: &Path) -> u64 {
         .sum()
 }
 
+/// Runs on the set that aren't deleted (H26).
 fn runs(conn: &Connection, set_id: &str, running_only: bool) -> AppResult<u32> {
     Ok(conn.query_row(
-        "SELECT COUNT(*) FROM training_runs WHERE set_id = ?1 AND (?2 = 0 OR state = 'running')",
+        "SELECT COUNT(*) FROM training_runs WHERE set_id = ?1 AND deleted_at IS NULL
+           AND (?2 = 0 OR state = 'running')",
         rusqlite::params![set_id, running_only],
         |r| r.get(0),
     )?)
@@ -134,12 +136,32 @@ pub fn delete_files(conn: &Connection, root: &Path, id: &str) -> AppResult<()> {
     repository::set_files(conn, id, "deleted", None)
 }
 
-/// Deletes the files and the record; refused while a training run points at the set.
-pub fn delete_set(conn: &mut Connection, root: &Path, id: &str) -> AppResult<()> {
-    if runs(conn, id, false)? > 0 {
-        return Err(AppError::TrainingSetHasRuns);
+/// Deletes the files and the record. Runs on the set stay (H26) unless `with_runs` deletes them
+/// too; while any run row points at it the record stays as `deleted_at` (ADR-004 decision 10) and
+/// only leaves the lists. The caller refuses `with_runs` while a job runs.
+pub fn delete_set(conn: &mut Connection, root: &Path, id: &str, with_runs: bool) -> AppResult<()> {
+    if runs(conn, id, true)? > 0 {
+        return Err(AppError::TrainingSetInUse);
     }
     delete_files(conn, root, id)?;
+    let now = crate::domain::dataset::now_ms();
+    if with_runs {
+        let ids: Vec<String> = conn
+            .prepare("SELECT id FROM training_runs WHERE set_id = ?1 AND deleted_at IS NULL")?
+            .query_map([id], |r| r.get(0))?
+            .collect::<Result<_, _>>()?;
+        crate::domain::run::delete_runs(conn, root, &ids, now)?;
+    }
+    let pointed: bool = conn
+        .prepare("SELECT 1 FROM training_runs WHERE set_id = ?1")?
+        .exists([id])?;
+    if pointed {
+        conn.execute(
+            "UPDATE training_sets SET deleted_at = ?2 WHERE id = ?1",
+            rusqlite::params![id, now],
+        )?;
+        return Ok(());
+    }
     let tx = conn.transaction()?;
     // Scores of a deleted set lose what they were measured on.
     for table in ["val_scores", "training_set_tiles", "training_set_images"] {
@@ -222,7 +244,7 @@ mod tests {
     }
 
     #[test]
-    fn a_running_training_blocks_deleting_files_and_runs_block_the_record() {
+    fn a_running_training_blocks_deleting_and_other_runs_keep_the_record_hidden() {
         let e = ft::env();
         let id = labeled(&e);
         let root = e.root();
@@ -233,8 +255,8 @@ mod tests {
             Err(AppError::TrainingSetInUse)
         ));
         assert!(matches!(
-            delete_set(c, &root, &id),
-            Err(AppError::TrainingSetHasRuns)
+            delete_set(c, &root, &id, false),
+            Err(AppError::TrainingSetInUse)
         ));
         c.execute("UPDATE training_runs SET state = 'done'", [])
             .unwrap();
@@ -244,13 +266,44 @@ mod tests {
             Err(AppError::TrainingSetInUse)
         ));
         files::release(&id);
-        delete_files(c, &root, &id).unwrap();
-        assert!(matches!(
-            delete_set(c, &root, &id),
-            Err(AppError::TrainingSetHasRuns)
-        ));
+        // H26: the run stays and points at a record that left the list.
+        delete_set(c, &root, &id, false).unwrap();
+        assert!(!root.join(files::DIR).join(&id).exists());
+        assert!(list(c, &root).unwrap().is_empty());
+        assert!(repository::get(c, &id).unwrap().is_some());
+        let left: u32 = c
+            .query_row(
+                "SELECT COUNT(*) FROM training_runs WHERE deleted_at IS NULL",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(left, 1);
+    }
+
+    #[test]
+    fn with_runs_deletes_the_runs_and_without_any_the_record_goes() {
+        let e = ft::env();
+        let id = labeled(&e);
+        let root = e.root();
+        add_run(&e, &id, "done");
+        let c = &mut e.db.lock().unwrap();
+        // delete_runs takes only ids shaped like real ones (they are folder names).
+        let run = "0123456789abcdef0123456789abcdef";
+        c.execute("UPDATE training_runs SET id = ?1", [run])
+            .unwrap();
+        let dir = crate::domain::run::run_dir(&root, run);
+        std::fs::create_dir_all(dir.join("weights")).unwrap();
+        std::fs::write(dir.join("weights/best.pt"), b"pt").unwrap();
+        delete_set(c, &root, &id, true).unwrap();
+        assert!(!dir.exists());
+        assert_eq!(runs(c, &id, false).unwrap(), 0);
+        // The deleted run's row still names the set, so the record stays, hidden.
+        assert!(repository::get(c, &id).unwrap().is_some());
+        assert!(list(c, &root).unwrap().is_empty());
+        // With no run row left, the record goes with its snapshot.
         c.execute("DELETE FROM training_runs", []).unwrap();
-        delete_set(c, &root, &id).unwrap();
+        delete_set(c, &root, &id, false).unwrap();
         assert!(repository::get(c, &id).unwrap().is_none());
         let left: u32 = c
             .query_row(

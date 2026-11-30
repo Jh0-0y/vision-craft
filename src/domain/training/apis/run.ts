@@ -18,6 +18,10 @@ export const renameModel = (v: { id: string; name: string }) =>
 /** A run's model goes with its best and last; the run and scores stay. */
 export const deleteModel = (id: string) => call<void>("delete_model", { id });
 
+/** H26: the runs go whole — records, scores, weights, log and plots. */
+export const deleteTrainingRuns = (ids: string[]) =>
+  call<void>("delete_training_runs", { ids });
+
 /** Save panel + copy; false when cancelled. */
 export const exportModel = (v: { id: string; fileName: string }) =>
   call<boolean>("export_model", v);

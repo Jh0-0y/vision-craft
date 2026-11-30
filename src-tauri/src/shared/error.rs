@@ -81,9 +81,6 @@ pub enum AppError {
     /// A training is running on this set; its files stay until it ends.
     #[error("a training is using this training set")]
     TrainingSetInUse,
-    /// Training runs point at this set; only its files can be deleted.
-    #[error("training runs use this training set")]
-    TrainingSetHasRuns,
     /// Only stopped or cut runs with a checkpoint can resume (ADR-008 decision 1).
     #[error("this run can't be resumed")]
     RunNotResumable,
@@ -126,7 +123,6 @@ impl AppError {
             AppError::WeightsMissing => "WEIGHTS_MISSING",
             AppError::ModelMissing => "MODEL_MISSING",
             AppError::TrainingSetInUse => "TRAINING_SET_IN_USE",
-            AppError::TrainingSetHasRuns => "TRAINING_SET_HAS_RUNS",
             AppError::RunNotResumable => "RUN_NOT_RESUMABLE",
             AppError::ResumeVersionMismatch => "RESUME_VERSION_MISMATCH",
             AppError::ClassMismatch { .. } => "CLASS_MISMATCH",

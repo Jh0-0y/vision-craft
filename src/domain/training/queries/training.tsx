@@ -167,5 +167,21 @@ function useSetMutation(session: string, fn: (id: string) => Promise<void>) {
 export const useDeleteSetFiles = (session: string) =>
   useSetMutation(session, deleteTrainingSetFiles);
 
-export const useDeleteSet = (session: string) =>
-  useSetMutation(session, deleteTrainingSet);
+/** H26: `withRuns` deletes the runs made from it too, so runs and scores read again. */
+export function useDeleteSet(session: string) {
+  const queryClient = useQueryClient();
+  const { mutateAsync } = useMutation<
+    void,
+    AppError,
+    { id: string; withRuns: boolean }
+  >({
+    mutationFn: (v) => deleteTrainingSet(v.id, v.withRuns),
+    onSettled: () =>
+      Promise.all(
+        ["run", "training", "validation"].map((k) =>
+          queryClient.invalidateQueries({ queryKey: [k, session] }),
+        ),
+      ),
+  });
+  return (id: string, withRuns = false) => mutateAsync({ id, withRuns });
+}

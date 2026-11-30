@@ -56,6 +56,8 @@ const run = (over: Partial<Run> = {}): Run => ({
   hasBest: false,
   peakMemBytes: null,
   avgGpuPct: null,
+  no: 1,
+  bytes: 0,
   ...over,
 });
 
@@ -210,10 +212,11 @@ test("series by epoch and axes that don't move while a run trains", () => {
 
 test("run numbers, chips and times", () => {
   const n = runNumbers([
-    run({ id: "b", createdAt: 5 }),
-    run({ id: "a", createdAt: 1 }),
+    run({ id: "b", createdAt: 5, no: 3 }),
+    run({ id: "a", createdAt: 1, no: 1 }),
   ]);
-  assert.deepEqual([n.get("a"), n.get("b")], [1, 2]);
+  // Run 2 was deleted: the others keep their numbers.
+  assert.deepEqual([n.get("a"), n.get("b")], [1, 3]);
   assert.equal(runChip(run({ state: "cut" })), "interrupted");
   assert.equal(
     runChip(run({ state: "cut", checkpointEpoch: null })),

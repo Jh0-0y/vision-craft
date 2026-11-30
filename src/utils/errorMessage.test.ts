@@ -31,7 +31,6 @@ const errors = {
   WEIGHTS_MISSING: "weights missing",
   MODEL_MISSING: "model missing",
   TRAINING_SET_IN_USE: "training set in use",
-  TRAINING_SET_HAS_RUNS: "training set has runs",
   RUN_NOT_RESUMABLE: "run not resumable",
   RESUME_VERSION_MISMATCH: "resume version mismatch",
   CLASS_MISMATCH: "class mismatch",

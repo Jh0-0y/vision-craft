@@ -774,7 +774,7 @@ mod tests {
         let mut c = e.db.lock().unwrap();
         c.execute("UPDATE training_sets SET files = 'ready'", [])
             .unwrap();
-        training::manage::delete_set(&mut c, &e.root(), &set).unwrap();
+        training::manage::delete_set(&mut c, &e.root(), &set, false).unwrap();
         assert!(repository::list(&c, "m").unwrap().is_empty());
     }
 }

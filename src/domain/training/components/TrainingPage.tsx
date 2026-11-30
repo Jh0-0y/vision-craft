@@ -25,6 +25,7 @@ import type {
 } from "@/domain/training/apis/run.dto";
 import {
   stopTraining,
+  useDeleteRuns,
   useModelName,
   useModels,
   useResumeTraining,
@@ -40,12 +41,13 @@ import type { AppError } from "@/shared/api/common.dto";
 import Button from "@/shared/components/ui/Button";
 import { Badge } from "@/shared/components/ui/Chip";
 import Dialog from "@/shared/components/ui/Dialog";
-import { Conseq } from "@/shared/components/ui/DialogParts";
+import { Caption, Conseq } from "@/shared/components/ui/DialogParts";
 import {
   EmptyState,
   ProgressBar,
   Skeleton,
 } from "@/shared/components/ui/Feedback";
+import { Checkbox } from "@/shared/components/ui/Field";
 import Icon from "@/shared/components/ui/Icon";
 import PageHead, { PageHeadGrow } from "@/shared/components/ui/PageHead";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
@@ -172,8 +174,37 @@ export default function TrainingPage({
     if (!v) onStopAsked?.();
   };
   const [freeing, setFreeing] = useState(false);
+  // H26: runs checked in the list for Delete…; a running one can't be checked.
+  const [checked, setChecked] = useState<string[]>([]);
+  const [askDelete, setAskDelete] = useState(false);
+  const deleteRuns = useDeleteRuns(session);
 
   const running = allRuns.find((x) => x.state === "running");
+  const deletable = runs.filter((x) => x.state !== "running");
+  const picked = deletable.filter((x) => checked.includes(x.id));
+  const toggle = (id: string) =>
+    setChecked((c) =>
+      c.includes(id) ? c.filter((x) => x !== id) : [...c, id],
+    );
+  const pickedIds = new Set(picked.map((x) => x.id));
+  // Runs that stay but started from a model or checkpoint of the ones going.
+  const startedFrom = allRuns.filter((x) => {
+    if (pickedIds.has(x.id)) return false;
+    const w = weightsOf(x.startWeights);
+    if (w.kind === "checkpoint") return pickedIds.has(w.name);
+    if (w.kind !== "model") return false;
+    const runId = models.find((m) => m.id === w.name)?.runId;
+    return !!runId && pickedIds.has(runId);
+  }).length;
+  const removeRuns = () => {
+    const ids = picked.map((x) => x.id);
+    setAskDelete(false);
+    deleteRuns(ids).then(() => {
+      setChecked([]);
+      if (selected && ids.includes(selected)) setSelected(null);
+      toast({ tone: "ok", title: r.deletedRuns(ids.length) });
+    }, fail);
+  };
   const current = runs.find((x) => x.id === selected);
   const epochs = useRunEpochs(session, current?.id);
   const setOf = (x: Run) => all.find((s) => s.set.id === x.setId);
@@ -280,7 +311,9 @@ export default function TrainingPage({
   const baseOf = (x: Run) => {
     const w = weightsOf(x.startWeights);
     if (w.kind === "pretrained") return w.name;
-    if (w.kind === "checkpoint") return nameOf(w.name);
+    // A deleted run (H26) keeps no name.
+    if (w.kind === "checkpoint")
+      return numbers.has(w.name) ? nameOf(w.name) : "—";
     const m = models.find((y) => y.id === w.name);
     return m ? nameOfModel(m) : "—";
   };
@@ -349,6 +382,11 @@ export default function TrainingPage({
     <PageHead>
       <h2>{r.title}</h2>
       <PageHeadGrow />
+      {picked.length > 0 && (
+        <Button icon="trash" onClick={() => setAskDelete(true)}>
+          {r.deleteSelected(picked.length)}
+        </Button>
+      )}
       {withStart && (
         <Button
           variant="primary"
@@ -431,6 +469,21 @@ export default function TrainingPage({
           <table className={sets.tbl} aria-label={r.title}>
             <thead>
               <tr>
+                <th className={styles.pick}>
+                  <Checkbox
+                    label=""
+                    aria-label={r.selectAll}
+                    disabled={deletable.length === 0}
+                    checked={
+                      deletable.length > 0 && picked.length === deletable.length
+                    }
+                    onChange={(e) =>
+                      setChecked(
+                        e.target.checked ? deletable.map((x) => x.id) : [],
+                      )
+                    }
+                  />
+                </th>
                 <th>{r.cols.run}</th>
                 <th>{r.cols.set}</th>
                 <th>{r.cols.base}</th>
@@ -444,7 +497,7 @@ export default function TrainingPage({
               {isLoading &&
                 [0, 1, 2].map((i) => (
                   <tr key={i}>
-                    {[80, 140, 70, 50, 50, 70, 50].map((w, k) => (
+                    {[16, 80, 140, 70, 50, 50, 70, 50].map((w, k) => (
                       <td key={k}>
                         <Skeleton width={w} />
                       </td>
@@ -464,10 +517,31 @@ export default function TrainingPage({
                     onClick={(e) => {
                       // Text dragged to select it is not a click on the row.
                       if (window.getSelection()?.isCollapsed === false) return;
-                      if (!(e.target as Element).closest("button"))
+                      // The check box cell is for Delete… only, its margin too.
+                      if (
+                        !(e.target as Element).closest(
+                          `button, .${styles.pick}`,
+                        )
+                      )
                         setSelected(x.id);
                     }}
                   >
+                    <td
+                      className={styles.pick}
+                      title={
+                        x.state === "running" ? r.runningNoDelete : undefined
+                      }
+                    >
+                      <Checkbox
+                        label=""
+                        aria-label={r.select(nameOf(x.id))}
+                        disabled={x.state === "running"}
+                        checked={
+                          x.state !== "running" && checked.includes(x.id)
+                        }
+                        onChange={() => toggle(x.id)}
+                      />
+                    </td>
                     <td>
                       <button
                         type="button"
@@ -614,6 +688,45 @@ export default function TrainingPage({
           onCancel={() => !freeing && setAskBusy(null)}
           onStop={() => void stopAndStart(askBusy)}
         />
+      )}
+      {askDelete && picked.length > 0 && (
+        <Dialog
+          size="alert"
+          warn="danger"
+          title={r.deleteRunsTitle(nameOf(picked[0].id), picked.length)}
+          onClose={() => setAskDelete(false)}
+          footer={
+            <>
+              <Button onClick={() => setAskDelete(false)}>{r.cancel}</Button>
+              <Button variant="destructive" onClick={removeRuns}>
+                {r.deleteRunsConfirm(picked.length)}
+              </Button>
+            </>
+          }
+        >
+          <Conseq
+            rows={[
+              {
+                icon: "trash",
+                tone: "danger",
+                text: r.deleteRunsGone(
+                  formatBytes(picked.reduce((n, x) => n + x.bytes, 0)),
+                ),
+              },
+              { icon: "info", text: r.deleteRunsUsed },
+              ...(startedFrom > 0
+                ? [
+                    {
+                      icon: "info" as const,
+                      text: r.deleteRunsStarted(startedFrom),
+                    },
+                  ]
+                : []),
+              { icon: "check-circle", text: r.deleteRunsKeep },
+            ]}
+          />
+          <Caption>{t.dialog.cantUndo}</Caption>
+        </Dialog>
       )}
       {askStop && current && (
         <Dialog

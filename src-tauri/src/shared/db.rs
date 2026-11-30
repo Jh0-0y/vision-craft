@@ -29,6 +29,7 @@ pub const WORKSPACE: &[&str] = &[
     include_str!("migrations/workspace/0014_val_detail.sql"),
     include_str!("migrations/workspace/0015_delete_images.sql"),
     include_str!("migrations/workspace/0016_run_usage.sql"),
+    include_str!("migrations/workspace/0017_delete_runs.sql"),
 ];
 
 pub fn open(path: &Path, migrations: &[&str]) -> AppResult<Connection> {
