@@ -21,6 +21,7 @@ import call from "@/shared/api";
 import Button, { IconButton } from "@/shared/components/ui/Button";
 import { EmptyState, Note, Skeleton } from "@/shared/components/ui/Feedback";
 import Icon from "@/shared/components/ui/Icon";
+import PageHead, { PageBack } from "@/shared/components/ui/PageHead";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 import useMenuEvent, { MENU } from "@/shared/hooks/useMenuEvent";
 import { originOf } from "@/domain/labeling/store/slice";
@@ -463,11 +464,8 @@ export default function LabelingScreen({
 
   return (
     <div className={styles.screen}>
-      <div className={styles.head}>
-        <Button variant="plain" icon="arrow-left" onClick={() => void close()}>
-          {d.back}
-        </Button>
-        <div className={styles.sep} />
+      <PageHead>
+        <PageBack onClick={() => void close()}>{d.back}</PageBack>
         <div className={styles.fileName}>
           <h2 title={image?.originalName}>{image?.originalName}</h2>
           {canEdit && status}
@@ -487,7 +485,7 @@ export default function LabelingScreen({
           disabled={index >= images.length - 1}
           onClick={() => step(1)}
         />
-      </div>
+      </PageHead>
 
       <div className={styles.work}>
         <div

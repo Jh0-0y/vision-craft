@@ -2,6 +2,7 @@
 //! interval (the `extract-frames` job, `stop_job` stops it) or discard.
 
 use super::{Outcome, Picked, Staged};
+use crate::app::i18n;
 use crate::app::state::AppState;
 use crate::domain::components;
 use crate::domain::job::{self, Event, Status, commands as jobs};
@@ -80,7 +81,10 @@ pub async fn pick_video(app: AppHandle, dataset_id: String) -> AppResult<Option<
     let Some(picked) = app
         .dialog()
         .file()
-        .add_filter("Video", &["mp4", "mov", "m4v", "mkv", "webm"])
+        .add_filter(
+            i18n::current(&app).t("filter_video"),
+            &["mp4", "mov", "m4v", "mkv", "webm"],
+        )
         .blocking_pick_file()
     else {
         return Ok(None);

@@ -27,6 +27,7 @@ import type { AppError } from "@/shared/api/common.dto";
 import Button, { IconButton } from "@/shared/components/ui/Button";
 import { Badge } from "@/shared/components/ui/Chip";
 import Dialog from "@/shared/components/ui/Dialog";
+import PageHead, { PageHeadGrow } from "@/shared/components/ui/PageHead";
 import {
   Caption,
   Conseq,
@@ -273,24 +274,22 @@ export default function TrainingSetsPage({
       : d.toLocaleDateString(locale, { month: "long", day: "numeric" });
   };
 
-  const head = (count: number | null) => (
-    <div className={styles.phead}>
-      <h2>
-        {ts.title}
-        {count !== null && count > 0 && (
-          <small className={`${styles.sub} ${styles.num}`}> {count}</small>
-        )}
-      </h2>
-      <span className={styles.sp} />
-      <Button
-        variant="primary"
-        icon="plus"
-        disabled={dataset.reviewedCount === 0}
-        onClick={() => onCreating(true)}
-      >
-        {ts.newSet}
-      </Button>
-    </div>
+  // D8-02: no New when the empty body has the same button; off while the list loads.
+  const head = (withNew = true) => (
+    <PageHead>
+      <h2>{ts.title}</h2>
+      <PageHeadGrow />
+      {withNew && (
+        <Button
+          variant="primary"
+          icon="plus"
+          disabled={isLoading || dataset.reviewedCount === 0}
+          onClick={() => onCreating(true)}
+        >
+          {ts.newSet}
+        </Button>
+      )}
+    </PageHead>
   );
 
   const current = detail ? sets.find((s) => s.set.id === detail) : undefined;
@@ -318,7 +317,7 @@ export default function TrainingSetsPage({
   } else if (!isLoading && sets.length === 0) {
     body = (
       <>
-        {head(null)}
+        {head(reviewed === 0)}
         {reviewed === 0 ? (
           <EmptyState
             icon="list-checks"
@@ -351,7 +350,7 @@ export default function TrainingSetsPage({
   } else {
     body = (
       <>
-        {head(isLoading ? null : sets.length)}
+        {head()}
         <div className={styles.pbody}>
           <table className={styles.tbl} aria-label={ts.title}>
             <thead>
@@ -361,7 +360,7 @@ export default function TrainingSetsPage({
                 <th className={styles.r}>{ts.cols.size}</th>
                 <th className={styles.r}>train / val</th>
                 <th className={`${styles.r} ${styles.wideOnly}`}>Background</th>
-                <th className={styles.wideOnly}>Tile</th>
+                <th className={styles.wideOnly}>{ts.cols.tile}</th>
                 <th>{ts.cols.created}</th>
                 <th className={styles.more} />
               </tr>

@@ -28,7 +28,7 @@
         "label": "settings",
         "create": false,
         "visible": false,
-        "title": "Settings",
+        "title": "설정",
         "width": 720,
         "height": 520,
         "resizable": false,

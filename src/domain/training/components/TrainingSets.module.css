@@ -7,23 +7,6 @@
   background: var(--surface);
 }
 
-.phead {
-  display: flex;
-  flex: none;
-  gap: var(--space-3);
-  align-items: center;
-  height: 52px;
-  padding: 0 var(--space-4);
-  border-bottom: var(--border-width) solid var(--border);
-}
-
-.phead h2 {
-  margin: 0;
-  font-size: var(--type-heading-size);
-  line-height: var(--type-heading-line-height);
-  font-weight: var(--type-heading-weight);
-}
-
 .sub,
 .muted {
   color: var(--text-muted);

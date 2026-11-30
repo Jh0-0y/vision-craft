@@ -43,6 +43,7 @@ import {
   Skeleton,
 } from "@/shared/components/ui/Feedback";
 import Icon from "@/shared/components/ui/Icon";
+import PageHead, { PageHeadGrow } from "@/shared/components/ui/PageHead";
 import Segmented from "@/shared/components/ui/Segmented";
 import Term from "@/shared/components/ui/Term";
 import Tooltip from "@/shared/components/ui/Tooltip";
@@ -339,6 +340,9 @@ export default function InferencePage({
     const tiles = busy === "tiles";
     return (
       <div className={sets.page}>
+        <PageHead>
+          <h2>{t.shell.items.infer}</h2>
+        </PageHead>
         <EmptyState
           icon="hourglass"
           title={ti.busy[busy]}
@@ -359,6 +363,9 @@ export default function InferencePage({
   if (!engineReady) {
     return (
       <div className={sets.page}>
+        <PageHead>
+          <h2>{t.shell.items.infer}</h2>
+        </PageHead>
         <EmptyState
           icon="package"
           title={ti.engineTitle}
@@ -375,6 +382,9 @@ export default function InferencePage({
   if (!model) {
     return (
       <div className={sets.page}>
+        <PageHead>
+          <h2>{t.shell.items.infer}</h2>
+        </PageHead>
         <EmptyState
           icon="layers"
           title={ti.noModelTitle}
@@ -648,7 +658,8 @@ export default function InferencePage({
 
   return (
     <div className={sets.page}>
-      <div className={styles.itool}>
+      <PageHead>
+        <h2>{t.shell.items.infer}</h2>
         <Segmented
           label={ti.media}
           value={media}
@@ -664,7 +675,7 @@ export default function InferencePage({
             { value: "video", label: ti.mediaVideo },
           ]}
         />
-        <span className={sets.sp} />
+        <PageHeadGrow />
         {/* D6b 1: opening sits at the right end, before and after a file is in. */}
         {isVideo ? (
           <Button
@@ -685,7 +696,7 @@ export default function InferencePage({
             <Icon name="chevron-down" size="sm" />
           </Button>
         )}
-      </div>
+      </PageHead>
       {pickError && (
         <div className={styles.line}>
           <Note tone="warning">{errorMessage(pickError, t.errors)}</Note>

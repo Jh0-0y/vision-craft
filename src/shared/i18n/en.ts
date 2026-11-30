@@ -1315,6 +1315,7 @@ export const en = {
       images: "Images",
       split: "train / val",
       tiles: "Tiles",
+      tile: "Tile",
       files: "Files",
       state: "Status",
     },
@@ -1579,6 +1580,7 @@ export const en = {
       `Training Engine · ${done} / ${total}`,
     updatingPct: (p: number, min: number | null) =>
       `Updating Training Engine · ${p}%${min === null ? "" : ` · about ${min} min left`}`,
+    updatingWait: "Updating the training engine…",
     updateFailed: "Couldn't download it.",
     retry: "Retry",
     // UI-39
@@ -1638,6 +1640,7 @@ export const en = {
     },
     officialShort: "Official",
     myModel: "My Model",
+    checkpoint: "Checkpoint",
     bestAt: (n: number) => `best Epoch ${n}`,
     lossChart: "Loss",
     prChart: "Precision · Recall",
@@ -1950,6 +1953,7 @@ export const en = {
     nameGroup: "Name",
     fix: (n: number) => (n === 1 ? "1 thing to fix" : `${n} things to fix`),
     task: "Task",
+    detect: "Detect",
     importNote: "Matched to this project's classes by name",
     importBtn: "Import",
   },

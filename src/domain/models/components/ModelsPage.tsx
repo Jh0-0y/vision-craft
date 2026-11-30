@@ -24,6 +24,10 @@ import { DeleteConseq } from "@/shared/components/ui/DialogParts";
 import { Note } from "@/shared/components/ui/Feedback";
 import { TextInput } from "@/shared/components/ui/Field";
 import Icon from "@/shared/components/ui/Icon";
+import PageHead, {
+  PageBack,
+  PageHeadGrow,
+} from "@/shared/components/ui/PageHead";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 import { useStore } from "@/shared/store/rootStore";
 import { formatBytes } from "@/utils/bytes";
@@ -194,14 +198,8 @@ export default function ModelsPage({
 
     return (
       <div className={sets.page}>
-        <div className={sets.phead}>
-          <Button
-            variant="plain"
-            icon="arrow-left"
-            onClick={() => onOpen(null)}
-          >
-            {mp.back}
-          </Button>
+        <PageHead>
+          <PageBack onClick={() => onOpen(null)}>{mp.back}</PageBack>
           {editing === model.id ? (
             <TextInput
               className={styles.nameInput}
@@ -228,7 +226,7 @@ export default function ModelsPage({
             title={mp.rename}
             onClick={() => setEditing(model.id)}
           />
-          <span className={sets.sp} />
+          <PageHeadGrow />
           <Button
             icon="download"
             aria-haspopup="menu"
@@ -255,7 +253,7 @@ export default function ModelsPage({
           >
             {mp.useInference}
           </Button>
-        </div>
+        </PageHead>
         <div className={sets.pbody}>
           {missing && (
             <Note
@@ -334,11 +332,11 @@ export default function ModelsPage({
   const cols = 5;
   return (
     <div className={sets.page}>
-      <div className={sets.phead}>
+      <PageHead>
         <h2>{t.shell.items.models}</h2>
-        <span className={sets.sp} />
+        <PageHeadGrow />
         <ImportModel session={session} primary />
-      </div>
+      </PageHead>
       <div className={sets.pbody}>
         <table
           className={`${sets.tbl} ${styles.tbl}`}

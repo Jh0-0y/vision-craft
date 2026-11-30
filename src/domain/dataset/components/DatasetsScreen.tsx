@@ -48,7 +48,7 @@ import type { GateProps } from "@/domain/validation/components/EvalGate";
 import type { SetItem } from "@/domain/training/apis/training.dto";
 import type { Model } from "@/domain/training/apis/run.dto";
 import { bestOf, modelName as nameOfModel, myModels } from "@/utils/evaluate";
-import { busyJob, progressOf, runNumbers } from "@/utils/trainingRun";
+import { busyJob, runNumbers } from "@/utils/trainingRun";
 import ImportBar from "@/domain/dataset/components/ImportBar";
 import VideoImport, { VideoBand } from "@/domain/video/components/VideoImport";
 import { useVideoImport } from "@/domain/video/queries/video";
@@ -89,6 +89,7 @@ import { takeJustMade } from "@/domain/workspace/store/justMade";
 import ErrorAlert from "@/shared/components/error/ErrorAlert";
 import Icon, { type IconName } from "@/shared/components/ui/Icon";
 import { NotificationBell } from "@/shared/components/ui/NotificationCenter";
+import { PageHeadBelow } from "@/shared/components/ui/PageHead";
 import TitleBar from "@/shared/components/ui/TitleBar";
 import JobChip from "@/domain/monitor/components/JobChip";
 import { useMonitor } from "@/domain/monitor/queries/monitor";
@@ -547,24 +548,19 @@ export default function DatasetsScreen({
   }
   const leaveSetup = useCallback(() => setPage("datasets"), []);
 
-  // Sidebar counts (UI-C2); Training shows the live run's share instead.
-  const live = runProgress?.epoch
-    ? `${Math.round(progressOf(runProgress, runProgress.epochs ?? 1).share * 100)}%`
-    : null;
-  const counts: Partial<Record<Section, string>> = selected
-    ? {
-        images: selected.imageCount.toLocaleString(),
-        classes: String(classes.length),
-        sets: String(allSets.length),
-        train: live ?? String(runs.length),
-        models: String(
-          myModels(models).length +
-            comps.components.filter(
-              (c) => c.kind === "weight" && c.installed === "yes",
-            ).length,
-        ),
-      }
-    : {};
+  // D8-02: the error and update banners sit right under each page's head.
+  const banners = (
+    <>
+      <ErrorAlert />
+      {/* The Training tab has its own (UI-38a, Update… right there). */}
+      {tab !== "train" && (
+        <UpdateBanner
+          engine={engine}
+          onOpen={() => void openSettings("components")}
+        />
+      )}
+    </>
+  );
 
   const dropOverlay = dropping && (
     <div className={styles.drop} role="status">
@@ -660,7 +656,6 @@ export default function DatasetsScreen({
                   >
                     <Icon name={icon} size="sm" />
                     <span className={styles.label}>{t.shell.items[id]}</span>
-                    <span className={styles.count}>{counts[id]}</span>
                   </button>
                 ))}
               </Fragment>
@@ -717,219 +712,203 @@ export default function DatasetsScreen({
                 onStopAsked={() => setAutolabelStopAsked(false)}
               />
             )}
-          {!(
-            page === "datasets" &&
-            selected &&
-            (tab === "images" || tab === "classes")
-          ) && (
-            <header className={styles.toolbar}>
-              <div className={styles.title}>
-                <b>{selected ? t.shell.items[tab] : "VisionCraft"}</b>
-                {selected && <span>{counts[tab]}</span>}
-              </div>
-            </header>
-          )}
-          <ErrorAlert />
-          {/* The Training tab has its own (UI-38a, Update… right there). */}
-          {tab !== "train" && (
-            <UpdateBanner
-              engine={engine}
-              onOpen={() => void openSettings("components")}
-            />
-          )}
-          {selected && tab === "train" ? (
-            <TrainingPage
-              key={selected.id}
-              session={session}
-              dataset={selected}
-              classes={classes}
-              progress={runProgress}
-              busy={busy}
-              engine={engine}
-              engineLine={engineInstall.line}
-              engineDone={engineInstall.done}
-              engineLeft={engineInstall.left}
-              engineError={engineInstall.error}
-              starting={startingRun}
-              onStarting={setStartingRun}
-              autolabel={autolabel}
-              gettingWeights={Object.keys(downloads.progress)}
-              onGetWeights={downloads.download}
-              onGetEngine={(then) => {
-                afterEngineSet.current = then;
-                if (engineInstall.install(engine?.installed?.variant))
-                  toast({ tone: "info", title: t.autolabel.engineGetting });
-              }}
-              onViewComponents={() => void openSettings("components")}
-              onOpenSets={() => setTab("sets")}
-              onAutolabel={(m) => {
-                setLabelModel({ kind: "model", id: m.id });
-                askAutolabel(selected.id);
-              }}
-              initialRun={runOpen}
-              stopAsked={trainStopAsked}
-              onStopAsked={() => setTrainStopAsked(false)}
-              onOpenModel={(m) => {
-                setModelOpen(m.id);
-                setTab("models");
-              }}
-            />
-          ) : selected && tab === "models" ? (
-            <ModelsPage
-              session={session}
-              sets={allSets}
-              classes={classes}
-              weights={comps.components.filter((c) => c.kind === "weight")}
-              gettingWeights={Object.keys(downloads.progress)}
-              onGetWeights={downloads.download}
-              open={modelOpen}
-              onOpen={setModelOpen}
-              onOpenRun={(id) => {
-                setRunOpen(id);
-                setTab("train");
-              }}
-              onAutolabel={(m) => {
-                setLabelModel({ kind: "model", id: m.id });
-                askAutolabel(selected.id);
-              }}
-              onInference={(m) => {
-                inference.set({ modelId: m.id, shown: null });
-                setTab("infer");
-              }}
-            />
-          ) : selected && tab === "infer" ? (
-            <InferencePage
-              key={selected.id}
-              session={session}
-              dataset={selected}
-              engineReady={engineReady}
-              engine={engine}
-              engineInstall={engineInstall}
-              downloads={downloads}
-              weights={comps.components.filter((c) => c.kind === "weight")}
-              inference={inference}
-              busy={busy}
-              onNeedEngine={() => void openSettings("components")}
-              onSeeTraining={() => setTab("train")}
-              onSeeSets={() => setTab("sets")}
-            />
-          ) : selected && tab === "sets" ? (
-            <TrainingSetsPage
-              key={selected.id}
-              session={session}
-              dataset={selected}
-              creating={creatingSet}
-              onCreating={setCreatingSet}
-              engineReady={engineReady}
-              engineInstalling={engineInstall.line !== null}
-              engineDone={
-                engineInstall.done > 0 ? formatBytes(engineInstall.done) : ""
-              }
-              engineSize={
-                engine?.downloadBytes ? formatBytes(engine.downloadBytes) : ""
-              }
-              onGetEngine={(then) => {
-                afterEngineSet.current = then;
-                if (engineInstall.install(engine?.installed?.variant))
-                  toast({ tone: "info", title: t.autolabel.engineGetting });
-              }}
-              onViewComponents={() => void openSettings("components")}
-              onNeedEngine={() => setMissing("data")}
-              onReviewImages={() => showList("nr", undefined, true)}
-              onOpenOriginal={(id) => showList("all", [id], true)}
-              onOpenTraining={() => setTab("train")}
-              onStartTraining={(setId) => {
-                setTab("train");
-                setStartingRun(setId);
-              }}
-            />
-          ) : selected && tab === "classes" ? (
-            <ClassesPage
-              session={session}
-              dataset={selected}
-              classes={classes}
-              loading={classesLoading}
-              training={runs.some((r) => r.state === "running")}
-              readingLabeled={isReading}
-              onImportLabeled={() => pickYolo()}
-              onShowTraining={() => setTab("train")}
-            />
-          ) : selected && (tab === "val" || tab === "compare") ? (
-            tab === "val" ? (
-              <ValidationPage
+          {/* D8: no shell toolbar; each page has its one head (PageHead). */}
+          {!selected && banners}
+          <PageHeadBelow value={selected ? banners : null}>
+            {selected && tab === "train" ? (
+              <TrainingPage
+                key={selected.id}
                 session={session}
-                models={myModels(models)}
-                modelName={evalName}
-                sets={allSets.filter((i) => i.set.datasetId === selected.id)}
+                dataset={selected}
                 classes={classes}
-                setLabel={setLabel}
-                validation={validation}
-                choice={valChoice}
-                onChoice={setValChoice}
-                gateProps={gateProps}
-                onGoTraining={() => setTab("train")}
-                onGoSets={() => setTab("sets")}
-                onCompare={() => setTab("compare")}
+                progress={runProgress}
+                busy={busy}
+                engine={engine}
+                engineLine={engineInstall.line}
+                engineDone={engineInstall.done}
+                engineLeft={engineInstall.left}
+                engineError={engineInstall.error}
+                starting={startingRun}
+                onStarting={setStartingRun}
+                autolabel={autolabel}
+                gettingWeights={Object.keys(downloads.progress)}
+                onGetWeights={downloads.download}
+                onGetEngine={(then) => {
+                  afterEngineSet.current = then;
+                  if (engineInstall.install(engine?.installed?.variant))
+                    toast({ tone: "info", title: t.autolabel.engineGetting });
+                }}
+                onViewComponents={() => void openSettings("components")}
+                onOpenSets={() => setTab("sets")}
+                onAutolabel={(m) => {
+                  setLabelModel({ kind: "model", id: m.id });
+                  askAutolabel(selected.id);
+                }}
+                initialRun={runOpen}
+                stopAsked={trainStopAsked}
+                onStopAsked={() => setTrainStopAsked(false)}
+                onOpenModel={(m) => {
+                  setModelOpen(m.id);
+                  setTab("models");
+                }}
               />
-            ) : (
-              <ComparePage
+            ) : selected && tab === "models" ? (
+              <ModelsPage
                 session={session}
+                sets={allSets}
                 classes={classes}
-                onOpenImage={(id) => showList("all", [id], true)}
-                models={myModels(models)}
-                modelName={evalName}
-                sets={allSets.filter((i) => i.set.datasetId === selected.id)}
-                setLabel={setLabel}
-                compare={compare}
-                live={validation.live}
-                ui={compareUi}
-                onUi={setCompareUi}
-                gateProps={gateProps}
+                weights={comps.components.filter((c) => c.kind === "weight")}
+                gettingWeights={Object.keys(downloads.progress)}
+                onGetWeights={downloads.download}
+                open={modelOpen}
+                onOpen={setModelOpen}
+                onOpenRun={(id) => {
+                  setRunOpen(id);
+                  setTab("train");
+                }}
+                onAutolabel={(m) => {
+                  setLabelModel({ kind: "model", id: m.id });
+                  askAutolabel(selected.id);
+                }}
+                onInference={(m) => {
+                  inference.set({ modelId: m.id, shown: null });
+                  setTab("infer");
+                }}
               />
-            )
-          ) : selected ? (
-            <ImageGrid
-              key={selected.id}
-              session={session}
-              dataset={selected}
-              overlay={dropOverlay}
-              autolabel={autolabel}
-              busy={busy !== null}
-              training={runs.some((r) => r.state === "running")}
-              engineReady={engineReady}
-              engineInstalling={engineInstall.line !== null}
-              engineDone={
-                engineInstall.done > 0 ? formatBytes(engineInstall.done) : ""
-              }
-              engineSize={
-                engine?.downloadBytes ? formatBytes(engine.downloadBytes) : ""
-              }
-              onGetEngine={() =>
-                engineInstall.install(engine?.installed?.variant)
-              }
-              onViewComponents={() => void openSettings("components")}
-              onImportVideo={() => video.pick(selected.id)}
-              onImportImages={() => askImages(false)}
-              onImportLabeled={(zip) => pickYolo(zip)}
-              readingLabeled={isReading}
-              onNewSet={() => {
-                setTab("sets");
-                setCreatingSet(true);
-              }}
-              listAsk={listAsk}
-              exportAsk={exportAsk}
-              onExportAsked={() => setExportAsk(false)}
-              firstRun={fresh.firstRun}
-              askAutolabel={labelAsk === selected.id}
-              askModel={labelModel}
-              onAsked={() => {
-                setLabelAsk(null);
-                setLabelModel(undefined);
-              }}
-            />
-          ) : project?.kind === "choose" ? (
-            <PickDataset session={session} candidates={project.candidates} />
-          ) : null}
+            ) : selected && tab === "infer" ? (
+              <InferencePage
+                key={selected.id}
+                session={session}
+                dataset={selected}
+                engineReady={engineReady}
+                engine={engine}
+                engineInstall={engineInstall}
+                downloads={downloads}
+                weights={comps.components.filter((c) => c.kind === "weight")}
+                inference={inference}
+                busy={busy}
+                onNeedEngine={() => void openSettings("components")}
+                onSeeTraining={() => setTab("train")}
+                onSeeSets={() => setTab("sets")}
+              />
+            ) : selected && tab === "sets" ? (
+              <TrainingSetsPage
+                key={selected.id}
+                session={session}
+                dataset={selected}
+                creating={creatingSet}
+                onCreating={setCreatingSet}
+                engineReady={engineReady}
+                engineInstalling={engineInstall.line !== null}
+                engineDone={
+                  engineInstall.done > 0 ? formatBytes(engineInstall.done) : ""
+                }
+                engineSize={
+                  engine?.downloadBytes ? formatBytes(engine.downloadBytes) : ""
+                }
+                onGetEngine={(then) => {
+                  afterEngineSet.current = then;
+                  if (engineInstall.install(engine?.installed?.variant))
+                    toast({ tone: "info", title: t.autolabel.engineGetting });
+                }}
+                onViewComponents={() => void openSettings("components")}
+                onNeedEngine={() => setMissing("data")}
+                onReviewImages={() => showList("nr", undefined, true)}
+                onOpenOriginal={(id) => showList("all", [id], true)}
+                onOpenTraining={() => setTab("train")}
+                onStartTraining={(setId) => {
+                  setTab("train");
+                  setStartingRun(setId);
+                }}
+              />
+            ) : selected && tab === "classes" ? (
+              <ClassesPage
+                session={session}
+                dataset={selected}
+                classes={classes}
+                loading={classesLoading}
+                training={runs.some((r) => r.state === "running")}
+                readingLabeled={isReading}
+                onImportLabeled={() => pickYolo()}
+                onShowTraining={() => setTab("train")}
+              />
+            ) : selected && (tab === "val" || tab === "compare") ? (
+              tab === "val" ? (
+                <ValidationPage
+                  session={session}
+                  models={myModels(models)}
+                  modelName={evalName}
+                  sets={allSets.filter((i) => i.set.datasetId === selected.id)}
+                  classes={classes}
+                  setLabel={setLabel}
+                  validation={validation}
+                  choice={valChoice}
+                  onChoice={setValChoice}
+                  gateProps={gateProps}
+                  onGoTraining={() => setTab("train")}
+                  onGoSets={() => setTab("sets")}
+                  onCompare={() => setTab("compare")}
+                />
+              ) : (
+                <ComparePage
+                  session={session}
+                  classes={classes}
+                  onOpenImage={(id) => showList("all", [id], true)}
+                  models={myModels(models)}
+                  modelName={evalName}
+                  sets={allSets.filter((i) => i.set.datasetId === selected.id)}
+                  setLabel={setLabel}
+                  compare={compare}
+                  live={validation.live}
+                  ui={compareUi}
+                  onUi={setCompareUi}
+                  gateProps={gateProps}
+                />
+              )
+            ) : selected ? (
+              <ImageGrid
+                key={selected.id}
+                session={session}
+                dataset={selected}
+                overlay={dropOverlay}
+                autolabel={autolabel}
+                busy={busy !== null}
+                training={runs.some((r) => r.state === "running")}
+                engineReady={engineReady}
+                engineInstalling={engineInstall.line !== null}
+                engineDone={
+                  engineInstall.done > 0 ? formatBytes(engineInstall.done) : ""
+                }
+                engineSize={
+                  engine?.downloadBytes ? formatBytes(engine.downloadBytes) : ""
+                }
+                onGetEngine={() =>
+                  engineInstall.install(engine?.installed?.variant)
+                }
+                onViewComponents={() => void openSettings("components")}
+                onImportVideo={() => video.pick(selected.id)}
+                onImportImages={() => askImages(false)}
+                onImportLabeled={(zip) => pickYolo(zip)}
+                readingLabeled={isReading}
+                onNewSet={() => {
+                  setTab("sets");
+                  setCreatingSet(true);
+                }}
+                listAsk={listAsk}
+                exportAsk={exportAsk}
+                onExportAsked={() => setExportAsk(false)}
+                firstRun={fresh.firstRun}
+                askAutolabel={labelAsk === selected.id}
+                askModel={labelModel}
+                onAsked={() => {
+                  setLabelAsk(null);
+                  setLabelModel(undefined);
+                }}
+              />
+            ) : project?.kind === "choose" ? (
+              <PickDataset session={session} candidates={project.candidates} />
+            ) : null}
+          </PageHeadBelow>
           <VideoImport
             video={video}
             engine={engine}

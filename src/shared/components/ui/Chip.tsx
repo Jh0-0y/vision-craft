@@ -21,7 +21,9 @@ export function Chip({
       {...rest}
     >
       {children}
-      {count !== undefined && <span className={styles.n}>{count}</span>}
+      {count !== undefined && (
+        <span className={styles.n}>{count.toLocaleString()}</span>
+      )}
     </button>
   );
 }

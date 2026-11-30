@@ -1,16 +1,5 @@
 /* F6 inference test (S15), ported from the design's publish/styles.css (.itool, .work,
    .stage, .ires, .busy, .status). */
-.itool {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-3);
-  align-items: center;
-  min-height: 52px;
-  padding: var(--space-2) var(--space-4);
-  border-bottom: var(--border-width) solid var(--border);
-  background: var(--surface);
-}
-
 .adv {
   display: flex;
   flex-wrap: wrap;

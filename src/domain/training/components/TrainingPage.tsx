@@ -47,6 +47,7 @@ import {
   Skeleton,
 } from "@/shared/components/ui/Feedback";
 import Icon from "@/shared/components/ui/Icon";
+import PageHead, { PageHeadGrow } from "@/shared/components/ui/PageHead";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 import { useStore } from "@/shared/store/rootStore";
 import { formatBytes } from "@/utils/bytes";
@@ -312,7 +313,7 @@ export default function TrainingPage({
             />
           </>
         ) : updating ? (
-          <b>{r.updating(engineLine || "…", engineSize)}</b>
+          <b>{r.updatingWait}</b>
         ) : engineError ? (
           <b>
             {r.updateFailed} {errorMessage(engineError, t.errors)}
@@ -343,6 +344,25 @@ export default function TrainingPage({
     if (needEngine || needUpdate) onStarting(false);
   };
 
+  // D8-02: every state has the head; Start leaves it when the empty body has its own.
+  const pageHead = (withStart: boolean) => (
+    <PageHead>
+      <h2>{r.title}</h2>
+      <PageHeadGrow />
+      {withStart && (
+        <Button
+          variant="primary"
+          icon="play"
+          disabled={startOff || isLoading}
+          title="⌘R"
+          onClick={() => openSheet({})}
+        >
+          {r.start}
+        </Button>
+      )}
+    </PageHead>
+  );
+
   let body;
   if (current) {
     body = (
@@ -370,6 +390,7 @@ export default function TrainingPage({
   } else if (!isLoading && runs.length === 0) {
     body = (
       <>
+        {pageHead(!ready)}
         {updateBar}
         {ready ? (
           <EmptyState
@@ -404,20 +425,7 @@ export default function TrainingPage({
   } else {
     body = (
       <>
-        <div className={sets.phead}>
-          <h2>{r.title}</h2>
-          <span className={`${sets.sub} ${sets.num}`}>{runs.length}</span>
-          <span className={sets.sp} />
-          <Button
-            variant="primary"
-            icon="play"
-            disabled={startOff}
-            title="⌘R"
-            onClick={() => openSheet({})}
-          >
-            {r.start}
-          </Button>
-        </div>
+        {pageHead(true)}
         {updateBar}
         <div className={sets.pbody}>
           <table className={sets.tbl} aria-label={r.title}>

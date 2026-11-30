@@ -152,7 +152,7 @@ export default function ImportModel({
                 [
                   mp.task,
                   <span key="t" className={styles.ok}>
-                    Detect <Icon name="check-circle" size="sm" />
+                    {mp.detect} <Icon name="check-circle" size="sm" />
                   </span>,
                 ],
                 [tm.classes, m.classes.join(", ")],

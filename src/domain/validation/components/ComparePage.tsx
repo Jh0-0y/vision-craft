@@ -26,6 +26,10 @@ import { Badge } from "@/shared/components/ui/Chip";
 import { Checkbox, Select } from "@/shared/components/ui/Field";
 import { EmptyState, ProgressBar } from "@/shared/components/ui/Feedback";
 import Icon from "@/shared/components/ui/Icon";
+import PageHead, {
+  PageBack,
+  PageHeadGrow,
+} from "@/shared/components/ui/PageHead";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 import { startOverlap } from "@/utils/trainingSet";
 import {
@@ -240,17 +244,13 @@ export default function ComparePage({
       ? compare.shown?.rows.find((r) => r.key === ui.row && r.score)
       : undefined;
   const head = (
-    <div className={sets.phead}>
+    <PageHead>
       {detailRow ? (
         <>
-          <Button
-            variant="plain"
-            icon="chevron-left"
-            onClick={() => onUi({ ...ui, view: "res" })}
-          >
+          <PageBack onClick={() => onUi({ ...ui, view: "res" })}>
             {t.shell.items.compare}
-          </Button>
-          <h2 className={sets.ellipsis}>{nameOf(detailRow.combo.modelId)}</h2>
+          </PageBack>
+          <h2>{nameOf(detailRow.combo.modelId)}</h2>
           <span className={`${runs.num} ${styles.muted}`}>
             {modeOf(detailRow.combo)}
           </span>
@@ -258,7 +258,7 @@ export default function ComparePage({
       ) : (
         <h2>{t.shell.items.compare}</h2>
       )}
-      <span className={sets.sp} />
+      <PageHeadGrow />
       <Button
         icon="history"
         aria-haspopup="menu"
@@ -273,7 +273,7 @@ export default function ComparePage({
           {ev.compareRun}
         </Button>
       )}
-    </div>
+    </PageHead>
   );
 
   if (models.length < 2 && ui.view === "set")

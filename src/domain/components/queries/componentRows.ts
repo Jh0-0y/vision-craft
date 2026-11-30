@@ -67,7 +67,7 @@ export function useComponentRows(
       line:
         engine.downloadBytes && engineInstall.left !== null
           ? `${t.install.progress(formatBytes(engineInstall.done), formatBytes(engine.downloadBytes))} · ${t.install.left(engineInstall.left)}`
-          : engineInstall.line || t.install.installing,
+          : t.install.installing,
       error: engineInstall.error
         ? errorMessage(engineInstall.error, t.errors)
         : "",

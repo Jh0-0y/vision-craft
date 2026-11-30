@@ -2,6 +2,7 @@
 
 use super::video::{self, NewPredictVideo, VideoOutcome};
 use super::{NewPredict, Picked, PredictOutcome};
+use crate::app::i18n;
 use crate::app::state::AppState;
 use crate::domain::job::{Event, Runner, commands as jobs};
 use crate::domain::workspace::{commands::Busy, with_conn};
@@ -98,7 +99,10 @@ pub async fn pick_probe_image(app: AppHandle) -> AppResult<Option<Picked>> {
     let Some(picked) = app
         .dialog()
         .file()
-        .add_filter("Image", &["jpg", "jpeg", "png", "bmp", "webp"])
+        .add_filter(
+            i18n::current(&app).t("filter_image"),
+            &["jpg", "jpeg", "png", "bmp", "webp"],
+        )
         .blocking_pick_file()
     else {
         return Ok(None);
@@ -166,7 +170,10 @@ pub async fn pick_probe_video(
     let Some(picked) = app
         .dialog()
         .file()
-        .add_filter("Video", &["mp4", "mov", "m4v", "mkv", "webm"])
+        .add_filter(
+            i18n::current(&app).t("filter_video"),
+            &["mp4", "mov", "m4v", "mkv", "webm"],
+        )
         .blocking_pick_file()
     else {
         return Ok(None);

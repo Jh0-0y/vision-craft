@@ -5,6 +5,7 @@ use super::export;
 use super::import::{self, Applied, Progress, Rejected};
 use super::yolo::{self, Against, Problem, Summary, YoloClass};
 use super::{Dataset, ImageItem};
+use crate::app::i18n;
 use crate::app::state::AppState;
 use crate::domain::labeling::{self, ClassTarget};
 use crate::domain::workspace;
@@ -173,7 +174,10 @@ pub async fn pick_images(
     let Some(picked) = app
         .dialog()
         .file()
-        .add_filter("Images", &["jpg", "jpeg", "png", "bmp", "webp"])
+        .add_filter(
+            i18n::current(&app).t("filter_images"),
+            &["jpg", "jpeg", "png", "bmp", "webp"],
+        )
         .blocking_pick_files()
     else {
         return Ok(None);

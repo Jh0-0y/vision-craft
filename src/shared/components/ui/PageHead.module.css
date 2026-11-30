@@ -1,0 +1,39 @@
+/* D8-01·05: one page head for every page (was .head in Images·Classes·Labeling and .phead). */
+.head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  height: var(--toolbar-height);
+  padding: 0 var(--space-4);
+  border-bottom: var(--border-width) solid var(--border);
+  background: var(--surface);
+  white-space: nowrap;
+}
+
+.head h2 {
+  overflow: hidden;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--type-heading-size);
+  line-height: var(--type-heading-line-height);
+  font-weight: var(--type-heading-weight);
+  text-overflow: ellipsis;
+}
+
+/* A view switch right after the title sits 12 from it (Inference's Image/Video). */
+.head > h2 + [role="group"] {
+  margin-left: var(--space-1);
+}
+
+.sep {
+  flex: none;
+  width: var(--border-width);
+  height: 20px;
+  background: var(--border);
+}
+
+.grow {
+  flex: 1;
+  min-width: 0;
+}

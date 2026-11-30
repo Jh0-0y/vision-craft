@@ -26,6 +26,10 @@ import { useRunLog, useRunPlots } from "@/domain/training/queries/run";
 import { useTrainingSetItems } from "@/domain/training/queries/training";
 import type { AppError } from "@/shared/api/common.dto";
 import Button from "@/shared/components/ui/Button";
+import PageHead, {
+  PageBack,
+  PageHeadGrow,
+} from "@/shared/components/ui/PageHead";
 import Dialog from "@/shared/components/ui/Dialog";
 import {
   EmptyState,
@@ -106,12 +110,10 @@ export default function RunView({
   };
 
   const head = (
-    <div className={sets.phead}>
-      <Button variant="plain" icon="chevron-left" onClick={onBack}>
-        {r.back}
-      </Button>
-      <h2 className={sets.ellipsis}>{name}</h2>
-      <span className={sets.sp} />
+    <PageHead>
+      <PageBack onClick={onBack}>{r.back}</PageBack>
+      <h2>{name}</h2>
+      <PageHeadGrow />
       {running ? (
         <Button variant="danger" icon="stop" onClick={onStop}>
           {r.stop}
@@ -168,7 +170,7 @@ export default function RunView({
           )}
         </>
       )}
-    </div>
+    </PageHead>
   );
 
   let bar = null;
@@ -407,11 +409,13 @@ function Metrics({
           <div>
             <span>{r.sum.base}</span>
             <b className={styles.mono}>
-              {w.kind === "pretrained" ? w.name : w.kind}
+              {w.kind === "pretrained"
+                ? w.name
+                : w.kind === "model"
+                  ? r.myModel
+                  : r.checkpoint}
             </b>
-            <small>
-              {w.kind === "pretrained" ? r.officialShort : r.myModel}
-            </small>
+            {w.kind === "pretrained" && <small>{r.officialShort}</small>}
           </div>
           <div>
             <span>{r.sum.settings}</span>
@@ -827,7 +831,7 @@ function Args({ run, models }: Readonly<{ run: Run; models: Model[] }>) {
     ["data", `training-sets/${run.setId}/data.yaml`],
     ["epochs", String(run.epochs)],
     ["imgsz", String(run.imgsz)],
-    ["batch", run.batch === -1 ? "-1 (Auto)" : String(run.batch)],
+    ["batch", run.batch === -1 ? `-1 (${r.optimizerAuto})` : String(run.batch)],
     ["seed", String(run.seed)],
     ["device", run.device],
     ...Object.entries(run.advanced).map(

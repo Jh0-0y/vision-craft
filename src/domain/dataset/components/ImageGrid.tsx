@@ -30,6 +30,7 @@ import Button, { IconButton } from "@/shared/components/ui/Button";
 import { Badge, Chip } from "@/shared/components/ui/Chip";
 import { EmptyState } from "@/shared/components/ui/Feedback";
 import Icon from "@/shared/components/ui/Icon";
+import PageHead, { PageHeadGrow } from "@/shared/components/ui/PageHead";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 import useMenuEvent, { MENU } from "@/shared/hooks/useMenuEvent";
 import {
@@ -597,12 +598,9 @@ export default function ImageGrid({
 
   return (
     <>
-      <header className={styles.head}>
-        <h2>
-          {im.title}
-          <span>{dataset.imageCount.toLocaleString()}</span>
-        </h2>
-        <span className={styles.grow} />
+      <PageHead>
+        <h2>{im.title}</h2>
+        <PageHeadGrow />
         <Button
           icon="sparkles"
           disabled={autolabel.running || images.length === 0}
@@ -635,7 +633,7 @@ export default function ImageGrid({
           {im.import}
           <Icon name="chevron-down" size="sm" />
         </Button>
-      </header>
+      </PageHead>
       {!emptyDataset && (
         <div className={styles.fbar} role="toolbar" aria-label={im.tools}>
           {STATES.map((st) => (

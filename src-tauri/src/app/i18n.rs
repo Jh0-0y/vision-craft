@@ -144,6 +144,10 @@ pub(crate) const TEXTS: &[(&str, &str, &str)] = &[
     ("restart_update", "Restart to Update", "재시작하여 업데이트"),
     // Settings window title.
     ("settings_title", "Settings", "설정"),
+    // File dialog type names (D8-04); Zip, PNG and PyTorch are format names, the same in both.
+    ("filter_video", "Video", "동영상"),
+    ("filter_images", "Images", "이미지"),
+    ("filter_image", "Image", "이미지"),
     // First close of the main window (W5).
     (
         "still_running",

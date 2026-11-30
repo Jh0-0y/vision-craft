@@ -120,11 +120,6 @@ button.item:active {
   color: var(--text-muted);
 }
 
-/* Muted text falls under 4.5:1 on the chosen item's background. */
-.item[aria-current="page"] .count {
-  color: var(--text);
-}
-
 .footRow {
   display: flex;
   align-items: center;
@@ -176,12 +171,6 @@ button.item:active {
   color: var(--warning);
 }
 
-.count {
-  color: var(--text-muted);
-  font-size: var(--type-caption-size);
-  font-variant-numeric: tabular-nums;
-}
-
 .add {
   color: var(--text-muted);
 }
@@ -205,38 +194,6 @@ button.item:active {
   flex-direction: column;
   min-width: 0;
   background: var(--surface);
-}
-
-.toolbar {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: var(--space-3);
-  height: var(--toolbar-height);
-  padding: 0 var(--space-3) 0 var(--space-4);
-  background: var(--surface-sunken);
-  border-bottom: var(--border-width) solid var(--border);
-}
-
-.title {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.title b {
-  overflow: hidden;
-  font-size: var(--type-subheading-size);
-  line-height: var(--type-subheading-line-height);
-  font-weight: var(--type-subheading-weight);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.title span {
-  color: var(--text-muted);
-  font-size: var(--type-caption-size);
-  line-height: var(--type-caption-line-height);
 }
 
 .spacer {

@@ -22,6 +22,7 @@ import {
 import type { AppError } from "@/shared/api/common.dto";
 import Button from "@/shared/components/ui/Button";
 import { Select } from "@/shared/components/ui/Field";
+import PageHead, { PageHeadGrow } from "@/shared/components/ui/PageHead";
 import {
   EmptyState,
   Note,
@@ -119,9 +120,9 @@ export default function ValidationPage({
   if (models.length === 0)
     return (
       <div className={sets.page}>
-        <div className={sets.phead}>
+        <PageHead>
           <h2>{t.shell.items.val}</h2>
-        </div>
+        </PageHead>
         <EmptyState
           icon="gauge"
           title={ev.valEmptyTitle}
@@ -170,9 +171,9 @@ export default function ValidationPage({
 
   return (
     <div className={sets.page}>
-      <div className={sets.phead}>
+      <PageHead>
         <h2>{t.shell.items.val}</h2>
-        <span className={sets.sp} />
+        <PageHeadGrow />
         {live ? (
           <span className={runs.runBar}>
             <div>
@@ -190,7 +191,7 @@ export default function ValidationPage({
             {ev.run}
           </Button>
         )}
-      </div>
+      </PageHead>
       <div className={sets.pbody}>
         <section className={styles.vset}>
           <div className={styles.vrow}>

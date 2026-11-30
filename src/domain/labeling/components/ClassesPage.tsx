@@ -16,6 +16,7 @@ import Dialog from "@/shared/components/ui/Dialog";
 import { DeleteConseq } from "@/shared/components/ui/DialogParts";
 import { EmptyState, Note, Skeleton } from "@/shared/components/ui/Feedback";
 import Icon from "@/shared/components/ui/Icon";
+import PageHead, { PageHeadGrow } from "@/shared/components/ui/PageHead";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 
 import { Menu } from "@tauri-apps/api/menu";
@@ -151,12 +152,9 @@ export default function ClassesPage({
 
   return (
     <div className={styles.page}>
-      <header className={styles.head}>
-        <h2>
-          {c.title}
-          {classes.length > 0 && <span>{classes.length}</span>}
-        </h2>
-        <span className={styles.grow} />
+      <PageHead>
+        <h2>{c.title}</h2>
+        <PageHeadGrow />
         <Button
           variant="primary"
           icon="plus"
@@ -165,7 +163,7 @@ export default function ClassesPage({
         >
           {c.newClass}
         </Button>
-      </header>
+      </PageHead>
       <div className={styles.body}>
         {training && (
           <Note

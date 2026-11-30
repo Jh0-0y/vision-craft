@@ -22,6 +22,10 @@ import { Badge, Chip } from "@/shared/components/ui/Chip";
 import { Select } from "@/shared/components/ui/Field";
 import { EmptyState, ProgressBar } from "@/shared/components/ui/Feedback";
 import Icon from "@/shared/components/ui/Icon";
+import PageHead, {
+  PageBack,
+  PageHeadGrow,
+} from "@/shared/components/ui/PageHead";
 import Segmented from "@/shared/components/ui/Segmented";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 import useMenuEvent, { MENU } from "@/shared/hooks/useMenuEvent";
@@ -231,16 +235,14 @@ export default function SetDetail({
   } = useVirtualGrid(shown.length);
 
   const head = (
-    <div className={styles.phead}>
-      <Button variant="plain" icon="chevron-left" onClick={onBack}>
-        {ts.title}
-      </Button>
-      <h2 className={styles.ellipsis}>{set.name}</h2>
+    <PageHead>
+      <PageBack onClick={onBack}>{ts.title}</PageBack>
+      <h2>{set.name}</h2>
       <Badge tone="neutral">
         <Icon name="lock" size="sm" />
         {ts.readOnly}
       </Badge>
-      <span className={styles.sp} />
+      <PageHeadGrow />
       <Button
         icon="download"
         disabled={set.files === "building"}
@@ -259,7 +261,7 @@ export default function SetDetail({
       >
         {dt.startTraining}
       </Button>
-    </div>
+    </PageHead>
   );
 
   if (
