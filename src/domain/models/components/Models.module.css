@@ -121,3 +121,9 @@
   margin: 0;
   font-size: var(--type-caption-size);
 }
+
+/* D9-08: rows stay 36 (--list-row-height); the run link would otherwise push them to 39. */
+.tbl td {
+  padding-top: 0;
+  padding-bottom: 0;
+}

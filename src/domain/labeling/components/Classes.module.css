@@ -96,8 +96,8 @@
 }
 /* D9-06: the shared text field (28 · --border-strong), 240 wide; the error goes under it. */
 .input {
-  width: 240px;
-  max-width: 100%;
+  width: 100%;
+  max-width: 240px;
 }
 .err {
   display: flex;

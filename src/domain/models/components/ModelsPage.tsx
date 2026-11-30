@@ -400,7 +400,10 @@ export default function ModelsPage({
       {head(true)}
       <div className={sets.pbody}>
         <div>
-          <table className={sets.tbl} aria-label={t.shell.items.models}>
+          <table
+            className={`${sets.tbl} ${styles.tbl}`}
+            aria-label={t.shell.items.models}
+          >
             <thead>
               <tr>
                 <th>{mp.cols.model}</th>

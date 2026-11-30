@@ -34,6 +34,11 @@
   }
 }
 
+/* The shared bar grows sideways (flex: 1); in this column it must keep its 6px height. */
+.job > [role="progressbar"] {
+  flex: none;
+}
+
 .jobHead {
   display: flex;
   align-items: center;
