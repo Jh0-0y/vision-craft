@@ -118,6 +118,8 @@ pub struct Acc {
     pub id: String,
     pub base: (Option<u64>, f64, u32),
     pub peak: Option<u64>,
+    /// The machine's total memory, for the run's peak as % (H27).
+    pub total: Option<u64>,
     pub gpu_sum: f64,
     pub gpu_n: u32,
 }
@@ -126,6 +128,7 @@ impl Acc {
     pub fn add(&mut self, u: &Usage) {
         if let Some(m) = u.mem_used {
             self.peak = Some(self.peak.map_or(m, |p| p.max(m)));
+            self.total = u.mem_total.or(self.total);
         }
         if let Some(g) = u.gpu {
             self.gpu_sum += g;
@@ -200,7 +203,7 @@ fn start_acc(app: &AppHandle, id: &str) -> Acc {
 fn save_acc(app: &AppHandle, a: &Acc) {
     let state = app.state::<crate::app::state::AppState>();
     if let Err(e) = workspace::with_conn(&state.workspace, |_, c| {
-        repository::add_usage(c, &a.id, a.peak, a.gpu_sum, a.gpu_n)
+        repository::add_usage(c, &a.id, a.peak, a.gpu_sum, a.gpu_n, a.total)
     }) {
         log::warn!("run {}: usage not saved: {e}", a.id);
     }

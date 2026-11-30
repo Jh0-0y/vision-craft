@@ -73,6 +73,8 @@ export interface Run {
   hasBest: boolean;
   /** H16: highest memory in use while it trained (bytes), null = not read. */
   peakMemBytes: number | null;
+  /** H27: the machine's total memory at that peak, null = run from before (shown in GB). */
+  memTotalBytes: number | null;
   /** H16: mean GPU usage %, null = not read. */
   avgGpuPct: number | null;
   /** H26: "Training N" — its place among every run made here, deleted ones too. */

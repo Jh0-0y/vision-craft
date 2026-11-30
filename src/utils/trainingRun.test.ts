@@ -55,6 +55,7 @@ const run = (over: Partial<Run> = {}): Run => ({
   bestMap: null,
   hasBest: false,
   peakMemBytes: null,
+  memTotalBytes: null,
   avgGpuPct: null,
   no: 1,
   bytes: 0,

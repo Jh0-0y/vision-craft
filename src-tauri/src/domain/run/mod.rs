@@ -798,13 +798,19 @@ mod tests {
             (None, None)
         );
         let c = t.e.db.lock().unwrap();
-        repository::add_usage(&c, &id, Some(8), 120.0, 2).unwrap();
-        repository::add_usage(&c, &id, Some(5), 30.0, 1).unwrap();
-        repository::add_usage(&c, &id, None, 0.0, 0).unwrap();
+        repository::add_usage(&c, &id, Some(8), 120.0, 2, Some(16)).unwrap();
+        // A resume on a bigger machine that never beats the peak keeps the peak's total.
+        repository::add_usage(&c, &id, Some(5), 30.0, 1, Some(32)).unwrap();
+        repository::add_usage(&c, &id, None, 0.0, 0, None).unwrap();
         assert_eq!(repository::usage(&c, &id).unwrap(), (Some(8), 150.0, 3));
         drop(c);
         let r = get(&t, &id);
         assert_eq!((r.peak_mem_bytes, r.avg_gpu_pct), (Some(8), Some(50.0)));
+        assert_eq!(r.mem_total_bytes, Some(16));
+        let c = t.e.db.lock().unwrap();
+        repository::add_usage(&c, &id, Some(20), 0.0, 0, Some(32)).unwrap();
+        drop(c);
+        assert_eq!(get(&t, &id).mem_total_bytes, Some(32));
     }
 
     fn feed(t: &T, tr: &mut Tracker, evs: &[Event]) -> Option<RunState> {

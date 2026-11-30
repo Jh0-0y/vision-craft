@@ -80,7 +80,8 @@ const RUN_COLS: &str = "id, set_id, start_weights, epochs, imgsz, batch, seed, d
       LIMIT 1),
     peak_mem_bytes, CASE WHEN gpu_samples > 0 THEN gpu_pct_sum / gpu_samples END,
     (SELECT COUNT(*) FROM training_runs o
-      WHERE (o.created_at, o.id) <= (training_runs.created_at, training_runs.id))";
+      WHERE (o.created_at, o.id) <= (training_runs.created_at, training_runs.id)),
+    mem_total_bytes";
 
 fn run_row(r: &Row) -> rusqlite::Result<Run> {
     Ok(Run {
@@ -111,6 +112,7 @@ fn run_row(r: &Row) -> rusqlite::Result<Run> {
         peak_mem_bytes: r.get(20)?,
         avg_gpu_pct: r.get(21)?,
         no: r.get(22)?,
+        mem_total_bytes: r.get(23)?,
         bytes: 0,
     })
 }
@@ -134,21 +136,33 @@ pub fn list(conn: &Connection) -> AppResult<Vec<Run>> {
 }
 
 /// Adds one stretch of a run's resource samples (H16): the peak is the larger one, the GPU
-/// average takes the new samples in. `peak` is `None` when memory was never read.
+/// average takes the new samples in. `peak` is `None` when memory was never read. `mem_total`
+/// is the machine's memory in this stretch; it is kept from the stretch the peak came from (H27).
 pub fn add_usage(
     conn: &Connection,
     id: &str,
     peak: Option<u64>,
     gpu_sum: f64,
     gpu_samples: u32,
+    mem_total: Option<u64>,
 ) -> AppResult<()> {
+    // SET reads the old row, so the total is decided against the old peak.
     conn.execute(
         "UPDATE training_runs SET
+           mem_total_bytes = CASE WHEN ?2 > COALESCE(peak_mem_bytes, -1)
+                                  THEN COALESCE(?5, mem_total_bytes)
+                                  ELSE COALESCE(mem_total_bytes, ?5) END,
            peak_mem_bytes = CASE WHEN ?2 IS NULL THEN peak_mem_bytes
                                  ELSE MAX(COALESCE(peak_mem_bytes, 0), ?2) END,
            gpu_pct_sum = gpu_pct_sum + ?3, gpu_samples = gpu_samples + ?4
          WHERE id = ?1",
-        params![id, peak.map(|p| p as i64), gpu_sum, gpu_samples],
+        params![
+            id,
+            peak.map(|p| p as i64),
+            gpu_sum,
+            gpu_samples,
+            mem_total.map(|t| t as i64)
+        ],
     )?;
     Ok(())
 }
