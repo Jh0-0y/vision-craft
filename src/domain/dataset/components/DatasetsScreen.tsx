@@ -12,9 +12,8 @@ import { useIsMutating } from "@tanstack/react-query";
 import styles from "@/domain/dataset/components/Datasets.module.css";
 import type { NewAutolabel } from "@/domain/autolabel/apis/autolabel.dto";
 import {
-  AutolabelBanner,
-  autolabelFailed,
   useAutolabelEnd,
+  useAutolabelProgress,
 } from "@/domain/autolabel/components/AutolabelRun";
 import { useAutolabel } from "@/domain/autolabel/queries/autolabel";
 import ImageGrid, { type ListAsk } from "@/domain/dataset/components/ImageGrid";
@@ -49,6 +48,7 @@ import type { SetItem } from "@/domain/training/apis/training.dto";
 import type { Model } from "@/domain/training/apis/run.dto";
 import { bestOf, modelName as nameOfModel, myModels } from "@/utils/evaluate";
 import { busyJob, runNumbers } from "@/utils/trainingRun";
+import ExportJob from "@/domain/dataset/components/ExportJob";
 import ImportBar from "@/domain/dataset/components/ImportBar";
 import VideoImport, { VideoBand } from "@/domain/video/components/VideoImport";
 import { useVideoImport } from "@/domain/video/queries/video";
@@ -64,6 +64,7 @@ import {
   usePickYoloFolder,
   useProject,
 } from "@/domain/dataset/queries/dataset";
+import DownloadJobs from "@/domain/components/components/DownloadJobs";
 import {
   useComponents,
   useDownloads,
@@ -179,6 +180,7 @@ export default function DatasetsScreen({
     setListAsk((a) => ({ state, ids, review, n: (a?.n ?? 0) + 1 }));
   };
   // UI-18 Review Images: that dataset's Not Reviewed list, opened at its first image.
+  useAutolabelProgress(autolabel.live, () => void autolabel.stop());
   useAutolabelEnd(autolabel.live, () => {
     const id = autolabel.live?.datasetId;
     autolabel.clear();
@@ -349,11 +351,12 @@ export default function DatasetsScreen({
   // H16 job chip and tray: go to the running job, or ask to stop it the way its screen does.
   const monitor = useMonitor();
   const [trainStopAsked, setTrainStopAsked] = useState(false);
-  const [autolabelStopAsked, setAutolabelStopAsked] = useState(false);
+  const askStop = useStore((s) => s.askStop);
+  // D9-01: auto-label is not on the job chip; the tray still reaches it.
+  const chipJob = monitor.job?.kind === "autolabel" ? null : monitor.job;
   // A job that ends with its stop confirmation open must not open the next job's.
-  if (!monitor.job && (trainStopAsked || autolabelStopAsked)) {
+  if (!monitor.job && trainStopAsked) {
     setTrainStopAsked(false);
-    setAutolabelStopAsked(false);
   }
   const openJob = (j: MonitorJob) => {
     setPage("datasets");
@@ -389,7 +392,7 @@ export default function DatasetsScreen({
       openJob(j);
       setTrainStopAsked(true);
     } else if (j.kind === "autolabel") {
-      setAutolabelStopAsked(true);
+      askStop("autolabel");
     } else if (j.kind === "val") {
       void (validation.live?.source === "compare"
         ? compare.stop()
@@ -413,7 +416,7 @@ export default function DatasetsScreen({
   useRunEndNotes(runs, (r) =>
     openTraining(allSets.find((i) => i.set.id === r.setId)?.set.datasetId),
   );
-  // UI-49 end: toast and inbox only (no OS notification, UI-67); a Compare row says nothing.
+  // UI-49 end: toast, inbox and the OS like other jobs (D9-07); a Compare row says nothing.
   const valEnded = useRef<object | null>(null);
   const onValEnd = useEffectEvent(() => {
     const live = validation.live;
@@ -425,34 +428,28 @@ export default function DatasetsScreen({
     const name = m ? evalName(m) : "";
     if (end.state === "killed") return;
     if (end.state !== "done") {
-      notify(
-        {
-          tone: "err",
-          icon: "gauge",
-          title: t.notify.valFailed,
-          text: t.scores.failed[jobFailKey(end.code ?? "")],
-        },
-        { os: false },
-      );
+      notify({
+        tone: "err",
+        icon: "gauge",
+        title: t.notify.valFailed,
+        text: t.scores.failed[jobFailKey(end.code ?? "")],
+      });
       return;
     }
     void listValScores(live.newVal.modelId).then((scores) => {
       const sc = scores.find((x) => x.id === live.valId);
       const set = allSets.find((x) => x.set.id === live.newVal.setId);
-      notify(
-        {
-          tone: "ok",
-          icon: "check-circle",
-          title: t.evaluate.valDone(name),
-          text: sc
-            ? t.evaluate.valDoneText(
-                sc.metrics["mAP50-95"].toFixed(3),
-                set ? setLabel(set) : "",
-              )
-            : undefined,
-        },
-        { os: false },
-      );
+      notify({
+        tone: "ok",
+        icon: "gauge",
+        title: t.evaluate.valDone(name),
+        text: sc
+          ? t.evaluate.valDoneText(
+              sc.metrics["mAP50-95"].toFixed(3),
+              set ? setLabel(set) : "",
+            )
+          : undefined,
+      });
     });
   });
   useEffect(() => onValEnd(), [validation.live?.end]);
@@ -583,6 +580,11 @@ export default function DatasetsScreen({
           downloads={downloads}
           onDone={leaveSetup}
         />
+        <DownloadJobs
+          engine={engine}
+          engineInstall={engineInstall}
+          downloads={downloads}
+        />
         {projectSheet && (
           <NewProjectSheet
             yolo={projectSheet === "yolo"}
@@ -662,7 +664,7 @@ export default function DatasetsScreen({
             ))}
           </nav>
           <div className={styles.sideBottom}>
-            {isWindows && monitor.job && (
+            {isWindows && chipJob && (
               <JobChip
                 side
                 here={jobHere}
@@ -679,7 +681,7 @@ export default function DatasetsScreen({
                 <Icon name="settings" size="sm" />
                 <span className={styles.label}>{t.shell.settings}</span>
               </button>
-              {isWindows && !monitor.job && (
+              {isWindows && !chipJob && (
                 <JobChip
                   side
                   here={jobHere}
@@ -702,16 +704,14 @@ export default function DatasetsScreen({
             onShowImages={() => showList("nr")}
             onAutolabel={askAutolabel}
           />
-          {autolabel.live &&
-            (!autolabel.live.end || autolabelFailed(autolabel.live)) && (
-              <AutolabelBanner
-                live={autolabel.live}
-                onStop={() => void autolabel.stop()}
-                onClose={autolabel.clear}
-                stopAsked={autolabelStopAsked}
-                onStopAsked={() => setAutolabelStopAsked(false)}
-              />
-            )}
+          {engine && (
+            <DownloadJobs
+              engine={engine}
+              engineInstall={engineInstall}
+              downloads={downloads}
+            />
+          )}
+          <ExportJob />
           {/* D8: no shell toolbar; each page has its one head (PageHead). */}
           {!selected && banners}
           <PageHeadBelow value={selected ? banners : null}>

@@ -1,10 +1,9 @@
 import { useState } from "react";
 
-import styles from "@/domain/training/components/Runs.module.css";
 import type { Run } from "@/domain/training/apis/run.dto";
 import Button from "@/shared/components/ui/Button";
 import Dialog from "@/shared/components/ui/Dialog";
-import { Band, Group } from "@/shared/components/ui/DialogParts";
+import { Band, Group, RadioRow } from "@/shared/components/ui/DialogParts";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 import { againChoices, runBanner, runChip } from "@/utils/trainingRun";
 
@@ -75,7 +74,7 @@ export default function AgainSheet({
             {r.cancel}
           </Button>
           <Button variant="primary" busy={pending} onClick={() => onPick(pick)}>
-            {r.continue}
+            {r.againGo[pick]}
           </Button>
         </>
       }
@@ -84,16 +83,14 @@ export default function AgainSheet({
       <div role="radiogroup" aria-label={r.againTitle}>
         <Group>
           {opts.map(([k, title, text]) => (
-            <label key={k} className={styles.choice}>
-              <input
-                type="radio"
-                name="again"
-                checked={pick === k}
-                onChange={() => setPick(k)}
-              />
-              <b>{title}</b>
-              <span>{text}</span>
-            </label>
+            <RadioRow
+              key={k}
+              name="again"
+              label={title}
+              help={text}
+              checked={pick === k}
+              onChange={() => setPick(k)}
+            />
           ))}
         </Group>
       </div>

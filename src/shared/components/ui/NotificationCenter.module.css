@@ -1,14 +1,147 @@
 /* app.css .toasts and .ncp (UI 67~69). */
 
-/* Newest on top. A sheet (<dialog> in the top layer) covers it with its scrim. */
+/* Ended jobs newest on top, running jobs below them (D9-01). A sheet (<dialog> in the top
+ * layer) covers it with its scrim. */
 .toasts {
   position: fixed;
   right: var(--space-4);
-  bottom: calc(32px + var(--space-4));
+  bottom: var(--space-4);
   z-index: var(--z-toast);
   display: flex;
   flex-direction: column;
+  align-items: flex-end;
   gap: var(--space-2);
+}
+
+/* D9-01 progress card: head (tile 24 · title · % · fold), bar 6, count and time left + Stop…. */
+.job {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: var(--toast-width);
+  padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-md);
+  outline: var(--border-width) solid var(--border);
+  animation: rise var(--duration-slow) var(--easing-standard);
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+.jobHead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.jobHead > b {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: var(--fw-semibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.jobTile {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  flex: none;
+  place-items: center;
+  border-radius: var(--radius-md);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.jobFoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: var(--control-height);
+  color: var(--text-muted);
+}
+
+.num {
+  flex: none;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.jobFoot .num {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Folded: one pill 32 high — icon, name, %, a ring. */
+.pill,
+.more {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: var(--toast-width);
+  height: 32px;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--surface);
+  box-shadow: var(--shadow-md);
+  outline: var(--border-width) solid var(--border);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+  animation: rise var(--duration-slow) var(--easing-standard);
+}
+
+.pill:hover,
+.more:hover {
+  background: var(--surface-hover);
+}
+
+.pill:focus-visible,
+.more:focus-visible {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
+}
+
+.pill b,
+.more b {
+  font-weight: var(--fw-semibold);
+  white-space: nowrap;
+}
+
+.more span {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ring {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  border-radius: var(--radius-full);
+  background: conic-gradient(var(--accent) var(--p), var(--surface-active) 0);
+  /* Only the alpha counts in a mask. */
+  mask: radial-gradient(circle, transparent 4px, var(--text) 4.5px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .job,
+  .pill,
+  .more {
+    animation: none;
+  }
 }
 
 /* macOS: right end of the top bar (D1 3): 32×28, icon 20, the dot 21 in and 4 down. */

@@ -1,19 +1,4 @@
-/* UI-48~51 Validation and Compare Models (publish app.css .vset, .ctab, .tex). */
-.vset {
-  display: grid;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
-  border: var(--border-width) solid var(--border);
-  border-radius: var(--radius-lg);
-}
-
-.vrow {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-3) var(--space-5);
-  align-items: center;
-  min-width: 0;
-}
+/* UI-48~51 Validation and Compare Models (publish app.css .ctab, .tex). */
 
 .fl {
   display: flex;
@@ -22,17 +7,8 @@
   min-width: 0;
 }
 
-.lab {
-  color: var(--text-muted);
-  white-space: nowrap;
-}
-
 .muted {
   color: var(--text-muted);
-}
-
-.wide {
-  min-width: 280px;
 }
 
 .tex {
@@ -53,6 +29,9 @@
 }
 
 .err {
+  display: inline-flex;
+  gap: var(--space-1h);
+  align-items: flex-start;
   color: var(--danger);
   font-size: var(--type-caption-size);
   line-height: var(--type-caption-line-height);

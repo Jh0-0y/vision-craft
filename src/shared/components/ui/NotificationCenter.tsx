@@ -1,14 +1,17 @@
-import { useEffect, useRef, useState } from "react";
+import { type CSSProperties, useEffect, useRef, useState } from "react";
 
 import Button, { IconButton } from "@/shared/components/ui/Button";
-import { Toast } from "@/shared/components/ui/Feedback";
+import { ProgressBar, Toast } from "@/shared/components/ui/Feedback";
 import Icon, { type IconName } from "@/shared/components/ui/Icon";
 import styles from "@/shared/components/ui/NotificationCenter.module.css";
+import StopConfirm from "@/shared/components/ui/StopConfirm";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
-import type { NoteItem } from "@/shared/store/notify/notify.state";
+import type { NoteItem, ProgressJob } from "@/shared/store/notify/notify.state";
+// Dev builds: window.vcToastDemo(state) draws the D9-01 states.
+import "@/shared/store/notify/demo";
 import { EMPTY_INBOX } from "@/shared/store/notify/slice";
 import { useStore } from "@/shared/store/rootStore";
-import { type Tone, dayGroup, toastMs } from "@/utils/notify";
+import { type Tone, dayGroup, stackJobs, toastMs } from "@/utils/notify";
 
 const TONE_ICON: Record<Tone, IconName> = {
   ok: "check-circle",
@@ -17,11 +20,12 @@ const TONE_ICON: Record<Tone, IconName> = {
   warn: "alert-triangle",
 };
 
-/** The toast stack at the bottom right of the main window (components.html Toast). */
+/** The toast stack at the bottom right of the main window (components.html Toast): ended jobs
+ * and click results, then the running data jobs (D9-01), the newest nearest the corner. Always
+ * drawn so screen readers already know the region. */
 export function Toaster() {
   const toasts = useStore((s) => s.toasts);
   const dismiss = useStore((s) => s.dismissToast);
-  if (toasts.length === 0) return null;
   return (
     <div className={styles.toasts}>
       {toasts.map((t) => (
@@ -46,7 +50,94 @@ export function Toaster() {
           ))}
         />
       ))}
+      <Jobs />
     </div>
+  );
+}
+
+/** D9-01: open cards (two at most), pills for folded ones, "N more jobs" for the rest. */
+function Jobs() {
+  const { t } = useI18n();
+  const j = t.notify.job;
+  const jobs = useStore((s) => s.jobs);
+  const folded = useStore((s) => s.folded);
+  const allJobs = useStore((s) => s.allJobs);
+  const stopAsk = useStore((s) => s.stopAsk);
+  const stopping = useStore((s) => s.stopping);
+  const foldJob = useStore((s) => s.foldJob);
+  const showAllJobs = useStore((s) => s.showAllJobs);
+  const askStop = useStore((s) => s.askStop);
+  const markStopping = useStore((s) => s.markStopping);
+  const { more, shown } = stackJobs(jobs, allJobs);
+  const asked = jobs.find((x) => x.id === stopAsk)?.stop;
+  const pctText = (x: ProgressJob) => (x.pct === null ? "" : `${x.pct}%`);
+
+  return (
+    <>
+      {more.length > 0 && (
+        <button type="button" className={styles.more} onClick={showAllJobs}>
+          <b>{j.more(more.length)}</b>
+          <span>
+            {more.map((x) => `${x.title} ${pctText(x)}`.trim()).join(" · ")}
+          </span>
+        </button>
+      )}
+      {shown.map((x) =>
+        folded[x.id] ? (
+          <button
+            key={x.id}
+            type="button"
+            className={styles.pill}
+            aria-label={`${x.title} ${pctText(x)}, ${j.unfold}`}
+            onClick={() => foldJob(x.id, false)}
+          >
+            <Icon name={x.icon} size="sm" />
+            <b>{x.title}</b>
+            <span className={styles.num}>{pctText(x)}</span>
+            <span
+              className={styles.ring}
+              style={{ "--p": `${x.pct ?? 0}%` } as CSSProperties}
+              aria-hidden="true"
+            />
+          </button>
+        ) : (
+          <div key={x.id} className={styles.job} role="status">
+            <div className={styles.jobHead}>
+              <span className={styles.jobTile}>
+                <Icon name={x.icon} size="sm" />
+              </span>
+              <b>{x.title}</b>
+              <span className={styles.num}>{pctText(x)}</span>
+              <IconButton
+                icon="chevron-down"
+                label={j.fold}
+                onClick={() => foldJob(x.id, true)}
+              />
+            </div>
+            <ProgressBar value={x.pct} max={100} label={x.title} />
+            <div className={styles.jobFoot}>
+              <span className={styles.num}>{stopping[x.id] ? "" : x.line}</span>
+              {x.stop && (
+                <Button disabled={stopping[x.id]} onClick={() => askStop(x.id)}>
+                  {stopping[x.id] ? j.stopping : j.stop}
+                </Button>
+              )}
+            </div>
+          </div>
+        ),
+      )}
+      {asked && stopAsk && (
+        <StopConfirm
+          title={asked.title}
+          text={asked.text}
+          onKeep={() => askStop(null)}
+          onStop={() => {
+            markStopping(stopAsk);
+            asked.run();
+          }}
+        />
+      )}
+    </>
   );
 }
 

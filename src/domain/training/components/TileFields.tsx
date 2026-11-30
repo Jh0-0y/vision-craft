@@ -1,5 +1,6 @@
 import styles from "@/domain/training/components/TrainingSets.module.css";
 import Button from "@/shared/components/ui/Button";
+import { Row } from "@/shared/components/ui/DialogParts";
 import { NumberInput } from "@/shared/components/ui/Field";
 import Icon from "@/shared/components/ui/Icon";
 import Term from "@/shared/components/ui/Term";
@@ -40,7 +41,8 @@ function FitButton({
 
 /** The training sheet's Tile Size + overlap (px) fields and Fit 1920px button (H7b), shared by
  * Validation, Compare, Inference and Auto-label (PM H12). Wrap it in a row. `auto`: the overlap
- * is the start value and follows the size, so a smaller tile must not pin it. */
+ * is the start value and follows the size, so a smaller tile must not pin it. `rows`: two D9
+ * sub rows (each with its own error line) under the switch that turns tiling on. */
 export function TileFields({
   size,
   overlap,
@@ -51,6 +53,7 @@ export function TileFields({
   fit = true,
   label,
   disabled,
+  rows,
 }: Readonly<{
   size: number;
   overlap: number;
@@ -66,54 +69,91 @@ export function TileFields({
   label?: string;
   /** Locked while inference runs (H23b). */
   disabled?: boolean;
+  rows?: boolean;
 }>) {
   const { t } = useI18n();
+  const ns = t.trainingSets.sheet;
   const name = (s: string) => (label ? `${label} ${s}` : s);
+  const sizeInput = (
+    <NumberInput
+      label={name(t.terms.tileSize.name)}
+      value={Number.isNaN(size) ? null : size}
+      min={320}
+      max={max}
+      step={32}
+      invalid={!tileOk(size, max)}
+      disabled={disabled}
+      // The overlap follows a valid tile down so it stays within half of it; values
+      // typed on the way (6, 64 …) leave it alone.
+      onChange={(v) =>
+        onChange(
+          !auto && tileOk(v, max) && overlap > v / 2
+            ? { size: v, overlap: Math.floor(v / 2) }
+            : { size: v },
+        )
+      }
+      onClear={() => onChange({ size: NaN })}
+      unit="px"
+    />
+  );
+  const overlapInput = (
+    <NumberInput
+      label={name(t.terms.overlapPx.name)}
+      value={Number.isNaN(overlap) ? null : overlap}
+      min={0}
+      max={Number.isNaN(size) ? undefined : Math.floor(size / 2)}
+      step={32}
+      invalid={!overlapOk(size, overlap)}
+      disabled={disabled}
+      onChange={(v) => onChange({ overlap: v })}
+      onClear={() => onChange({ overlap: NaN })}
+      unit="px"
+    />
+  );
+  const fitButton = fit && (
+    <FitButton
+      size={size}
+      overlap={overlap}
+      max={max}
+      disabled={disabled}
+      onOverlap={(v) => onChange({ overlap: v })}
+    />
+  );
+  if (rows)
+    return (
+      <>
+        <Row
+          sub
+          label={<Term id="tileSize" />}
+          error={tileOk(size, max) ? undefined : ns.tileBad(max)}
+        >
+          {sizeInput}
+        </Row>
+        <Row
+          sub
+          label={<Term id="overlapPx" />}
+          help={
+            fit && tileOk(size, max) && ![null, overlap].includes(fitPx(size))
+              ? fitButton
+              : undefined
+          }
+          error={
+            tileOk(size, max) && !overlapOk(size, overlap)
+              ? ns.overlapBad(size)
+              : undefined
+          }
+        >
+          {overlapInput}
+        </Row>
+      </>
+    );
   return (
     <>
       {names && <Term id="tileSize" />}
-      <NumberInput
-        label={name(t.terms.tileSize.name)}
-        value={Number.isNaN(size) ? null : size}
-        min={320}
-        max={max}
-        step={32}
-        invalid={!tileOk(size, max)}
-        disabled={disabled}
-        // The overlap follows a valid tile down so it stays within half of it; values
-        // typed on the way (6, 64 …) leave it alone.
-        onChange={(v) =>
-          onChange(
-            !auto && tileOk(v, max) && overlap > v / 2
-              ? { size: v, overlap: Math.floor(v / 2) }
-              : { size: v },
-          )
-        }
-        onClear={() => onChange({ size: NaN })}
-      />
-      <span className={styles.muted}>px</span>
+      {sizeInput}
       {names && <Term id="overlapPx" />}
-      <NumberInput
-        label={name(t.terms.overlapPx.name)}
-        value={Number.isNaN(overlap) ? null : overlap}
-        min={0}
-        max={Number.isNaN(size) ? undefined : Math.floor(size / 2)}
-        step={32}
-        invalid={!overlapOk(size, overlap)}
-        disabled={disabled}
-        onChange={(v) => onChange({ overlap: v })}
-        onClear={() => onChange({ overlap: NaN })}
-      />
-      <span className={styles.muted}>px</span>
-      {fit && (
-        <FitButton
-          size={size}
-          overlap={overlap}
-          max={max}
-          disabled={disabled}
-          onOverlap={(v) => onChange({ overlap: v })}
-        />
-      )}
+      {overlapInput}
+      {fitButton}
     </>
   );
 }

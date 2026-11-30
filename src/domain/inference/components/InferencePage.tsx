@@ -35,7 +35,15 @@ import {
 import { type BusyJob, runNumbers } from "@/utils/trainingRun";
 import Button, { IconButton } from "@/shared/components/ui/Button";
 import Dialog from "@/shared/components/ui/Dialog";
-import { Field, NumberInput, Select } from "@/shared/components/ui/Field";
+import {
+  Caption,
+  focusFirstInvalid,
+  Group,
+  Heading,
+  Inset,
+  Row,
+} from "@/shared/components/ui/DialogParts";
+import { NumberInput, Select } from "@/shared/components/ui/Field";
 import {
   EmptyState,
   Note,
@@ -46,7 +54,7 @@ import Icon from "@/shared/components/ui/Icon";
 import PageHead, { PageHeadGrow } from "@/shared/components/ui/PageHead";
 import Segmented from "@/shared/components/ui/Segmented";
 import Term from "@/shared/components/ui/Term";
-import Tooltip from "@/shared/components/ui/Tooltip";
+import StopConfirm from "@/shared/components/ui/StopConfirm";
 import type { AppError } from "@/shared/api/common.dto";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 import { useVirtualGrid } from "@/shared/hooks/useVirtualGrid";
@@ -199,6 +207,7 @@ export default function InferencePage({
   const [saving, setSaving] = useState(false);
   // Stop pressed: off until the run ends, since the tick that says `stopping` comes up to 2 s later.
   const [stopAsked, setStopAsked] = useState(false);
+  const [stopConfirm, setStopConfirm] = useState(false);
   const monitorJob = useMonitor().job;
   const toast = useStore((s) => s.toast);
   const [rejected, setRejected] = useState<string | null>(null);
@@ -211,6 +220,7 @@ export default function InferencePage({
     setFrame(k);
   };
   const svgRef = useRef<SVGSVGElement>(null);
+  const asideRef = useRef<HTMLElement>(null);
   // Image units per screen pixel: labels keep one size whatever the window size.
   const [unit, setUnit] = useState(1);
 
@@ -247,11 +257,7 @@ export default function InferencePage({
   // One job at a time: a second prediction would race the first (and JOB_BUSY the others).
   const isVideo = media === "video";
   const canRun =
-    !!model &&
-    !!(isVideo ? video : image) &&
-    !busy &&
-    vrun.preparing === null &&
-    okSettings;
+    !!model && !!(isVideo ? video : image) && !busy && vrun.preparing === null;
 
   // Runs only from the button, with this render's model and settings (H18).
   const runVideo = () => {
@@ -539,16 +545,33 @@ export default function InferencePage({
     ? [diff.model, diff.mode, diff.size, diff.conf, diff.merge].filter(Boolean)
         .length
     : 0;
+  // D9: wrong values keep Run on; it lands on the first one (a folded merge opens first).
+  const go = () => {
+    if (!okSettings) {
+      if (!okMerge) set({ mergeOpen: true });
+      requestAnimationFrame(() => focusFirstInvalid(asideRef.current));
+      return;
+    }
+    if (isVideo) runVideo();
+    else run();
+  };
+  const nBad =
+    (slice
+      ? Number(!tileOk(size, 1920)) +
+        Number(tileOk(size, 1920) && !overlapOk(size, overlap))
+      : Number(!okSize)) +
+    Number(!okConf) +
+    Number(!okMerge);
   // D6c: the run section says the values are wrong; the fields say which and how.
   const invalidLine = okSettings ? null : (
-    <span className={ev.err}>{ti.invalidRun}</span>
+    <span className={ev.err}>{t.dialog.toFix(nBad)}</span>
   );
   const againBtn = (primary: boolean) => (
     <Button
       variant={primary ? "primary" : undefined}
       icon="play"
       disabled={!canRun}
-      onClick={() => (isVideo ? runVideo() : run())}
+      onClick={go}
     >
       {ti.runAgain}
     </Button>
@@ -562,28 +585,6 @@ export default function InferencePage({
     >
       {ti.saveResult}
     </Button>
-  );
-  /** A D6b value field: the number and its unit in one 96-wide box. */
-  const valueBox = (input: ReactNode, bad: boolean, unit?: string) => (
-    <span
-      className={`${styles.gi} ${locked ? styles.giOff : ""} ${bad ? styles.giErr : ""}`}
-    >
-      {input}
-      {unit && <span className={styles.gu}>{unit}</span>}
-    </span>
-  );
-  const row = (label: ReactNode, value: ReactNode, inner?: boolean) => (
-    <div
-      className={`${styles.gr} ${inner ? styles.grIn : ""} ${locked ? styles.grOff : ""}`}
-    >
-      <span className={styles.gl}>{label}</span>
-      {value}
-    </div>
-  );
-  const badLine = (text: string, inner?: boolean) => (
-    <span className={`${styles.gerr} ${inner ? styles.grIn : ""}`} role="alert">
-      {text}
-    </span>
   );
   const tileGood = tileOk(size, 1920);
   const overlapBad = tileGood && !overlapOk(size, overlap);
@@ -750,66 +751,52 @@ export default function InferencePage({
             </div>
           )}
         </div>
-        <aside className={styles.ires} aria-label={ti.settings}>
-          <Field
-            label={
+        <aside ref={asideRef} className={styles.ires} aria-label={ti.settings}>
+          <Group
+            title={
               <>
                 {ti.model}
                 {dot(diff?.model)}
               </>
             }
-            stacked
           >
-            <Select
-              value={model.id}
-              disabled={!!busy || locked}
-              onChange={(e) => set({ modelId: e.target.value, ...reset })}
-            >
-              {mine.length + partial.length > 0 && (
-                <optgroup label={ti.mine}>
-                  {[...mine, ...partial].map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-              {official.length > 0 && (
-                <optgroup label={ti.official}>
-                  {official.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-            </Select>
-          </Field>
-          <span className={`${styles.meta} ${styles.small} ${sets.muted}`}>
-            <span>{al.trainedSize(model.imgsz)}</span>
-            {mine.length + partial.length === 0 && (
-              <span>{ti.noMineShort}</span>
-            )}
-          </span>
-          <h3 className={styles.secH}>
-            <span className={styles.secT}>
-              {ti.settingsHead}
-              {/* Q3 ①: the lock icon, its why on hover. */}
-              {locked && (
-                <Tooltip label={ti.lockedNote}>
-                  <span
-                    className={styles.lock}
-                    role="img"
-                    aria-label={ti.lockedNote}
-                  >
-                    <Icon name="lock" size="sm" />
-                  </span>
-                </Tooltip>
-              )}
-            </span>
-          </h3>
-          <div className={styles.gw}>
-            <div className={styles.modeRow}>
+            {/* D9: the Trained Size line belongs to the model row. */}
+            <Inset>
+              <Caption>
+                {al.trainedSize(model.imgsz)}
+                {mine.length + partial.length === 0 && ` · ${ti.noMineShort}`}
+              </Caption>
+              <Select
+                className={styles.fill}
+                aria-label={ti.model}
+                value={model.id}
+                disabled={!!busy || locked}
+                onChange={(e) => set({ modelId: e.target.value, ...reset })}
+              >
+                {mine.length + partial.length > 0 && (
+                  <optgroup label={ti.mine}>
+                    {[...mine, ...partial].map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                {official.length > 0 && (
+                  <optgroup label={ti.official}>
+                    {official.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+              </Select>
+            </Inset>
+          </Group>
+          {/* D9: one settings box, the mode its first row; locked with the frame's lock. */}
+          <Group title={ti.settingsHead} locked={locked}>
+            <Row label={t.evaluate.mode} changed={diff?.mode} off={locked}>
               <Segmented
                 label={t.evaluate.mode}
                 value={slice ? "tiled" : "full"}
@@ -820,191 +807,171 @@ export default function InferencePage({
                 ]}
                 onChange={(m) => set({ slice: m === "tiled" })}
               />
-              {dot(diff?.mode)}
-            </div>
-            <div className={styles.grp}>
-              {slice ? (
-                <>
-                  {row(
-                    <>
-                      {t.terms.tileSize.name}
-                      {dot(diff?.size)}
-                    </>,
-                    valueBox(
-                      <NumberInput
-                        label={t.terms.tileSize.name}
-                        value={Number.isNaN(size) ? null : size}
-                        min={320}
-                        max={1920}
-                        step={32}
-                        invalid={!tileGood}
-                        disabled={locked}
-                        onChange={(v) => setSize({ size: v })}
-                        onClear={() => setSize({ size: NaN })}
-                      />,
-                      !tileGood,
-                      "px",
-                    ),
-                  )}
-                  {!tileGood && badLine(ns.tileBad(1920))}
-                  {row(
-                    t.terms.overlapPx.name,
-                    valueBox(
-                      <NumberInput
-                        label={t.terms.overlapPx.name}
-                        value={Number.isNaN(overlap) ? null : overlap}
-                        min={0}
-                        max={
-                          Number.isNaN(size) ? undefined : Math.floor(size / 2)
-                        }
-                        step={32}
-                        invalid={overlapBad}
-                        disabled={locked}
-                        onChange={(v) => setSize({ overlap: v })}
-                        onClear={() => setSize({ overlap: NaN })}
-                      />,
-                      overlapBad,
-                      "px",
-                    ),
-                  )}
-                  {overlapBad && badLine(ns.overlapBad(size))}
-                  {fit !== null && fit !== overlap && (
-                    <div className={styles.gfit}>
-                      <Button
-                        variant="plain"
-                        disabled={locked}
-                        onClick={() => setSize({ overlap: fit })}
-                      >
-                        {ti.fitOverlap(fit)}
-                      </Button>
-                    </div>
-                  )}
-                </>
-              ) : (
-                <>
-                  {row(
-                    <>
-                      <Term id="imageSize" />
-                      {dot(diff?.size)}
-                    </>,
-                    valueBox(
-                      <NumberInput
-                        label={t.terms.imageSize.name}
-                        value={Number.isNaN(size) ? null : size}
-                        min={320}
-                        max={1920}
-                        step={32}
-                        invalid={!okSize}
-                        disabled={locked}
-                        onChange={(v) => setSize({ size: v })}
-                        onClear={() => setSize({ size: NaN })}
-                      />,
-                      !okSize,
-                      "px",
-                    ),
-                  )}
-                  {!okSize && badLine(al.sizeBad)}
-                </>
-              )}
-              {row(
-                <>
-                  <Term id="confidence" />
-                  {dot(diff?.conf)}
-                </>,
-                valueBox(
-                  <NumberInput
-                    label={t.terms.confidence.name}
-                    value={Number.isNaN(conf) ? null : conf}
-                    min={0.05}
-                    max={0.95}
-                    step={0.05}
-                    invalid={!okConf}
-                    disabled={locked}
-                    onChange={(v) => set({ conf: Math.round(v * 100) / 100 })}
-                    onClear={() => set({ conf: NaN })}
-                  />,
-                  !okConf,
-                ),
-              )}
-              {!okConf && badLine(ti.confBad)}
-              {slice && (
-                // D6c: folding only shows or hides, so it stays on while inference runs.
-                <button
-                  type="button"
-                  className={`${styles.gr} ${styles.ghead}`}
-                  aria-expanded={view.mergeOpen}
-                  onClick={() => set({ mergeOpen: !view.mergeOpen })}
+            </Row>
+            {slice ? (
+              <>
+                <Row
+                  label={t.terms.tileSize.name}
+                  changed={diff?.size}
+                  off={locked}
+                  error={!tileGood && ns.tileBad(1920)}
                 >
-                  <span className={styles.gl}>
-                    <Icon
-                      name={view.mergeOpen ? "chevron-down" : "chevron-right"}
-                      size="sm"
+                  <NumberInput
+                    label={t.terms.tileSize.name}
+                    unit="px"
+                    value={Number.isNaN(size) ? null : size}
+                    min={320}
+                    max={1920}
+                    step={32}
+                    invalid={!tileGood}
+                    disabled={locked}
+                    onChange={(v) => setSize({ size: v })}
+                    onClear={() => setSize({ size: NaN })}
+                  />
+                </Row>
+                <Row
+                  label={t.terms.overlapPx.name}
+                  off={locked}
+                  error={overlapBad && ns.overlapBad(size)}
+                >
+                  <NumberInput
+                    label={t.terms.overlapPx.name}
+                    unit="px"
+                    value={Number.isNaN(overlap) ? null : overlap}
+                    min={0}
+                    max={Number.isNaN(size) ? undefined : Math.floor(size / 2)}
+                    step={32}
+                    invalid={overlapBad}
+                    disabled={locked}
+                    onChange={(v) => setSize({ overlap: v })}
+                    onClear={() => setSize({ overlap: NaN })}
+                  />
+                </Row>
+                {fit !== null && fit !== overlap && (
+                  <Inset>
+                    <Button
+                      variant="plain"
+                      disabled={locked}
+                      onClick={() => setSize({ overlap: fit })}
+                    >
+                      {ti.fitOverlap(fit)}
+                    </Button>
+                  </Inset>
+                )}
+              </>
+            ) : (
+              <Row
+                label={<Term id="imageSize" />}
+                changed={diff?.size}
+                off={locked}
+                error={!okSize && al.sizeBad}
+              >
+                <NumberInput
+                  label={t.terms.imageSize.name}
+                  unit="px"
+                  value={Number.isNaN(size) ? null : size}
+                  min={320}
+                  max={1920}
+                  step={32}
+                  invalid={!okSize}
+                  disabled={locked}
+                  onChange={(v) => setSize({ size: v })}
+                  onClear={() => setSize({ size: NaN })}
+                />
+              </Row>
+            )}
+            <Row
+              label={<Term id="confidence" />}
+              changed={diff?.conf}
+              off={locked}
+              error={!okConf && ti.confBad}
+            >
+              <NumberInput
+                label={t.terms.confidence.name}
+                value={Number.isNaN(conf) ? null : conf}
+                min={0.05}
+                max={0.95}
+                step={0.05}
+                invalid={!okConf}
+                disabled={locked}
+                onChange={(v) => set({ conf: Math.round(v * 100) / 100 })}
+                onClear={() => set({ conf: NaN })}
+              />
+            </Row>
+            {slice && (
+              // D6c: folding only shows or hides, so it stays on while inference runs.
+              <button
+                type="button"
+                className={styles.ghead}
+                aria-expanded={view.mergeOpen}
+                onClick={() => set({ mergeOpen: !view.mergeOpen })}
+              >
+                <span className={styles.gl}>
+                  <Icon
+                    name={view.mergeOpen ? "chevron-down" : "chevron-right"}
+                    size="sm"
+                  />
+                  {ti.merge}
+                  {dot(diff?.merge)}
+                </span>
+                {!view.mergeOpen &&
+                  (okMerge ? (
+                    <span className={`${sets.num} ${sets.muted}`}>
+                      {match === "ios" ? "IoS" : "IoU"} {threshold.toFixed(2)}
+                    </span>
+                  ) : (
+                    <span className={styles.bad}>
+                      <Icon name="alert-circle" size="sm" />
+                      {ti.mergeBadShort(
+                        match === "ios" ? ti.mergeIos : ti.mergeIou,
+                      )}
+                    </span>
+                  ))}
+              </button>
+            )}
+            {slice && view.mergeOpen && (
+              <>
+                <Row sub label={ti.mergeBy} off={locked}>
+                  <span className={styles.seg96}>
+                    <Segmented
+                      label={ti.mergeBy}
+                      value={match}
+                      disabled={locked}
+                      onChange={(v) => set({ match: v })}
+                      options={[
+                        { value: "iou", label: "IoU" },
+                        { value: "ios", label: "IoS" },
+                      ]}
                     />
-                    {ti.merge}
-                    {dot(diff?.merge)}
                   </span>
-                  {!view.mergeOpen &&
-                    (okMerge ? (
-                      <span className={`${sets.num} ${sets.muted}`}>
-                        {match === "ios" ? "IoS" : "IoU"} {threshold.toFixed(2)}
-                      </span>
-                    ) : (
-                      <span className={styles.bad}>
-                        <Icon name="alert-circle" size="sm" />
-                        {ti.mergeBadShort(
-                          match === "ios" ? ti.mergeIos : ti.mergeIou,
-                        )}
-                      </span>
-                    ))}
-                </button>
-              )}
-              {slice && view.mergeOpen && (
-                <>
-                  {row(
-                    ti.mergeBy,
-                    <span className={styles.seg96}>
-                      <Segmented
-                        label={ti.mergeBy}
-                        value={match}
-                        disabled={locked}
-                        onChange={(v) => set({ match: v })}
-                        options={[
-                          { value: "iou", label: "IoU" },
-                          { value: "ios", label: "IoS" },
-                        ]}
-                      />
-                    </span>,
-                    true,
-                  )}
-                  {row(
-                    match === "ios" ? ti.mergeIos : ti.mergeIou,
-                    valueBox(
-                      <NumberInput
-                        label={match === "ios" ? ti.mergeIos : ti.mergeIou}
-                        value={Number.isNaN(threshold) ? null : threshold}
-                        min={0.3}
-                        max={0.9}
-                        step={0.05}
-                        invalid={!okMerge}
-                        disabled={locked}
-                        onChange={(v) =>
-                          set({ threshold: Math.round(v * 100) / 100 })
-                        }
-                        onClear={() => set({ threshold: NaN })}
-                      />,
-                      !okMerge,
-                    ),
-                    true,
-                  )}
-                  {!okMerge && badLine(ti.mergeBad, true)}
-                </>
-              )}
-            </div>
-          </div>
+                </Row>
+                <Row
+                  sub
+                  label={match === "ios" ? ti.mergeIos : ti.mergeIou}
+                  off={locked}
+                  error={!okMerge && ti.mergeBad}
+                >
+                  <NumberInput
+                    label={match === "ios" ? ti.mergeIos : ti.mergeIou}
+                    value={Number.isNaN(threshold) ? null : threshold}
+                    min={0.3}
+                    max={0.9}
+                    step={0.05}
+                    invalid={!okMerge}
+                    disabled={locked}
+                    onChange={(v) =>
+                      set({ threshold: Math.round(v * 100) / 100 })
+                    }
+                    onClear={() => set({ threshold: NaN })}
+                  />
+                </Row>
+              </>
+            )}
+          </Group>
           {/* D6: the result group shows only once there is a result or a run. */}
           {(hasResult || running) && (
-            <>
-              <h3 className={styles.secH}>{ti.resultHead}</h3>
+            <div>
+              <Heading>{ti.resultHead}</Heading>
               <table className={`${sets.tbl} ${styles.counts}`}>
                 <thead>
                   <tr>
@@ -1046,7 +1013,7 @@ export default function InferencePage({
                   )}
                 </tbody>
               </table>
-            </>
+            </div>
           )}
           {/* D3-16: progress and Stop live here only, not on the stage or the job chip. D6: the
               run, a stop, a failure and changed settings are said here and nowhere else. */}
@@ -1090,13 +1057,22 @@ export default function InferencePage({
                     variant="danger"
                     icon="stop"
                     disabled={stopping}
-                    onClick={() => {
-                      setStopAsked(true);
-                      stopJob().catch(() => setStopAsked(false));
-                    }}
+                    onClick={() => setStopConfirm(true)}
                   >
-                    {t.scores.stop}
+                    {stopping ? t.notify.job.stopping : t.notify.job.stop}
                   </Button>
+                  {stopConfirm && (
+                    <StopConfirm
+                      title={t.notify.job.ask(t.notify.job.names.infer)}
+                      text={t.notify.job.kept.infer}
+                      onKeep={() => setStopConfirm(false)}
+                      onStop={() => {
+                        setStopConfirm(false);
+                        setStopAsked(true);
+                        stopJob().catch(() => setStopAsked(false));
+                      }}
+                    />
+                  )}
                 </div>
               </>
             ) : tooMany ? (
@@ -1178,7 +1154,7 @@ export default function InferencePage({
                     variant="primary"
                     icon="play"
                     disabled={!canRun}
-                    onClick={() => (isVideo ? runVideo() : run())}
+                    onClick={go}
                   >
                     {ti.run}
                   </Button>

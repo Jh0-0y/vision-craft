@@ -22,7 +22,6 @@ import {
   Group,
   Row,
 } from "@/shared/components/ui/DialogParts";
-import Icon from "@/shared/components/ui/Icon";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 import { formatBytes } from "@/utils/bytes";
 import { errorMessage } from "@/utils/errorMessage";
@@ -100,18 +99,21 @@ export default function ProjectTab() {
               help={
                 disk && (
                   <>
-                    {s.diskImages}{" "}
-                    <b className={styles.n}>{formatBytes(disk.images)}</b>
+                    {s.diskImages} {formatBytes(disk.images)}
                     {" · "}
-                    {s.diskSets}{" "}
-                    <b className={styles.n}>{formatBytes(disk.trainingSets)}</b>
+                    {s.diskSets} {formatBytes(disk.trainingSets)}
                     {" · "}
-                    {s.diskRuns}{" "}
-                    <b className={styles.n}>{formatBytes(disk.runs)}</b>
+                    {s.diskRuns} {formatBytes(disk.runs)}
                   </>
                 )
               }
-            />
+            >
+              {disk && (
+                <span className={styles.n}>
+                  {formatBytes(disk.images + disk.trainingSets + disk.runs)}
+                </span>
+              )}
+            </Row>
           </Group>
           {/* D3-17: what can't be undone sits apart, in a red box at the foot. */}
           {!!hidden?.length && (
@@ -146,11 +148,11 @@ export default function ProjectTab() {
   );
 }
 
+/** D9-06: the path is the row's grey line, not a box beside the button. */
 function Path({ value }: Readonly<{ value: string }>) {
   return (
     <span className={styles.path} data-selectable title={value}>
-      <Icon name="folder" size="sm" />
-      <span>{value}</span>
+      {value}
     </span>
   );
 }

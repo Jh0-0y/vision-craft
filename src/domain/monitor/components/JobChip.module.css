@@ -301,19 +301,92 @@
   margin-top: var(--space-2);
 }
 
+/* D9b-01: icon 16 · name 84 · bar · % 40 · chevron 16, 32 high. */
 .rows {
   display: grid;
-  grid-template-columns: 20px 84px 1fr auto;
-  align-items: center;
-  gap: var(--space-2) var(--space-3);
-  padding: var(--space-3) var(--space-4);
+  padding: var(--space-2) 0;
 }
 
-.rows > svg {
+.useRow {
+  display: grid;
+  grid-template-columns: 16px 84px 1fr 40px 16px;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 32px;
+  padding: 0 var(--space-4);
+  color: var(--text);
+  text-align: left;
+}
+
+.useRow > svg,
+.chev svg {
   display: block;
   width: var(--icon-sm);
   height: var(--icon-sm);
   color: var(--text-muted);
+}
+
+.useBtn {
+  margin: 0 var(--space-2);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+
+.useBtn:hover,
+.useOpen {
+  background: var(--surface-hover);
+}
+
+.useBtn:focus-visible {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: calc(-1 * var(--focus-width));
+}
+
+.useOpen {
+  border-radius: var(--radius-md) var(--radius-md) 0 0;
+}
+
+.chev {
+  transition: transform var(--duration-fast) ease-out;
+}
+
+.chevOpen {
+  transform: rotate(180deg);
+}
+
+.useDetail {
+  margin: 0 var(--space-2) var(--space-1);
+  padding: var(--space-1) var(--space-2) var(--space-2) 38px;
+  border-radius: 0 0 var(--radius-md) var(--radius-md);
+  background: var(--surface-hover);
+  font-size: var(--type-caption-size);
+  line-height: 16px;
+}
+
+.useDetail dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px var(--space-3);
+  margin: 0;
+}
+
+.useDetail dt,
+.useDetail p {
+  color: var(--text-muted);
+}
+
+.useDetail dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.useDetail p {
+  margin: var(--space-1) 0 0;
 }
 
 .meter {
@@ -341,27 +414,24 @@
 }
 
 .value {
-  min-width: 92px;
   font-variant-numeric: tabular-nums;
+  font-weight: var(--fw-semibold);
   text-align: right;
 }
 
-.value small {
+.readingCell {
+  grid-column: 4 / 6;
   color: var(--text-muted);
   font-size: var(--type-caption-size);
-}
-
-.muted {
-  color: var(--text-muted);
+  text-align: right;
 }
 
 .warnValue {
   color: var(--warning);
-  font-weight: var(--fw-semibold);
 }
 
 .note {
-  grid-column: 1 / -1;
+  margin: 0 var(--space-4);
   color: var(--text-muted);
   font-size: var(--type-caption-size);
   line-height: 16px;

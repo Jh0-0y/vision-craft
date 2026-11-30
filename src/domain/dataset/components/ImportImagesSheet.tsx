@@ -1,7 +1,7 @@
 import type { ImagesPreview } from "@/domain/dataset/apis/dataset.dto";
 import Button from "@/shared/components/ui/Button";
 import Dialog from "@/shared/components/ui/Dialog";
-import { Group, Inset, Kv, Row } from "@/shared/components/ui/DialogParts";
+import { Group, Row } from "@/shared/components/ui/DialogParts";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 
 /** UI-11: picked or dropped image files counted against the project, before they go in.
@@ -36,7 +36,7 @@ export default function ImportImagesSheet({
       status={
         none
           ? { text: s.noneNew, tone: "warning" }
-          : { text: s.count(p.newImages) }
+          : { text: s.newCount(p.newImages) }
       }
       footer={
         <>
@@ -67,17 +67,11 @@ export default function ImportImagesSheet({
         </Row>
       </Group>
       <Group title={s.into}>
-        <Inset>
-          <Kv
-            rows={[
-              [s.newRow, <b key="n">{s.count(p.newImages)}</b>],
-              [s.skipRow, s.count(p.existing + p.duplicates)],
-              ...(none
-                ? []
-                : ([[s.whereRow, s.notReviewed]] as [string, string][])),
-            ]}
-          />
-        </Inset>
+        <Row label={s.newRow}>
+          <b>{s.count(p.newImages)}</b>
+        </Row>
+        <Row label={s.skipRow}>{s.skipped(p.existing + p.duplicates)}</Row>
+        {!none && <Row label={s.whereRow}>{s.notReviewed}</Row>}
       </Group>
     </Dialog>
   );

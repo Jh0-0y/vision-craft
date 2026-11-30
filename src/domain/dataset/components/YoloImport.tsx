@@ -18,16 +18,11 @@ import {
   Band,
   Group,
   Heading,
-  Inset,
   Kv,
   Row,
+  focusFirstInvalid,
 } from "@/shared/components/ui/DialogParts";
-import {
-  Checkbox,
-  Select,
-  Switch,
-  TextInput,
-} from "@/shared/components/ui/Field";
+import { Select, Switch, TextInput } from "@/shared/components/ui/Field";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 
 /** Value of a mapping select: an existing class ID, `new`, `ignore` or `""` (not chosen yet). */
@@ -123,11 +118,14 @@ export default function YoloImport({
     );
   }
 
-  const ready =
-    choices.every((c, i) => c !== "" && (c !== NEW || names[i].trim())) &&
-    // Ignoring every class would bring each boxed image in as Empty.
-    (choices.length === 0 || choices.some((c) => c !== IGNORE)) &&
-    (datasetId !== null || name.trim() !== "");
+  const unchosen = choices.map(
+    (c, i) => c === "" || (c === NEW && !names[i].trim()),
+  );
+  // Ignoring every class would bring each boxed image in as Empty.
+  const allIgnored = choices.length > 0 && choices.every((c) => c === IGNORE);
+  const noName = datasetId === null && name.trim() === "";
+  const fixes =
+    unchosen.filter(Boolean).length + (allIgnored ? 1 : 0) + (noName ? 1 : 0);
   const rename = (i: number, v: string) => {
     setNames(names.map((n, j) => (j === i ? v : n)));
     setChoices(
@@ -197,9 +195,11 @@ export default function YoloImport({
       title={y.sheetTitle}
       description={y.lead}
       onClose={close}
-      status={{
-        text: reviewed ? y.footerReviewed(s.images) : y.footer(s.images),
-      }}
+      status={
+        fixes > 0
+          ? { text: t.dialog.toFix(fixes), tone: "danger" }
+          : { text: reviewed ? y.footerReviewed(s.images) : y.footer(s.images) }
+      }
       aside={
         <>
           <Heading>{y.colTo}</Heading>
@@ -246,17 +246,20 @@ export default function YoloImport({
           <Button onClick={close}>{y.cancel}</Button>
           <Button
             variant="primary"
-            disabled={!ready || isImporting || isCreating}
-            onClick={() =>
-              datasetId
-                ? start(datasetId)
-                : create(name, {
-                    onSuccess: (d) => {
-                      onCreated?.(d.id);
-                      start(d.id);
-                    },
-                  })
-            }
+            disabled={isImporting || isCreating}
+            onClick={(e) => {
+              // D9: wrong values keep Import on; it lands on the first one.
+              if (focusFirstInvalid(e.currentTarget.closest("dialog")) || fixes)
+                return;
+              if (datasetId) start(datasetId);
+              else
+                create(name, {
+                  onSuccess: (d) => {
+                    onCreated?.(d.id);
+                    start(d.id);
+                  },
+                });
+            }}
           >
             {y.importButton}
           </Button>
@@ -284,9 +287,10 @@ export default function YoloImport({
           </Button>
         </Row>
         {datasetId === null && (
-          <Row label={y.datasetName}>
+          <Row label={y.datasetName} error={noName && y.nameEmpty}>
             <TextInput
               aria-label={y.datasetName}
+              aria-invalid={noName || undefined}
               value={name}
               maxLength={100}
               onChange={(e) => setName(e.target.value)}
@@ -295,94 +299,85 @@ export default function YoloImport({
         )}
       </Group>
       <Group title={y.classesHeading}>
-        <Inset>
-          {manual && <span className={styles.muted}>{y.namesHelp}</span>}
-          <div className={styles.ltable} role="table">
-            <div className={`${styles.lrow} ${styles.lhead}`} role="row">
-              <span role="columnheader">{y.colId}</span>
-              <span role="columnheader">{y.colName}</span>
-              <span role="columnheader">{y.colTarget}</span>
-            </div>
-            {preview.classes.map((c, i) => (
-              <div key={c.index} className={styles.lrow} role="row">
-                <span className={styles.index} role="cell">
-                  {c.index}
-                </span>
-                <span className={styles.yoloClass} role="cell">
-                  {manual ? (
-                    <TextInput
-                      aria-label={`${y.colName} ${c.index}`}
-                      value={names[i]}
-                      maxLength={100}
-                      onChange={(e) => rename(i, e.target.value)}
-                    />
-                  ) : (
-                    <b>{c.name}</b>
-                  )}
-                  <span className={styles.muted}>{y.boxes(c.boxes)}</span>
-                </span>
-                <span className={styles.ltarget} role="cell">
-                  <Select
-                    aria-label={names[i] || `${y.colId} ${c.index}`}
-                    aria-invalid={choices[i] === ""}
-                    value={choices[i]}
-                    onChange={(e) =>
-                      setChoices(
-                        choices.map((v, j) => (j === i ? e.target.value : v)),
-                      )
-                    }
-                  >
-                    <option value="">{y.choose}</option>
-                    {classes.map((x) => (
-                      <option key={x.id} value={x.id}>
-                        {x.name}
-                      </option>
-                    ))}
-                    {/* A new class can't take a name already used in the dataset. */}
-                    {names[i].trim() && byName(names[i]) === undefined && (
-                      <option value={NEW}>{y.newClass(names[i].trim())}</option>
-                    )}
-                    <option value={IGNORE}>{y.ignore}</option>
-                  </Select>
-                  {choices[i] === NEW && (
-                    <Badge tone="accent">{y.newBadge}</Badge>
-                  )}
-                </span>
-              </div>
-            ))}
-          </div>
-        </Inset>
+        {manual && <Row label={y.namesHelp} />}
+        {preview.classes.map((c, i) => (
+          <Row
+            key={c.index}
+            label={
+              <span className={styles.yoloClass}>
+                <span className={styles.index}>{c.index}</span>
+                {manual ? (
+                  <TextInput
+                    aria-label={`${y.colName} ${c.index}`}
+                    value={names[i]}
+                    maxLength={100}
+                    onChange={(e) => rename(i, e.target.value)}
+                  />
+                ) : (
+                  c.name
+                )}
+              </span>
+            }
+            help={y.boxes(c.boxes)}
+            error={
+              (unchosen[i] && y.chooseError) ||
+              (allIgnored && i === choices.length - 1 && y.allIgnored)
+            }
+          >
+            {choices[i] === NEW && <Badge tone="accent">{y.newBadge}</Badge>}
+            <Select
+              aria-label={names[i] || `${y.colId} ${c.index}`}
+              aria-invalid={unchosen[i] || allIgnored || undefined}
+              value={choices[i]}
+              onChange={(e) =>
+                setChoices(
+                  choices.map((v, j) => (j === i ? e.target.value : v)),
+                )
+              }
+            >
+              <option value="">{y.choose}</option>
+              {classes.map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.name}
+                </option>
+              ))}
+              {/* A new class can't take a name already used in the dataset. */}
+              {names[i].trim() && byName(names[i]) === undefined && (
+                <option value={NEW}>{y.newClass(names[i].trim())}</option>
+              )}
+              <option value={IGNORE}>{y.ignore}</option>
+            </Select>
+          </Row>
+        ))}
       </Group>
       <Group title={y.labelsGroup}>
-        <Inset>
+        <Row label={y.reviewedSwitch} help={y.reviewedHint}>
           <Switch
+            label={null}
+            aria-label={y.reviewedSwitch}
             checked={reviewed}
             onChange={setReviewed}
-            label={
-              <>
-                {y.reviewedSwitch}{" "}
-                <span className={styles.muted}>{y.reviewedHint}</span>
-              </>
-            }
           />
-        </Inset>
+        </Row>
         {s.missingLabels > 0 && (
-          <Inset>
-            <Checkbox
-              label={y.missingAsNegative(s.missingLabels)}
+          <Row label={y.missingAsNegative(s.missingLabels)}>
+            <Switch
+              label={null}
+              aria-label={y.missingAsNegative(s.missingLabels)}
               checked={missingAsNegative}
-              onChange={(e) => setMissingAsNegative(e.target.checked)}
+              onChange={setMissingAsNegative}
             />
-          </Inset>
+          </Row>
         )}
         {a && a.differ > 0 && (
-          <Inset>
-            <Checkbox
-              label={y.replaceLabels(a.differ)}
+          <Row label={y.replaceLabels(a.differ)}>
+            <Switch
+              label={null}
+              aria-label={y.replaceLabels(a.differ)}
               checked={replaceLabels}
-              onChange={(e) => setReplaceLabels(e.target.checked)}
+              onChange={setReplaceLabels}
             />
-          </Inset>
+          </Row>
         )}
       </Group>
       {preview.duplicates > 0 && (

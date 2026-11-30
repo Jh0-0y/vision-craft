@@ -350,54 +350,6 @@
   font-size: var(--type-caption-size);
 }
 
-.compProg {
-  display: grid;
-  grid-column: 2 / 4;
-  grid-template-columns: 1fr auto;
-  align-items: center;
-  gap: var(--space-1) var(--space-3);
-}
-
-.compLine {
-  grid-column: 1 / -1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.indeterminate {
-  height: 6px;
-  overflow: hidden;
-  border-radius: var(--radius-full);
-  background: var(--surface-active);
-}
-
-.indeterminate i {
-  display: block;
-  width: 30%;
-  height: 100%;
-  border-radius: var(--radius-full);
-  background: var(--accent);
-  animation: slide 1.4s var(--easing-standard) infinite;
-}
-
-@keyframes slide {
-  from {
-    transform: translateX(-100%);
-  }
-  to {
-    transform: translateX(340%);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .indeterminate i {
-    width: 100%;
-    animation: none;
-    opacity: 0.5;
-  }
-}
-
 /* D1 2: the Mac top bar's project picker. */
 .picker {
   display: flex;

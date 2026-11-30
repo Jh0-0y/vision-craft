@@ -3,11 +3,7 @@ import { useState } from "react";
 import { Menu } from "@tauri-apps/api/menu";
 
 import styles from "@/domain/autolabel/components/Autolabel.module.css";
-import {
-  TileFields,
-  TileNote,
-  tileFieldsOk,
-} from "@/domain/training/components/TileFields";
+import { tileFieldsOk, tileOk } from "@/domain/training/components/TileFields";
 import type {
   ModelRef,
   NewAutolabel,
@@ -36,13 +32,9 @@ import {
   Inset,
   Kv,
   Row,
+  focusFirstInvalid,
 } from "@/shared/components/ui/DialogParts";
-import {
-  Checkbox,
-  NumberInput,
-  Select,
-  Switch,
-} from "@/shared/components/ui/Field";
+import { NumberInput, Select, Switch } from "@/shared/components/ui/Field";
 import Segmented from "@/shared/components/ui/Segmented";
 import Term from "@/shared/components/ui/Term";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
@@ -51,13 +43,14 @@ import {
   autolabelAdvancedChanged,
   sizeOk,
 } from "@/utils/autolabel";
-import { overlapShare, startOverlap } from "@/utils/trainingSet";
+import { overlapOk, overlapShare, startOverlap } from "@/utils/trainingSet";
 import { shortName } from "@/utils/scores";
 import { byFamily } from "@/utils/weights";
 
 const BATCHES = [1, 4, 8, 16, 32];
 /** Official weights are trained at 640. */
 const PRETRAINED_SIZE = 640;
+const D = AUTOLABEL_ADVANCED;
 const norm = (s: string) => s.trim().toLowerCase();
 
 /** A model card: where it comes from, Full or Tiled, and its size (Image Size or Tile Size). */
@@ -135,6 +128,7 @@ export default function AutolabelSheet({
   const { t } = useI18n();
   const nameOfModel = useModelName(session);
   const al = t.autolabel;
+  const ns = t.trainingSets.sheet;
 
   const trainedSize = (r: ModelRef) =>
     r.kind === "model"
@@ -155,21 +149,19 @@ export default function AutolabelSheet({
 
   const [scope, setScope] = useState<Scope>(firstScope);
   const [redoReviewed, setRedoReviewed] = useState(false);
-  const [addToHuman, setAddToHuman] = useState(AUTOLABEL_ADVANCED.addToHuman);
+  const [addToHuman, setAddToHuman] = useState(D.addToHuman);
   const [rows, setRows] = useState<Row[]>(
     firstModel ? [rowOf(firstModel)] : [],
   );
   /** By normalized model class name; missing = the default pick. */
   const [picks, setPicks] = useState<Record<string, ClassTarget | null>>({});
   const [more, setMore] = useState(false);
-  const [conf, setConf] = useState(AUTOLABEL_ADVANCED.conf);
-  const [wbfIou, setWbfIou] = useState(AUTOLABEL_ADVANCED.wbfIou);
-  const [mergeIou, setMergeIou] = useState(AUTOLABEL_ADVANCED.mergeIou);
-  const [edgeMargin, setEdgeMargin] = useState(AUTOLABEL_ADVANCED.edgeMargin);
-  const [perClassMax, setPerClassMax] = useState(
-    AUTOLABEL_ADVANCED.perClassMax,
-  );
-  const [batch, setBatch] = useState(AUTOLABEL_ADVANCED.batch);
+  const [conf, setConf] = useState(D.conf);
+  const [wbfIou, setWbfIou] = useState(D.wbfIou);
+  const [mergeIou, setMergeIou] = useState(D.mergeIou);
+  const [edgeMargin, setEdgeMargin] = useState(D.edgeMargin);
+  const [perClassMax, setPerClassMax] = useState(D.perClassMax);
+  const [batch, setBatch] = useState(D.batch);
 
   const groups = useAutolabelGroups(
     session,
@@ -222,34 +214,41 @@ export default function AutolabelSheet({
     (_, i) =>
       names[i] !== undefined && names[i].every((nm) => pickOf(nm) === null),
   );
+  /** Class names of the models that would bring nothing: their selects are the wrong values. */
+  const badNames = new Set(
+    rows.flatMap((r, i) =>
+      ignoredAll.includes(r) ? (names[i] ?? []).map(norm) : [],
+    ),
+  );
+  const firstBad = tableNames.find((nm) => badNames.has(norm(nm)));
   const tiled = rows.some((r) => r.tiled);
   const within = (v: number | null, lo: number, hi: number) =>
     v !== null && v >= lo && v <= hi;
   const rowOk = (r: Row) =>
     r.tiled ? tileFieldsOk(r.size, overlapOf(r)) : sizeOk(r.size);
+  const perClassOk =
+    perClassMax === null || (Number.isInteger(perClassMax) && perClassMax >= 1);
   const numberChecks = [
     within(conf, 0.05, 0.95),
     rows.length < 2 || within(wbfIou, 0.3, 0.9),
     !tiled || within(mergeIou, 0.3, 0.9),
     !tiled || marginOk(edgeMargin),
-    perClassMax === null || (Number.isInteger(perClassMax) && perClassMax >= 1),
+    perClassOk,
   ];
-  const numbersOk = numberChecks.every(Boolean);
+  const advFixes = numberChecks.filter((ok) => !ok).length;
   const fixes =
-    numberChecks.filter((ok) => !ok).length +
+    advFixes +
     rows.filter((r) => !rowOk(r)).length +
     (ignoredAll.length > 0 ? 1 : 0);
-  const ready =
+  // D9: wrong values keep Start on (it goes to the first one); only what can't run turns it off.
+  const canRun =
     !training &&
     !busy &&
     !pending &&
     engineReady &&
     n > 0 &&
     rows.length > 0 &&
-    classesReady &&
-    ignoredAll.length === 0 &&
-    rows.every(rowOk) &&
-    numbersOk;
+    classesReady;
 
   const setRow = (i: number, f: (r: Row) => Row) =>
     setRows((rs) => rs.map((r, k) => (k === i ? f(r) : r)));
@@ -312,13 +311,21 @@ export default function AutolabelSheet({
       label,
     ];
   };
-  const submit = () => {
-    if (!ready) return;
+  const submit = (dialog: HTMLElement | null) => {
+    if (!canRun || focusFirstInvalid(dialog)) return;
+    if (fixes > 0) {
+      // The wrong value is in the folded advanced box: open it, then land on it.
+      if (advFixes > 0 && !more) {
+        setMore(true);
+        requestAnimationFrame(() => focusFirstInvalid(dialog));
+      }
+      return;
+    }
     const [req, label] = request();
     onStart(req, label);
   };
 
-  const changed = autolabelAdvancedChanged({
+  const adv = {
     conf,
     wbfIou,
     mergeIou,
@@ -326,7 +333,17 @@ export default function AutolabelSheet({
     perClassMax,
     batch,
     addToHuman,
-  });
+  };
+  const changed = autolabelAdvancedChanged(adv);
+  const reset = () => {
+    setConf(D.conf);
+    setWbfIou(D.wbfIou);
+    setMergeIou(D.mergeIou);
+    setEdgeMargin(D.edgeMargin);
+    setPerClassMax(D.perClassMax);
+    setBatch(D.batch);
+    setAddToHuman(D.addToHuman);
+  };
   const f = t.runs.form;
   const picked = tableNames.map((nm) => [nm, pickOf(nm)] as const);
   const newNames = picked
@@ -340,7 +357,7 @@ export default function AutolabelSheet({
       : rows.length === 0
         ? { tone: "warning" as const, text: al.noModelsStatus }
         : fixes > 0
-          ? { tone: "danger" as const, text: al.fix(fixes) }
+          ? { tone: "danger" as const, text: t.dialog.toFix(fixes) }
           : !engineReady
             ? { tone: "warning" as const, text: al.engineFirst }
             : { text: al.footer(n) };
@@ -355,7 +372,7 @@ export default function AutolabelSheet({
       onClose={onClose}
       aside={
         <>
-          <Heading>{f.summary}</Heading>
+          <Heading>{al.makes}</Heading>
           <div className={styles.sumHead}>
             <b className={styles.big}>{t.project.imageCount(n)}</b>
             <span className={styles.muted}>{al.scopeNote}</span>
@@ -391,9 +408,9 @@ export default function AutolabelSheet({
           </Button>
           <Button
             variant="primary"
-            disabled={!ready}
+            disabled={!canRun}
             busy={pending}
-            onClick={submit}
+            onClick={(e) => submit(e.currentTarget.closest("dialog"))}
           >
             {al.start}
           </Button>
@@ -445,17 +462,14 @@ export default function AutolabelSheet({
             ]}
           />
         </Row>
-        <Inset>
+        <Row label={al.redo} help={al.redoHint}>
           <Switch
+            label={null}
+            aria-label={al.redo}
             checked={redoReviewed}
             onChange={setRedoReviewed}
-            label={
-              <>
-                {al.redo} <span className={styles.muted}>{al.redoHint}</span>
-              </>
-            }
           />
-        </Inset>
+        </Row>
       </Group>
 
       <Group title={al.models} extra={rows.length > 0 && al.modelsHelpShort}>
@@ -466,75 +480,106 @@ export default function AutolabelSheet({
         )}
         {rows.flatMap((r, i) => {
           const name = nameOf(r.ref);
-          const line = (
+          const key = refValue(r.ref);
+          const overlap = overlapOf(r);
+          const head = [
             <Row
-              key={refValue(r.ref)}
+              key={key}
               label={name}
               help={`${kindOf(r.ref)} · ${al.trainedSize(trainedSize(r.ref))}`}
-              error={!r.tiled && !sizeOk(r.size) && al.sizeBad}
             >
-              <span className={styles.fl}>
-                <Segmented
-                  label={al.mode}
-                  value={r.tiled ? "tiled" : "full"}
-                  onChange={(v) =>
-                    setRow(i, (x) => ({ ...x, tiled: v === "tiled" }))
-                  }
-                  options={[
-                    { value: "full", label: al.full },
-                    { value: "tiled", label: al.tiled },
-                  ]}
+              <IconButton
+                icon="close"
+                label={al.remove(name)}
+                onClick={() => setRows((rs) => rs.filter((_, k) => k !== i))}
+              />
+            </Row>,
+            <Row key={`${key}:mode`} label={al.mode2} sub>
+              <Segmented
+                label={`${name} ${al.mode2}`}
+                value={r.tiled ? "tiled" : "full"}
+                onChange={(v) =>
+                  setRow(i, (x) => ({ ...x, tiled: v === "tiled" }))
+                }
+                options={[
+                  { value: "full", label: al.full },
+                  { value: "tiled", label: al.tiled },
+                ]}
+              />
+            </Row>,
+          ];
+          if (!r.tiled)
+            return [
+              ...head,
+              <Row
+                key={`${key}:size`}
+                label={<Term id="imageSize" />}
+                sub
+                error={!sizeOk(r.size) && al.sizeBad}
+              >
+                <NumberInput
+                  label={`${name} ${t.terms.imageSize.name}`}
+                  value={Number.isNaN(r.size) ? null : r.size}
+                  min={320}
+                  max={1920}
+                  step={32}
+                  unit="px"
+                  invalid={!sizeOk(r.size)}
+                  onChange={(v) => setRow(i, (x) => ({ ...x, size: v }))}
+                  onClear={() => setRow(i, (x) => ({ ...x, size: NaN }))}
                 />
-                {!r.tiled && (
-                  <>
-                    <Term id="imageSize" />
-                    <NumberInput
-                      label={t.terms.imageSize.name}
-                      value={Number.isNaN(r.size) ? null : r.size}
-                      min={320}
-                      max={1920}
-                      step={32}
-                      invalid={!sizeOk(r.size)}
-                      onChange={(v) => setRow(i, (x) => ({ ...x, size: v }))}
-                      onClear={() => setRow(i, (x) => ({ ...x, size: NaN }))}
-                    />
-                    <span className={styles.muted}>px</span>
-                  </>
-                )}
-                <IconButton
-                  icon="close"
-                  label={al.remove(name)}
-                  onClick={() => setRows((rs) => rs.filter((_, k) => k !== i))}
-                />
-              </span>
-            </Row>
-          );
-          return r.tiled
-            ? [
-                line,
-                <Inset key={`tile:${refValue(r.ref)}`}>
-                  <div className={styles.stack}>
-                    <span className={styles.fl}>
-                      <TileFields
-                        size={r.size}
-                        overlap={overlapOf(r)}
-                        auto={r.overlap === null}
-                        onChange={(v) =>
-                          setRow(i, (x) => ({
-                            ...x,
-                            ...(v.size !== undefined && { size: v.size }),
-                            ...(v.overlap !== undefined && {
-                              overlap: v.overlap,
-                            }),
-                          }))
-                        }
-                      />
-                    </span>
-                    <TileNote size={r.size} overlap={overlapOf(r)} />
-                  </div>
-                </Inset>,
-              ]
-            : [line];
+              </Row>,
+            ];
+          return [
+            ...head,
+            <Row
+              key={`${key}:tile`}
+              label={<Term id="tileSize" />}
+              sub
+              error={!tileOk(r.size, 1920) && ns.tileBad(1920)}
+            >
+              <NumberInput
+                label={`${name} ${t.terms.tileSize.name}`}
+                value={Number.isNaN(r.size) ? null : r.size}
+                min={320}
+                max={1920}
+                step={32}
+                unit="px"
+                invalid={!tileOk(r.size, 1920)}
+                // A set overlap follows a valid tile down so it stays within half of it (TileFields).
+                onChange={(v) =>
+                  setRow(i, (x) =>
+                    x.overlap !== null && tileOk(v, 1920) && x.overlap > v / 2
+                      ? { ...x, size: v, overlap: Math.floor(v / 2) }
+                      : { ...x, size: v },
+                  )
+                }
+                onClear={() => setRow(i, (x) => ({ ...x, size: NaN }))}
+              />
+            </Row>,
+            <Row
+              key={`${key}:overlap`}
+              label={<Term id="overlapPx" />}
+              sub
+              error={
+                tileOk(r.size, 1920) &&
+                !overlapOk(r.size, overlap) &&
+                ns.overlapBad(r.size)
+              }
+            >
+              <NumberInput
+                label={`${name} ${t.terms.overlapPx.name}`}
+                value={Number.isNaN(overlap) ? null : overlap}
+                min={0}
+                max={Number.isNaN(r.size) ? undefined : Math.floor(r.size / 2)}
+                step={32}
+                unit="px"
+                invalid={!overlapOk(r.size, overlap)}
+                onChange={(v) => setRow(i, (x) => ({ ...x, overlap: v }))}
+                onClear={() => setRow(i, (x) => ({ ...x, overlap: NaN }))}
+              />
+            </Row>,
+          ];
         })}
         {candidates.length > 0 && (
           <Inset>
@@ -552,95 +597,85 @@ export default function AutolabelSheet({
 
       {rows.length > 0 && (
         <Group title={al.classMatch} extra={al.classesHelp}>
-          <Inset>
-            <div className={styles.stack}>
-              <table className={styles.mtab}>
-                <thead>
-                  <tr>
-                    <th>{al.modelClass}</th>
-                    <th aria-hidden />
-                    <th>{al.project}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {tableNames.map((nm) => {
-                    const p = pickOf(nm);
-                    const v = !p
-                      ? ""
-                      : p.kind === "new"
-                        ? "new"
-                        : `existing:${p.classId}`;
-                    return (
-                      <tr key={norm(nm)} className={p ? undefined : styles.ign}>
-                        <td className={styles.mono}>{nm}</td>
-                        <td aria-hidden className={styles.arrow}>
-                          →
-                        </td>
-                        <td>
-                          <Select
-                            aria-label={nm}
-                            value={v}
-                            onChange={(e) => {
-                              const x = e.target.value;
-                              const next: ClassTarget | null =
-                                x === ""
-                                  ? null
-                                  : x === "new"
-                                    ? { kind: "new", name: nm }
-                                    : {
-                                        kind: "existing",
-                                        classId: x.slice("existing:".length),
-                                      };
-                              setPicks((ps) => ({ ...ps, [norm(nm)]: next }));
-                            }}
-                          >
-                            {classes.map((c) => (
-                              <option key={c.id} value={`existing:${c.id}`}>
-                                {c.name}
-                              </option>
-                            ))}
-                            {!classes.some(
-                              (c) => norm(c.name) === norm(nm),
-                            ) && <option value="new">{al.newClass(nm)}</option>}
-                            <option value="">{al.ignore}</option>
-                          </Select>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                  {rows.map(
-                    (r, i) =>
-                      names[i] === undefined && (
-                        <tr key={`reading:${refValue(r.ref)}`}>
-                          <td colSpan={3}>
-                            <span className={styles.reading}>
-                              {al.readingClasses(nameOf(r.ref))}
-                            </span>
-                          </td>
-                        </tr>
-                      ),
+          {tableNames.map((nm) => {
+            const p = pickOf(nm);
+            const v = !p
+              ? ""
+              : p.kind === "new"
+                ? "new"
+                : `existing:${p.classId}`;
+            const bad = badNames.has(norm(nm));
+            return (
+              <Row
+                key={norm(nm)}
+                label={
+                  <span className={styles.mono}>
+                    {nm} <span className={styles.muted}>→</span>
+                  </span>
+                }
+                short
+                off={!p}
+                error={
+                  nm === firstBad &&
+                  al.allIgnored(ignoredAll.map((r) => nameOf(r.ref)).join(", "))
+                }
+              >
+                <Select
+                  aria-label={nm}
+                  aria-invalid={bad || undefined}
+                  value={v}
+                  onChange={(e) => {
+                    const x = e.target.value;
+                    const next: ClassTarget | null =
+                      x === ""
+                        ? null
+                        : x === "new"
+                          ? { kind: "new", name: nm }
+                          : {
+                              kind: "existing",
+                              classId: x.slice("existing:".length),
+                            };
+                    setPicks((ps) => ({ ...ps, [norm(nm)]: next }));
+                  }}
+                >
+                  {classes.map((c) => (
+                    <option key={c.id} value={`existing:${c.id}`}>
+                      {c.name}
+                    </option>
+                  ))}
+                  {!classes.some((c) => norm(c.name) === norm(nm)) && (
+                    <option value="new">{al.newClass(nm)}</option>
                   )}
-                </tbody>
-              </table>
-              {ignoredAll.length > 0 && (
-                <span className={styles.err} role="alert">
-                  {al.allIgnored(
-                    ignoredAll.map((r) => nameOf(r.ref)).join(", "),
-                  )}
-                </span>
-              )}
-            </div>
-          </Inset>
+                  <option value="">{al.ignore}</option>
+                </Select>
+              </Row>
+            );
+          })}
+          {rows.map(
+            (r, i) =>
+              names[i] === undefined && (
+                <Row
+                  key={`reading:${refValue(r.ref)}`}
+                  label={al.readingClasses(nameOf(r.ref))}
+                  off
+                />
+              ),
+          )}
         </Group>
       )}
 
       <Advanced
-        title={al.advancedN(7)}
-        note={changed ? f.changed(changed) : f.unchanged}
+        changed={changed}
         open={more}
         onToggle={() => setMore((m) => !m)}
+        onReset={reset}
       >
-        <Row label={<Term id="confidence" />}>
+        <Row
+          label={<Term id="confidence" />}
+          help={al.confHelp}
+          changed={conf !== D.conf}
+          error={!within(conf, 0.05, 0.95) && al.between(0.05, 0.95)}
+        >
           <NumberInput
             label={t.terms.confidence.name}
             value={conf}
@@ -652,7 +687,13 @@ export default function AutolabelSheet({
             onClear={() => setConf(null)}
           />
         </Row>
-        <Row label={al.wbfIou} help={al.wbfOnlyMany}>
+        <Row
+          label={al.wbfIou}
+          help={al.wbfOnlyMany}
+          off={rows.length < 2}
+          changed={wbfIou !== D.wbfIou}
+          error={!numberChecks[1] && al.between(0.3, 0.9)}
+        >
           <NumberInput
             label={al.wbfIou}
             value={wbfIou}
@@ -660,12 +701,18 @@ export default function AutolabelSheet({
             max={0.9}
             step={0.05}
             disabled={rows.length < 2}
-            invalid={rows.length > 1 && !within(wbfIou, 0.3, 0.9)}
+            invalid={!numberChecks[1]}
             onChange={(v) => setWbfIou(round2(v))}
             onClear={() => setWbfIou(null)}
           />
         </Row>
-        <Row label={al.mergeIou} help={al.mergeOnlyTiled}>
+        <Row
+          label={al.mergeIou}
+          help={al.mergeOnlyTiled}
+          off={!tiled}
+          changed={mergeIou !== D.mergeIou}
+          error={!numberChecks[2] && al.between(0.3, 0.9)}
+        >
           <NumberInput
             label={al.mergeIou}
             value={mergeIou}
@@ -673,38 +720,47 @@ export default function AutolabelSheet({
             max={0.9}
             step={0.05}
             disabled={!tiled}
-            invalid={tiled && !within(mergeIou, 0.3, 0.9)}
+            invalid={!numberChecks[2]}
             onChange={(v) => setMergeIou(round2(v))}
             onClear={() => setMergeIou(null)}
           />
         </Row>
-        <Row label={<Term id="edgeMargin" />} help={al.mergeOnlyTiled}>
-          <span className={styles.fl}>
-            <NumberInput
-              label={t.terms.edgeMargin.name}
-              value={edgeMargin}
-              min={0}
-              max={64}
-              disabled={!tiled}
-              invalid={tiled && !marginOk(edgeMargin)}
-              onChange={setEdgeMargin}
-              onClear={() => setEdgeMargin(null)}
-            />
-            <span className={styles.muted}>px</span>
-          </span>
+        <Row
+          label={<Term id="edgeMargin" />}
+          help={al.mergeOnlyTiled}
+          off={!tiled}
+          changed={edgeMargin !== D.edgeMargin}
+          error={!numberChecks[3] && al.marginBad}
+        >
+          <NumberInput
+            label={t.terms.edgeMargin.name}
+            value={edgeMargin}
+            min={0}
+            max={64}
+            unit="px"
+            disabled={!tiled}
+            invalid={!numberChecks[3]}
+            onChange={setEdgeMargin}
+            onClear={() => setEdgeMargin(null)}
+          />
         </Row>
-        <Row label={al.perClass}>
+        <Row
+          label={al.perClass}
+          changed={perClassMax !== D.perClassMax}
+          error={!perClassOk && al.perClassBad}
+        >
           <NumberInput
             label={al.perClass}
             value={perClassMax}
             placeholder={al.noLimit}
             min={10}
             step={10}
+            invalid={!perClassOk}
             onChange={(v) => setPerClassMax(v < 1 ? null : v)}
             onClear={() => setPerClassMax(null)}
           />
         </Row>
-        <Row label={<Term id="batch" />}>
+        <Row label={<Term id="batch" />} short changed={batch !== D.batch}>
           <Select
             aria-label={t.terms.batch.name}
             value={batch ?? ""}
@@ -720,13 +776,14 @@ export default function AutolabelSheet({
             ))}
           </Select>
         </Row>
-        <Inset>
-          <Checkbox
+        <Row label={al.addHuman} changed={addToHuman !== D.addToHuman}>
+          <Switch
+            label={null}
+            aria-label={al.addHuman}
             checked={addToHuman}
-            onChange={(e) => setAddToHuman(e.target.checked)}
-            label={al.addHuman}
+            onChange={setAddToHuman}
           />
-        </Inset>
+        </Row>
       </Advanced>
     </Dialog>
   );
@@ -736,5 +793,5 @@ export default function AutolabelSheet({
 const marginOk = (v: number | null) =>
   v !== null && Number.isInteger(v) && v >= 0 && v <= 64;
 
-/** Steppers add 0.05 in floats; keep two decimals. */
+/** Arrow keys add 0.05 in floats; keep two decimals. */
 const round2 = (v: number) => Math.round(v * 100) / 100;

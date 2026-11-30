@@ -4,13 +4,30 @@ import styles from "@/shared/components/ui/Feedback.module.css";
 import Icon, { type IconName } from "@/shared/components/ui/Icon";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 
-/** Thin determinate bar. `max` 0 shows an empty track. `done` turns it green; failure never colours it. */
+/** Thin bar. `max` 0 shows an empty track. `done` turns it green; failure never colours it.
+ * `value` null: the size is not known yet, one moving bar (D9 #22). */
 export function ProgressBar({
   value,
   max,
   label,
   done,
-}: Readonly<{ value: number; max: number; label: string; done?: boolean }>) {
+}: Readonly<{
+  value: number | null;
+  max: number;
+  label: string;
+  done?: boolean;
+}>) {
+  if (value === null) {
+    return (
+      <div
+        className={`${styles.track} ${styles.indeterminate}`}
+        role="progressbar"
+        aria-label={label}
+      >
+        <i />
+      </div>
+    );
+  }
   const pct = max > 0 ? Math.min(100, (value / max) * 100) : 0;
   return (
     <div
@@ -66,7 +83,7 @@ const TOAST_ICON = {
 
 /** Card in the `Toaster` stack. The close X is always there when `onClose` is given.
  * With `ms` a thin bar shows the time left; it stops while hovered or focused and
- * `onClose` runs when it runs out. */
+ * `onClose` runs when it runs out. A failure is an alert (D9 #5). */
 export function Toast({
   tone = "ok",
   title,
@@ -84,7 +101,7 @@ export function Toast({
 }>) {
   const { t } = useI18n();
   return (
-    <div className={styles.toast} role="status">
+    <div className={styles.toast} role={tone === "err" ? "alert" : "status"}>
       {ms !== undefined && (
         <span
           className={styles.tm}
@@ -105,7 +122,7 @@ export function Toast({
         <button
           type="button"
           className={styles.x}
-          aria-label={t.install.close}
+          aria-label={t.notify.job.close}
           onClick={onClose}
         >
           <Icon name="close" size="sm" />

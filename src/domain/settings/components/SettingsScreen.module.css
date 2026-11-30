@@ -38,7 +38,7 @@
 .tab[aria-selected="true"] {
   background: var(--surface-active);
   color: var(--text);
-  font-weight: 500;
+  font-weight: var(--fw-medium);
 }
 
 .tab[aria-selected="true"] svg {
@@ -84,44 +84,20 @@
 }
 
 .n {
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   font-variant-numeric: tabular-nums;
 }
 
-.sel {
-  width: 280px;
+.danger {
+  color: var(--danger);
 }
 
-.hr {
-  width: 100%;
-  margin: var(--space-1) 0;
-  border: 0;
-  border-top: var(--border-width) solid var(--border);
-}
-
-/* Read-only path under a row's label (UI-62). */
+/* A read-only path as a row's grey line (UI-62, D9-06). */
 .path {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
-  min-height: var(--control-height);
-  padding: 0 var(--space-2);
-  border: var(--border-width) solid var(--border-strong);
-  border-radius: var(--radius-md);
-  background: var(--surface);
-}
-
-.path span {
+  display: block;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.path svg {
-  flex: none;
-  color: var(--text-muted);
 }
 
 .spinner {
@@ -191,7 +167,7 @@
 
 .acc {
   color: var(--accent-text);
-  font-weight: 500;
+  font-weight: var(--fw-medium);
 }
 
 .side {
@@ -235,7 +211,7 @@
 .h {
   margin: var(--space-2) 0 0;
   font-size: var(--type-label-size);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 
 /* Start weights: a family per row, n s m l x across. */
@@ -255,13 +231,13 @@
   color: var(--text-muted);
   font-family: var(--font-mono);
   font-size: var(--type-label-size);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   text-align: center;
 }
 
 .wf {
   font-size: var(--type-label-size);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 
 .wc {
@@ -286,43 +262,6 @@
   font-size: var(--type-caption-size);
 }
 
-/* UI-65: app icon | status | button. */
-.upd {
-  display: grid;
-  grid-template-columns: 40px 1fr auto;
-  align-items: center;
-  gap: var(--space-3);
-}
-
-.upd2 {
-  grid-template-columns: 40px 1fr;
-  align-items: start;
-}
-
-.us {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
-}
-
-.us2 {
-  display: grid;
-  justify-items: start;
-  gap: var(--space-3);
-}
-
-.ei {
-  display: inline-flex;
-  color: var(--danger);
-}
-
-.ua {
-  display: flex;
-  gap: var(--space-2);
-}
-
 /* UI-66 */
 .about {
   display: grid;
@@ -337,7 +276,7 @@
 }
 
 .about .n {
-  font-weight: 400;
+  font-weight: var(--fw-regular);
 }
 
 .about h3 {

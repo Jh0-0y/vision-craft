@@ -15,6 +15,7 @@ import Button from "@/shared/components/ui/Button";
 import Dialog from "@/shared/components/ui/Dialog";
 import { DeleteConseq } from "@/shared/components/ui/DialogParts";
 import { EmptyState, Note, Skeleton } from "@/shared/components/ui/Feedback";
+import { TextInput } from "@/shared/components/ui/Field";
 import Icon from "@/shared/components/ui/Icon";
 import PageHead, { PageHeadGrow } from "@/shared/components/ui/PageHead";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
@@ -121,7 +122,7 @@ export default function ClassesPage({
 
   const nameField = (onEnter: () => void, onEsc: () => void) => (
     <span className={styles.nameEdit}>
-      <input
+      <TextInput
         autoFocus
         className={styles.input}
         aria-label={c.nameLabel}

@@ -27,8 +27,8 @@ export default function DeviceTab({
 
   return (
     <>
-      <Group>
-        <Row label={s.device} help={s.deviceHelp}>
+      <Group title={s.device}>
+        <Row label={s.deviceName} help={s.deviceHelp}>
           {!engine ? (
             <span className={styles.load} aria-label={t.install.installing}>
               <i className={styles.spinner} />
@@ -43,7 +43,6 @@ export default function DeviceTab({
       {engine && reason === "old-macos" && <Note>{s.oldMacos}</Note>}
       {engine && !installed && reason !== "old-macos" && (
         <Note
-          tone="warning"
           actions={
             <Button icon="arrow-right" onClick={onComponents}>
               {s.toComponents}

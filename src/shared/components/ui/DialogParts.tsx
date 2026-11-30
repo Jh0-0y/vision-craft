@@ -97,7 +97,11 @@ export function Row({
         <b>
           {label}
           {changed && (
-            <i className={styles.dot} role="img" aria-label={t.dialog.changed} />
+            <i
+              className={styles.dot}
+              role="img"
+              aria-label={t.dialog.changed}
+            />
           )}
         </b>
         {help && <span className={styles.help}>{help}</span>}

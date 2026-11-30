@@ -3,6 +3,7 @@ import type { NotifyState } from "@/shared/store/notify/notify.state";
 import type { BoundState } from "@/shared/store/rootStore";
 import {
   type Inbox,
+  JOBS_SHOWN,
   TOAST_LIMIT,
   addNote,
   pushCapped,
@@ -17,22 +18,33 @@ export const EMPTY_INBOX: Inbox<never> = { notes: [], dot: false, open: false };
 
 const createNotifySlice: SlicePattern<NotifyState, BoundState> = (set) => {
   const inbox = (s: NotifyState) => s.inboxes[s.project] ?? EMPTY_INBOX;
-  const toast: NotifyState["toast"] = (t) =>
+  const push = (t: Parameters<NotifyState["toast"]>[0], job: boolean) =>
     set(
       (s) => {
-        s.toasts = pushCapped(s.toasts, { ...t, id: nextId++ }, TOAST_LIMIT);
+        s.toasts = pushCapped(
+          s.toasts,
+          { ...t, id: nextId++, job },
+          TOAST_LIMIT,
+        );
       },
       false,
       "notify/toast",
     );
+  const toast: NotifyState["toast"] = (t) => push(t, false);
 
   return {
     toasts: [],
     inboxes: {},
     project: "",
+    jobs: [],
+    folded: {},
+    foldNew: false,
+    allJobs: false,
+    stopAsk: null,
+    stopping: {},
     toast,
     notify: (n, how) => {
-      if (how?.toast !== false) toast(n);
+      if (how?.toast !== false) push(n, true);
       set(
         (s) => {
           s.inboxes[s.project] = addNote(inbox(s), {
@@ -59,6 +71,66 @@ const createNotifySlice: SlicePattern<NotifyState, BoundState> = (set) => {
         },
         false,
         "notify/dismissToast",
+      ),
+    putJob: (job) =>
+      set(
+        (s) => {
+          const i = s.jobs.findIndex((j) => j.id === job.id);
+          if (i >= 0) {
+            s.jobs[i] = job;
+            return;
+          }
+          s.jobs.push(job);
+          s.folded[job.id] = s.foldNew;
+        },
+        false,
+        "notify/putJob",
+      ),
+    dropJob: (id) =>
+      set(
+        (s) => {
+          s.jobs = s.jobs.filter((j) => j.id !== id);
+          delete s.folded[id];
+          delete s.stopping[id];
+          if (s.stopAsk === id) s.stopAsk = null;
+          if (s.jobs.length <= JOBS_SHOWN) s.allJobs = false;
+        },
+        false,
+        "notify/dropJob",
+      ),
+    foldJob: (id, folded) =>
+      set(
+        (s) => {
+          s.folded[id] = folded;
+          s.foldNew = folded;
+        },
+        false,
+        "notify/foldJob",
+      ),
+    showAllJobs: () =>
+      set(
+        (s) => {
+          s.allJobs = true;
+        },
+        false,
+        "notify/showAllJobs",
+      ),
+    askStop: (id) =>
+      set(
+        (s) => {
+          s.stopAsk = id;
+        },
+        false,
+        "notify/askStop",
+      ),
+    markStopping: (id) =>
+      set(
+        (s) => {
+          s.stopping[id] = true;
+          s.stopAsk = null;
+        },
+        false,
+        "notify/markStopping",
       ),
     openInbox: (open) =>
       set(

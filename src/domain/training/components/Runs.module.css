@@ -683,39 +683,37 @@
 }
 
 /* D3-02 summary column. */
-.sumHead {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1h);
-}
-
 .big {
   font-size: var(--type-title-size);
   line-height: var(--type-title-line-height);
   font-weight: var(--fw-semibold);
 }
 
-.sumFoot {
-  margin-top: auto;
+/* D9b-01: the run's peak memory %, pressing it shows the GB. */
+.memBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: var(--space-1);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
 }
 
-/* D3-02b: one choice per row of the group box. */
-.choice {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  align-items: start;
-  gap: 2px var(--space-2);
-  min-height: var(--form-row-min-height);
-  padding: var(--form-row-pad-y) var(--form-row-pad-x);
+.memBtn:focus-visible {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: var(--focus-offset);
 }
 
-.choice input {
-  grid-row: span 2;
-  margin: 2px 0 0;
+.memBtn > span {
+  display: flex;
+  transition: transform var(--duration-fast) ease-out;
 }
 
-.choice span {
-  color: var(--text-muted);
-  font-size: var(--type-caption-size);
-  line-height: var(--type-caption-line-height);
+.memBtn .chevOpen {
+  transform: rotate(180deg);
 }

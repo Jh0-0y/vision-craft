@@ -12,15 +12,23 @@ import type { VideoInfo } from "@/domain/video/apis/video.dto";
 import type { VideoImport as Video } from "@/domain/video/queries/video";
 import Button from "@/shared/components/ui/Button";
 import Dialog from "@/shared/components/ui/Dialog";
-import { Band, Group, Inset, Row } from "@/shared/components/ui/DialogParts";
+import {
+  Band,
+  Group,
+  Inset,
+  Row,
+  focusFirstInvalid,
+} from "@/shared/components/ui/DialogParts";
 import { Note, ProgressBar, Skeleton } from "@/shared/components/ui/Feedback";
-import { Checkbox, NumberInput, TextInput } from "@/shared/components/ui/Field";
+import { NumberInput, Select, TextInput } from "@/shared/components/ui/Field";
 import Icon from "@/shared/components/ui/Icon";
 import Segmented from "@/shared/components/ui/Segmented";
 import useNotifyOnce from "@/shared/hooks/useNotifyOnce";
+import useProgressJob from "@/shared/hooks/useProgressJob";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 import { formatBytes } from "@/utils/bytes";
 import { errorMessage } from "@/utils/errorMessage";
+import { jobPct } from "@/utils/notify";
 import {
   type ExtractForm,
   type ExtractOptions,
@@ -82,7 +90,7 @@ export default function VideoImport({
   }
 }
 
-/** Extraction band across the top of the main area; its end goes to a toast and the inbox with
+/** Extraction progress as a progress toast (D9-01); its end goes to a toast and the inbox with
  * Show Images (UI-12 end). */
 export function VideoBand({
   video,
@@ -96,6 +104,24 @@ export function VideoBand({
   const { t } = useI18n();
   const v = t.video;
   const { state } = video;
+  const j = t.notify.job;
+  const p = state.step === "running" ? state.progress : null;
+  useProgressJob(
+    "video",
+    state.step === "running"
+      ? {
+          icon: "film",
+          title: `${j.names.video} · ${state.info.originalName}`,
+          pct: p ? jobPct(p.done, p.total) : null,
+          line: p ? v.count(p.done, p.total) : j.reading,
+          stop: {
+            title: j.ask(j.names.video),
+            text: j.kept.video,
+            run: video.stop,
+          },
+        }
+      : null,
+  );
   useNotifyOnce(state.step === "finished" ? state : null, () => {
     const s = state as Extract<typeof state, { step: "finished" }>;
     const o = s.outcome;
@@ -128,27 +154,7 @@ export function VideoBand({
     };
   });
 
-  if (state.step !== "running") {
-    return null;
-  }
-  const p = state.progress;
-  return (
-    <div className={styles.importBand} role="status">
-      <b>{v.importing}</b>
-      <span className={styles.num}>
-        {p ? v.count(p.done, p.total) : v.starting}
-      </span>
-      <span className={styles.bar}>
-        <ProgressBar
-          value={p?.done ?? 0}
-          max={p?.total ?? state.info.frames}
-          label={v.importing}
-        />
-      </span>
-      <span className={styles.grow} />
-      <Button onClick={video.stop}>{v.stop}</Button>
-    </div>
-  );
+  return null;
 }
 
 /** UI-12 ① reading, ② can't open: only the File row works. */
@@ -276,11 +282,13 @@ function Options({
   const rangeOk = x.ok || !maxOk;
   const count = ok ? x.count : 0;
   const fixes = [rangeOk, rateOk, maxOk].filter((k) => !k).length;
+  const size = formatBytes(e.bytes);
   const setTime = (i: 0 | 1, text: string) => {
     const next = i === 0 ? [text, range[1]] : [range[0], text];
     setRange(next);
     set(i === 0 ? { start: parseClock(text) } : { end: parseClock(text) });
   };
+  const fpsMax = Math.max(1, Math.floor(info.fps));
 
   return (
     <Dialog
@@ -289,13 +297,13 @@ function Options({
       description={v.desc}
       status={
         !ok
-          ? { tone: "danger", text: v.fix(Math.max(1, fixes)) }
+          ? { tone: "danger", text: t.dialog.toFix(Math.max(1, fixes)) }
           : !e.fits
             ? {
                 tone: "danger",
-                text: v.noSpace(formatBytes(e.bytes), formatBytes(info.free)),
+                text: v.noSpace(size, formatBytes(info.free)),
               }
-            : { text: v.footer(count, upTo) }
+            : { text: v.footer(count, size, upTo) }
       }
       onClose={onClose}
       footer={
@@ -303,8 +311,13 @@ function Options({
           <Button onClick={onClose}>{v.cancel}</Button>
           <Button
             variant="primary"
-            disabled={!ok || !e.fits}
-            onClick={() => onStart(x.extract)}
+            disabled={ok && !e.fits}
+            onClick={(ev) => {
+              // D9: wrong values keep Add on; it lands on the first one.
+              if (focusFirstInvalid(ev.currentTarget.closest("dialog")) || !ok)
+                return;
+              onStart(x.extract);
+            }}
           >
             {v.import}
           </Button>
@@ -325,60 +338,62 @@ function Options({
         </Row>
       </Group>
       <Group title={v.range}>
-        <Row
-          label={`${v.rangeStart} ~ ${v.rangeEnd}`}
-          error={rangeOk ? undefined : v.rangeBad}
-        >
-          <span className={styles.rangeRow}>
-            {([0, 1] as const).map((i) => (
-              <TextInput
-                key={i}
-                className={styles.rangeTime}
-                aria-label={i === 0 ? v.rangeStart : v.rangeEnd}
-                aria-invalid={(i === 1 && !rangeOk) || undefined}
-                value={range[i]}
-                onChange={(ev) => setTime(i, ev.target.value)}
-              />
-            ))}
-          </span>
-        </Row>
+        {([0, 1] as const).map((i) => (
+          <Row
+            key={i}
+            label={i === 0 ? v.rangeStart : v.rangeEnd}
+            short
+            error={i === 1 && !rangeOk && v.rangeBad}
+          >
+            <TextInput
+              className={styles.rangeTime}
+              aria-label={i === 0 ? v.rangeStart : v.rangeEnd}
+              aria-invalid={(i === 1 && !rangeOk) || undefined}
+              value={range[i]}
+              onChange={(ev) => setTime(i, ev.target.value)}
+            />
+          </Row>
+        ))}
         <Timeline duration={info.duration} start={start} end={end} />
       </Group>
       <Group title={v.method}>
-        <Row label={v.rate} help={all ? undefined : v.rateHelpShort}>
-          <span className={styles.rangeRow}>
-            <span className={styles.rateRow}>
-              <NumberInput
-                label={v.rate}
-                value={
-                  form.rate === "all"
-                    ? Math.round(info.fps * 100) / 100
-                    : form.rate
-                }
-                min={1}
-                max={Math.max(1, Math.floor(info.fps))}
-                invalid={!rateOk}
-                disabled={all}
-                onChange={(rate) => set({ rate })}
-              />
-              <span className={styles.muted}>{v.fps}</span>
-            </span>
-            <Checkbox
-              label={v.allFrames}
-              checked={all}
-              onChange={(ev) => set({ rate: ev.target.checked ? "all" : 1 })}
-            />
-          </span>
+        <Row label={v.every}>
+          <Segmented<"rate" | "all">
+            label={v.every}
+            value={all ? "all" : "rate"}
+            onChange={(k) => set({ rate: k === "all" ? "all" : 1 })}
+            options={[
+              { value: "rate", label: v.perSecond },
+              { value: "all", label: v.allFrames },
+            ]}
+          />
         </Row>
-        {all && (
+        {all ? (
           <Inset>
-            <Note tone="warning">{v.allWarn}</Note>
+            <Note tone="warning">{v.allWarn(e.count, size)}</Note>
           </Inset>
+        ) : (
+          <Row
+            label={v.rate}
+            help={v.sourceFps(Math.round(info.fps * 100) / 100)}
+            sub
+            error={!rateOk && v.rateBad(fpsMax)}
+          >
+            <NumberInput
+              label={v.rate}
+              value={form.rate as number}
+              min={1}
+              max={fpsMax}
+              unit={v.fps}
+              invalid={!rateOk}
+              onChange={(rate) => set({ rate })}
+            />
+          </Row>
         )}
         <Row
           label={v.maxFrames}
-          help={maxOk ? v.maxHelp : undefined}
-          error={maxOk ? undefined : v.maxBad}
+          help={ok && x.capped ? v.estimateCapped : v.maxHelp}
+          error={!maxOk && v.maxBad}
         >
           <NumberInput
             label={v.maxFrames}
@@ -390,34 +405,20 @@ function Options({
             onClear={() => set({ max: null })}
           />
         </Row>
-        <Row label={v.similar} help={v.similarHelp}>
-          <Segmented<Similar | "off">
-            label={v.similar}
+        <Row label={v.similar} help={v.similarHelp} short>
+          <Select
+            aria-label={v.similar}
             value={form.similar ?? "off"}
-            onChange={(s) => set({ similar: s === "off" ? null : s })}
-            options={[
-              { value: "off", label: v.similarOff },
-              { value: "low", label: v.similarLow },
-              { value: "mid", label: v.similarMid },
-              { value: "high", label: v.similarHigh },
-            ]}
-          />
-        </Row>
-      </Group>
-      <Group title={v.result}>
-        <Row
-          label={v.resultCount}
-          help={
-            ok && (upTo || x.capped)
-              ? [upTo && v.resultSimilar, x.capped && v.estimateCapped]
-                  .filter(Boolean)
-                  .join(" · ")
-              : undefined
-          }
-        >
-          <b className={styles.resultBig}>
-            {ok ? v.estimateCount(count, upTo) : "—"}
-          </b>
+            onChange={(ev) => {
+              const s = ev.target.value as Similar | "off";
+              set({ similar: s === "off" ? null : s });
+            }}
+          >
+            <option value="off">{v.similarOff}</option>
+            <option value="low">{v.similarLow}</option>
+            <option value="mid">{v.similarMid}</option>
+            <option value="high">{v.similarHigh}</option>
+          </Select>
         </Row>
       </Group>
     </Dialog>

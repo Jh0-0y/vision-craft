@@ -94,29 +94,16 @@
   gap: var(--space-1);
   min-width: 0;
 }
+/* D9-06: the shared text field (28 · --border-strong), 240 wide; the error goes under it. */
 .input {
-  /* 26px inline field (screens.css .ctable .inp). */
-  height: 26px;
-  min-width: 0;
-  max-width: 280px;
-  padding: 0 var(--space-2);
-  border: var(--border-width) solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--surface);
-  color: var(--text);
-  font: inherit;
-}
-.input:focus {
-  outline: var(--focus-width) solid var(--focus);
-  outline-offset: -1px;
-}
-.input[aria-invalid] {
-  border-color: var(--danger);
+  width: 240px;
+  max-width: 100%;
 }
 .err {
   display: flex;
   gap: var(--space-1h);
   align-items: center;
+  margin: 0;
   color: var(--danger);
   font-size: var(--type-caption-size);
 }
@@ -151,8 +138,8 @@
   z-index: var(--z-popover);
   display: grid;
   gap: var(--space-2);
-  /* 184px (screens.css .colpop). */
-  width: 184px;
+  /* D9-06: 232, the class picker's width. */
+  width: 232px;
   padding: var(--space-3);
   border-radius: var(--radius-xl);
   outline: var(--border-width) solid var(--border);

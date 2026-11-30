@@ -1,3 +1,5 @@
+import { leftParts } from "@/utils/notify";
+
 /** Base dictionary. Every other locale is typed `Dict`, so a missing key fails `yarn typecheck`. */
 export const en = {
   settings: {
@@ -30,8 +32,6 @@ export const en = {
       "Without it you can't add videos. You can get it again any time",
     removeEngineButton: "Delete Engine",
     removeFfmpegButton: "Delete FFmpeg",
-    languageHelp:
-      "Choose Korean (default), English or System. In Korean, confusing technical terms (like mAP50-95, Epoch) stay in English. Choose English to see everything in English.",
     title: "Settings",
     licenses: "Open Source Licenses",
     tabs: {
@@ -50,10 +50,9 @@ export const en = {
     groupData: "Data",
     groupDelete: "Delete",
     defaultTag: "(default)",
-    launchAtLogin: "Launch at Login",
+    launchAtLogin: "Open VisionCraft at Login",
     notifyFinish: "Notify When Tasks Finish",
-    notifyFinishHelp:
-      "An OS notification when training, auto-label, import, frame extraction or a download ends or fails. Not sent while the app window is in front (the toast is enough).",
+    notifyFinishHelp: "Sends an OS notification while the window is behind.",
     openLast: "Open the Last Project at Launch",
     system: "System",
     light: "Light",
@@ -94,11 +93,12 @@ export const en = {
     switchBody:
       "The project uses one set of data. The one you leave stays in the folder, hidden.",
     current: "(in use)",
-    disk: "Disk",
+    disk: "Disk Usage",
     diskImages: "Images",
     diskSets: "Training Sets",
     diskRuns: "Training records",
     device: "Training Device",
+    deviceName: "Device",
     deviceHelp:
       "Start Training can also use the CPU. With an NVIDIA GPU, Components offers the switch to the CUDA build.",
     noEngine: "Without the Training Engine the device can't be read.",
@@ -112,7 +112,8 @@ export const en = {
     removeConfirm: "Remove",
     removeEngineTitle: "Training won't work after removing it",
     removeFfmpegTitle: "Videos can't be imported after removing it",
-    startWeights: "Start Weights",
+    startWeights: "Base Models",
+    startWeightsHelp: "Click to download · downloaded models show in Models",
     cpuBuild: "CPU build",
     gpuBuild: "GPU build",
     macBuild: "Mac build",
@@ -124,9 +125,9 @@ export const en = {
     switchGpuConfirm: (size: string) => `Switch · ${size}`,
     oldDriver: "Needs NVIDIA driver 580 or later · continuing on the CPU build",
     weightFailed: (name: string, why: string) => `${name} · ${why}`,
-    checkNow: "Check Now",
-    upToDate: (v: string) => `VisionCraft ${v} · Up to date`,
-    checkedAt: (time: string) => `(checked ${time})`,
+    checkNow: "Check for Updates",
+    upToDate: "Up to date",
+    checkedAt: (time: string) => `checked ${time}`,
     checkFailed: "Couldn't check. Check your internet connection.",
     readyText: (v: string) =>
       `VisionCraft ${v} is downloaded. It takes effect after a restart.`,
@@ -199,6 +200,7 @@ export const en = {
     createFailTitle: "Couldn't create the project",
     createFailed: "Not created",
     name: "Name",
+    nameEmpty: "Enter a name",
     defaultName: "New Project",
     location: "Location",
     choose: "Choose…",
@@ -213,7 +215,7 @@ export const en = {
     yoloHelp:
       "With Labeled Data, Import Labeled Data opens after the project is made.",
     cancel: "Cancel",
-    create: "Create Project",
+    create: "Create",
     pickLater: "To change it later: Settings › Project",
     pickTitle: (n: number) => `This folder has ${n} sets of data`,
     pickBody:
@@ -412,13 +414,15 @@ export const en = {
       lead: "The picked images come in as Not Reviewed.",
       into: "What Comes In",
       newRow: "New images",
-      skipRow: "Already here · skipped",
+      skipRow: "Already here",
+      skipped: (n: number) => `${n.toLocaleString("en-US")} images · skipped`,
+      newCount: (n: number) => `${n.toLocaleString("en-US")} new images`,
       whereRow: "Goes to",
       notReviewed: "Not Reviewed",
       noneNew: "No new images",
       count: (n: number) => `${n.toLocaleString("en-US")} images`,
       cancel: "Cancel",
-      import: "Import",
+      import: "Add",
     },
   },
   datasets: {
@@ -549,6 +553,9 @@ export const en = {
       splitNote:
         "The folder's train/val split isn't used. Images from both train and val come into this project as one set of data.",
       classesHeading: "Connect classes",
+      chooseError: "Choose which class in this project these go into",
+      allIgnored: "Import at least one class",
+      nameEmpty: "Enter a name",
       boxes: (n: number) => (n === 1 ? "1 box" : `${n} boxes`),
       choose: "Choose…",
       newClass: (name: string) => `New class “${name}”`,
@@ -815,23 +822,32 @@ export const en = {
     open: "Export…",
     openSelected: "Export Selected…",
     title: "Export",
-    lead: "Writes the images and labels in YOLO format.",
+    lead: "Exports labels in YOLO format.",
+    imagesGroup: "Images to Export",
+    file: "File",
+    n: (n: number) => `${n.toLocaleString("en-US")} images`,
+    selectedNone: "Select images on the Images screen to use this",
+    setOption: (name: string, n: number) =>
+      `${name} · ${n.toLocaleString("en-US")} images`,
+    treeLead: "This is what gets written, in YOLO format",
+    labelFiles: (n: number) => `${n.toLocaleString("en-US")} box files`,
+    classCount: (n: number) => (n === 1 ? "1 class" : `${n} classes`),
     what: "What",
     how: "How",
     writingShort: "Writing",
     images: "Images",
-    reviewed: (n: number) => `Reviewed (${n.toLocaleString("en-US")})`,
-    selected: (n: number) => `Selected (${n.toLocaleString("en-US")})`,
+    reviewed: "Reviewed images",
+    selected: "Selected images",
     set: "Training Set",
     noSets: "No training sets yet",
     classes: "Classes",
-    classesHelp: "Boxes of classes you don't pick are left out.",
-    noClass: "Pick at least one class.",
+    classesHelp: "Only boxes of classes that are on go in",
+    noClass: "Turn on at least one class",
     format: "Format",
-    zip: "Zip",
+    zip: "Zip file",
     folder: "Folder",
-    split: "Keep the train/val split",
-    splitHelp: "You can turn this on when you pick a training set.",
+    split: "Export train / val apart",
+    splitHelp: "Folders follow the training set's split",
     count: (n: number, size: string) =>
       `${n.toLocaleString("en-US")} images · about ${size}`,
     countSplit: (train: number, val: number, size: string) =>
@@ -863,7 +879,7 @@ export const en = {
     merge: "Merge…",
     delete: "Delete…",
     nameLabel: "Class name",
-    nameTaken: "This name is already used.",
+    nameTaken: "A class with this name exists. Enter another name.",
     add: "Add",
     cancel: "Cancel",
     hint: "Counts include Reviewed and Not Reviewed images. A new name applies to every label at once. New classes take colors in the order they were made.",
@@ -890,7 +906,11 @@ export const en = {
   },
   video: {
     desc: "Pulls frames out of a video and adds them as images.",
-    method: "How to Pull",
+    method: "Extract",
+    every: "Interval",
+    perSecond: "Per Second",
+    sourceFps: (fps: number) => `Source ${fps} fps`,
+    rateBad: (max: number) => `Enter a value from 1 to ${max}`,
     result: "Result",
     resultCount: "Images to pull",
     rateHelpShort: "1 per second by default",
@@ -914,14 +934,15 @@ export const en = {
     rangeStart: "Start",
     rangeEnd: "End",
     rangeBad: "End must come after Start, within the video.",
-    rate: "Frames per Second",
+    rate: "Per Second",
     fps: "fps",
     allFrames: "All Frames",
     rateHelp: "1 per second by default. All Frames is also available.",
-    allWarn: "There may be a great many frames.",
+    allWarn: (n: number, size: string) =>
+      `Every frame is ${n.toLocaleString("en-US")} images and needs ${size} of disk.`,
     maxFrames: "Max Frames",
     noLimit: "No limit",
-    maxHelp: "Leave empty for no limit",
+    maxHelp: "Leave empty for the whole range",
     maxBad: "Enter a whole number of 1 or more.",
     similar: "Skip Similar Frames",
     similarOff: "Off",
@@ -933,10 +954,8 @@ export const en = {
       upTo ? `up to ${n.toLocaleString("en-US")}` : n.toLocaleString("en-US"),
     estimateSimilar: "Fewer when similar frames are skipped",
     estimateCapped: "The interval was widened to fit Max Frames.",
-    footer: (n: number, upTo: boolean) =>
-      upTo
-        ? `Up to ${n.toLocaleString("en-US")} images`
-        : `${n.toLocaleString("en-US")} images`,
+    footer: (n: number, size: string, similar: boolean) =>
+      `About ${n.toLocaleString("en-US")} images · ${size}${similar ? " (fewer with similar frames skipped)" : ""}`,
     noSpace: (size: string, free: string) =>
       `Needs about ${size}, but only ${free} is free in the workspace.`,
     cancel: "Cancel",
@@ -1201,6 +1220,8 @@ export const en = {
       // Korean names the unit here; English names it after the % (upToEnd).
       upTo: ((): string => "Up to") as (tile: boolean) => string,
       autoPct: "Background share",
+      maxPctHelp: (tile: boolean, pct: string, n: string, unit: string) =>
+        `${pct}% of training ${tile ? "tiles" : "images"}${n ? ` = up to ${n}${unit}` : ""}`,
       upToEnd: (tile: boolean): string =>
         tile ? "% of training tiles" : "% of training images",
       pickedPlusAuto: (picked: string, auto: string) =>
@@ -1233,16 +1254,11 @@ export const en = {
       getNow: (size: string) => (size ? `Get Now · ${size}` : "Get Now"),
       desc: "Bundles the chosen classes' Reviewed images for training.",
       stepsLabel: "Steps",
-      steps: [
-        "Name and Data",
-        "Split",
-        "Tiles",
-        "Background",
-        "Advanced and Review",
-      ],
+      steps: ["Name and Data", "Split", "Tiles", "Background", "Review"],
       classes: "Classes",
       splitGroup: "train / val Split",
       ratio: "Ratio",
+      ratioHelp: "Steps of 5%, 50–95%",
       tileOn: "Cut into Tiles",
       result: "Result",
       tiles: "Tiles",
@@ -1250,7 +1266,7 @@ export const en = {
       pickRow: "Pick by Hand",
       pickBtn: "Pick…",
       seedHelp: "The same value gives the same split",
-      make: "To Make",
+      make: "What You Get",
       images: "Images",
       off: "Off",
       tileKv: (size: number, overlap: number) =>
@@ -1534,7 +1550,27 @@ export const en = {
       changed: (n: number) => `${n} changed`,
       patienceHelp: "Epochs to wait without improvement before stopping",
       lr0Help: "Optimizer Auto picks it",
-      summary: "Summary",
+      summary: "What You Get",
+      images: "Images",
+      imageCount: (n: string) => n,
+      eta: "Estimated Time",
+      etaValue: (min: number) =>
+        min < 60
+          ? `About ${min} min`
+          : `About ${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ""}`,
+      optimizer: "Optimizer",
+      // Ultralytics' own names (yolo CLI), the same in both languages.
+      advLabels: {
+        patience: "Patience",
+        workers: "Workers",
+        lr0: "lr0",
+        fliplr: "Flip LR",
+        flipud: "Flip UD",
+        degrees: "Degrees",
+        scale: "Scale",
+        mosaic: "Mosaic",
+        mixup: "Mixup",
+      },
       epochsBig: (n: number) => `${n} epochs`,
       summaryLine: (base: string, imgsz: number, batch: string) =>
         `From ${base} · ${imgsz}px · Batch ${batch}`,
@@ -1684,6 +1720,11 @@ export const en = {
     whyEngine: "The engine changed, so it can't continue.",
     whyNot: "This run can't continue.",
     continue: "Continue",
+    againGo: {
+      resume: "Continue Training",
+      new: "Open Settings",
+      same: "Train Again",
+    },
     // UI-43
     perClassChart: "mAP50-95 by Class",
     perClassNone: "No per-class scores yet.",
@@ -1937,15 +1978,21 @@ export const en = {
       classes: "Classes",
       size: "Size",
     },
-    others: (families: string) => `${families} (get in Settings › Components)`,
     mine: "My Models",
-    official: "Official",
-    get: "Get",
-    getting: "Getting…",
-    got: "Downloaded",
+    baseGroup: "Base Models",
+    official: "Official · COCO",
     training: "Training",
     imported: "Imported",
-    empty: "No models of your own yet. Finish a training or import a .pt.",
+    mineEmpty: "Models you train, or .pt files you import, show up here.",
+    noBase: "No base models downloaded",
+    more: "Get other sizes and families in Components.",
+    openComponents: "Open Components",
+    emptyTitle: "No models yet",
+    emptyText:
+      "Download a base model to use right away, or import a .pt trained elsewhere. Models you train show up here too.",
+    emptyGet: "Get Base Models in Components",
+    readFailed:
+      "Couldn't read the model list. Check the work folder and try again.",
     back: "Models",
     rename: "Rename",
     nameLabel: "Model name",
@@ -1975,12 +2022,19 @@ export const en = {
     detect: "Detect",
     importNote: "Matched to this project's classes by name",
     importBtn: "Import",
+    importTaken: "A model has this name. Enter another name",
+    nameEmpty: "Enter a name",
   },
   evaluate: {
     valEmptyTitle: "No model to validate",
     valEmptyText:
       "Finish a training run or import a model to score it on a Training Set's val.",
     goTraining: "Go to Training",
+    noResultTitle: "No validation result yet",
+    noResultText: "Choose a model and data on the right, then run validation",
+    settings: "Validation settings",
+    settingsHead: "Settings",
+    runningTitle: "Validating",
     run: "Run Validation",
     stop: "Stop",
     model: "Model",
@@ -2017,6 +2071,8 @@ export const en = {
     modeFull: (size: number) => `Full ${size}px`,
     modeTiled: (size: number, overlap: number) =>
       `Tiled ${size}px · Overlap ${overlap}px`,
+    toFixRun: (n: number) =>
+      `${n} ${n === 1 ? "value" : "values"} to fix — Compare takes you there`,
     chip: {
       wait: "Waiting",
       run: "Running",
@@ -2215,6 +2271,12 @@ export const en = {
   },
   autolabel: {
     modelsHelpShort: "Size per model, starting at its Trained Size",
+    makes: "What You Get",
+    confHelp:
+      "Lower than inference (0.50): fewer missed boxes, removed in review",
+    between: (lo: number, hi: number) => `Enter a value from ${lo} to ${hi}`,
+    marginBad: "Enter a whole number from 0 to 64",
+    perClassBad: "Enter a whole number of 1 or more",
     desc: "A model puts boxes on first, and a person reviews them.",
     classMatch: "Class Matching",
     advancedN: (n: number) => `${n} Advanced Settings`,
@@ -2330,6 +2392,8 @@ export const en = {
       `Added boxes to ${n.toLocaleString("en-US")} images. All not reviewed`,
     reviewImages: "Review Images",
     failedTitle: "Auto-label stopped",
+    stoppedTitle: "Auto-label stopped",
+    stoppedText: (n: number) => `Boxes on the first ${n} images stay.`,
     failedText: (n: number) =>
       `The ${n.toLocaleString()} finished images stay.`,
     oom: "Out of GPU memory. Use fewer models or a smaller Batch.",
@@ -2349,6 +2413,49 @@ export const en = {
     trainStopped: "Training stopped",
     valDone: "Scores measured",
     valFailed: "Could not measure scores",
+    left: (sec: number) => {
+      const { soon, h, m } = leftParts(sec);
+      if (soon) return "Almost done";
+      return h > 0 ? `About ${h} h ${m} min left` : `About ${m} min left`;
+    },
+    job: {
+      fold: "Collapse Progress",
+      unfold: "Expand Progress",
+      close: "Close Notification",
+      more: (n: number) => `${n} more ${n === 1 ? "job" : "jobs"}`,
+      stop: "Stop…",
+      stopping: "Stopping…",
+      keepGoing: "Keep Going",
+      stopConfirm: "Stop",
+      reading: "Reading the file…",
+      names: {
+        files: "Add Images",
+        yolo: "Import Labeled Data",
+        video: "Add Video",
+        autolabel: "Auto-label",
+        download: "Download",
+        export: "Export",
+        build: "Build Training Data",
+        train: "Training",
+        val: "Validation",
+        compare: "Model Comparison",
+        infer: "Inference",
+      },
+      get: (name: string) => `Download ${name}`,
+      stoppedTitle: (name: string) => `${name} stopped`,
+      failedTitle: (name: string) => `${name} failed`,
+      ask: (name: string) => `Stop ${name}?`,
+      kept: {
+        files: (n: number) => `The ${n} images already in stay.`,
+        video: "No frames are kept.",
+        autolabel: (n: number, rest: number) =>
+          `The ${n} images with boxes stay. Start again for the other ${rest}.`,
+        download: "What was downloaded is removed.",
+        export: "Nothing is written.",
+        val: "The result is not saved.",
+        infer: "What was found stays on screen (not saved).",
+      },
+    },
   },
   monitor: {
     kinds: {
@@ -2384,15 +2491,18 @@ export const en = {
     popoverLabel: "Job and resource usage",
     usageTitle: "Resource Usage",
     noJob:
-      "No job is running. Progress shows here when you start training, inference or auto-label.",
+      "No job is running. Progress shows here when you start training, validation or inference.",
     cpu: "CPU",
     mem: "Memory",
     gpu: "GPU",
     gpuMem: "GPU Memory",
     every: "Updates every 2 seconds",
     reading: "Reading…",
-    unified:
-      "On Apple silicon the GPU shares memory. GPU memory is included above.",
+    unified: "The GPU shares this memory (Apple silicon).",
+    memUsed: "Used",
+    memTotal: "Total",
+    memFree: "Free",
+    peakOfTotal: (used: string, total: string) => `${used} GB of ${total} GB`,
     noGpu: "GPU usage isn't available on this device.",
     unreadable: "Can't read resource usage.",
     goToJob: "Go to Job",

@@ -9,7 +9,12 @@ import {
 import { setJustMade } from "@/domain/workspace/store/justMade";
 import Button from "@/shared/components/ui/Button";
 import Dialog from "@/shared/components/ui/Dialog";
-import { Band, Group, Row } from "@/shared/components/ui/DialogParts";
+import {
+  Band,
+  Group,
+  Row,
+  focusFirstInvalid,
+} from "@/shared/components/ui/DialogParts";
 import { TextInput } from "@/shared/components/ui/Field";
 import Segmented from "@/shared/components/ui/Segmented";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
@@ -44,8 +49,10 @@ export default function NewProjectSheet({
 
   const location = picked ?? defaultLocation ?? "";
   const sep = location.includes("\\") ? "\\" : "/";
-  const ready = name.trim() !== "" && location !== "";
-  const submit = () => {
+  const noName = name.trim() === "";
+  const submit = (dialog: HTMLElement | null) => {
+    // D9: an empty name keeps Create on; it lands on the field.
+    if (focusFirstInvalid(dialog)) return;
     // A second Create clears the last failure's band (and the store's copy of it).
     if (error) {
       dismissError();
@@ -72,7 +79,13 @@ export default function NewProjectSheet({
       description={p.lead}
       onClose={onClose}
       busy={isLoading}
-      status={error ? { text: p.createFailed, tone: "danger" } : null}
+      status={
+        noName
+          ? { text: t.dialog.toFix(1), tone: "danger" }
+          : error
+            ? { text: p.createFailed, tone: "danger" }
+            : null
+      }
       footer={
         <>
           <Button disabled={isLoading} onClick={onClose}>
@@ -80,9 +93,9 @@ export default function NewProjectSheet({
           </Button>
           <Button
             variant="primary"
-            disabled={!ready}
+            disabled={location === ""}
             busy={isLoading}
-            onClick={submit}
+            onClick={(e) => submit(e.currentTarget.closest("dialog"))}
           >
             {p.create}
           </Button>
@@ -109,9 +122,10 @@ export default function NewProjectSheet({
         </Band>
       )}
       <Group title={p.projectGroup}>
-        <Row label={p.name}>
+        <Row label={p.name} error={noName && p.nameEmpty}>
           <TextInput
             aria-label={p.name}
+            aria-invalid={noName || undefined}
             value={name}
             maxLength={100}
             onChange={(e) => setName(e.target.value)}

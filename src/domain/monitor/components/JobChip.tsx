@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 
 import { setUsageWatch } from "@/domain/monitor/apis/monitor";
 import type {
@@ -37,9 +37,9 @@ const KIND_ICON: Record<ShownKind, IconName> = {
 type T = ReturnType<typeof useI18n>["t"]["monitor"];
 
 const count = (j: MonitorJob) =>
-  j.done !== null && j.total !== null ? `${j.done}/${j.total}` : null;
+  j.done !== null && j.total !== null ? `${j.done} / ${j.total}` : null;
 
-/** "에포크 12/100", "준비 중" or "중지하는 중…". */
+/** "에포크 12 / 100", "준비 중" or "중지하는 중…". */
 function stepText(m: T, j: MonitorJob) {
   if (j.stopping) return m.stopping;
   if (j.done === null || j.total === null) return m.preparing;
@@ -66,10 +66,13 @@ export default function JobChip({
 }>) {
   const { t } = useI18n();
   const m = t.monitor;
-  const tick = useMonitor();
+  const live = useMonitor();
   const notify = useStore((s) => s.notify);
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
+  // D9-01: auto-label shows as a progress toast, so the chip and its popover leave it out.
+  const ownJob = live.job?.kind === "autolabel" ? null : live.job;
+  const tick = ownJob === live.job ? live : { ...live, job: null };
   const { job, usage, warn } = tick;
 
   // With no job, usage is read only while the popover is open.
@@ -80,19 +83,20 @@ export default function JobChip({
 
   // D2 ⑤: toast and inbox once per job, no OS notification.
   const onWarn = useEffectEvent(() => {
-    const id = warnToAnnounce(warn, job, announced);
-    if (!id || !job) return;
+    // The memory warning still covers auto-label.
+    const id = warnToAnnounce(warn, live.job, announced);
+    if (!id || !live.job) return;
     announced.add(id);
     notify(
       {
         tone: "warn",
         title: m.warnTitle,
-        text: m.warnText(job.kind === "train"),
+        text: m.warnText(live.job.kind === "train"),
       },
       { os: false },
     );
   });
-  const jobId = job?.id;
+  const jobId = live.job?.id;
   useEffect(() => {
     if (warn) onWarn();
   }, [warn, jobId]);
@@ -358,32 +362,34 @@ function Rows({
   const gp = pct(gpuMemUsed, gpuMemTotal);
   return (
     <div className={styles.rows}>
-      {cpu !== null && (
-        <Row icon="cpu" name={m.cpu} value={Math.round(cpu)}>
-          {Math.round(cpu)}%
-        </Row>
-      )}
+      {cpu !== null && <Row icon="cpu" name={m.cpu} value={Math.round(cpu)} />}
       {mp !== null && memUsed !== null && memTotal !== null && (
-        <Row icon="memory" name={m.mem} value={mp} warn={warn}>
-          {gib(memUsed)} / {gib(memTotal)} GB <small>{mp}%</small>
-        </Row>
+        <Row
+          icon="memory"
+          name={m.mem}
+          value={mp}
+          warn={warn}
+          detail={{
+            used: memUsed,
+            total: memTotal,
+            note: usage.unified ? m.unified : undefined,
+          }}
+        />
       )}
       {gpu !== null ? (
         <>
-          <Row icon="gpu" name={m.gpu} value={Math.round(gpu)}>
-            {Math.round(gpu)}%
-          </Row>
-          {usage.unified ? (
-            <span className={styles.note}>{m.unified}</span>
-          ) : (
+          <Row icon="gpu" name={m.gpu} value={Math.round(gpu)} />
+          {!usage.unified &&
             gp !== null &&
             gpuMemUsed !== null &&
             gpuMemTotal !== null && (
-              <Row icon="gpu" name={m.gpuMem} value={gp}>
-                {gib(gpuMemUsed)} / {gib(gpuMemTotal)} GB <small>{gp}%</small>
-              </Row>
-            )
-          )}
+              <Row
+                icon="gpu"
+                name={m.gpuMem}
+                value={gp}
+                detail={{ used: gpuMemUsed, total: gpuMemTotal }}
+              />
+            )}
         </>
       ) : (
         <span className={styles.note}>{m.noGpu}</span>
@@ -392,37 +398,79 @@ function Rows({
   );
 }
 
-/** One usage line; no `value` = still reading (grey bar, "읽는 중…"). */
+/**
+ * One usage line; no `value` = still reading (grey bar, "불러오는 중…"). With `detail`
+ * (D9b-01) the line is a button that opens used · total · free in GB under it; the open state
+ * lives while the popover is open. The value changes every 2 s, so no live region.
+ */
 function Row({
   icon,
   name,
   value,
   warn = false,
-  children,
+  detail,
 }: Readonly<{
   icon: IconName;
   name: string;
   value?: number;
   warn?: boolean;
-  children?: React.ReactNode;
+  detail?: { used: number; total: number; note?: string };
 }>) {
   const { t } = useI18n();
-  return (
+  const m = t.monitor;
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const reading = value === undefined;
+  const cells = (
     <>
       <Icon name={icon} size="sm" />
       <span>{name}</span>
-      {value === undefined ? (
+      {reading ? (
         <span className={styles.skel} />
       ) : (
         <span className={`${styles.meter} ${warn ? styles.warnBar : ""}`}>
           <i style={{ width: `${Math.min(100, value)}%` }} />
         </span>
       )}
-      <span
-        className={`${styles.value} ${value === undefined ? styles.muted : ""} ${warn ? styles.warnValue : ""}`}
+      {reading ? (
+        <span className={styles.readingCell}>{m.reading}</span>
+      ) : (
+        <span
+          className={`${styles.value} ${warn ? styles.warnValue : ""}`}
+        >{`${value}%`}</span>
+      )}
+      {detail && !reading ? (
+        <span className={`${styles.chev} ${open ? styles.chevOpen : ""}`}>
+          <Icon name="chevron-down" size="sm" />
+        </span>
+      ) : (
+        !reading && <span />
+      )}
+    </>
+  );
+  if (!detail || reading) return <div className={styles.useRow}>{cells}</div>;
+  return (
+    <>
+      <button
+        type="button"
+        className={`${styles.useRow} ${styles.useBtn} ${open ? styles.useOpen : ""}`}
+        aria-expanded={open}
+        aria-controls={id}
+        onClick={() => setOpen((o) => !o)}
       >
-        {value === undefined ? t.monitor.reading : children}
-      </span>
+        {cells}
+      </button>
+      <div id={id} className={styles.useDetail} hidden={!open}>
+        <dl>
+          <dt>{m.memUsed}</dt>
+          <dd>{gib(detail.used)} GB</dd>
+          <dt>{m.memTotal}</dt>
+          <dd>{gib(detail.total)} GB</dd>
+          <dt>{m.memFree}</dt>
+          <dd>{gib(Math.max(0, detail.total - detail.used))} GB</dd>
+        </dl>
+        {detail.note && <p>{detail.note}</p>}
+      </div>
     </>
   );
 }

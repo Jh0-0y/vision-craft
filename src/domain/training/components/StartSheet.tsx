@@ -16,10 +16,10 @@ import Dialog from "@/shared/components/ui/Dialog";
 import {
   Advanced,
   Band,
+  focusFirstInvalid,
   Group,
   Heading,
   Kv,
-  RatioBar,
   Row,
 } from "@/shared/components/ui/DialogParts";
 import { NumberInput, Select } from "@/shared/components/ui/Field";
@@ -171,8 +171,10 @@ export default function StartSheet({
   const valMixed = check.warnings.find((x) => x.kind === "valMixed");
   const mine = models.filter((m) => m.runId !== null && m.kind === "best");
   const imported = models.filter((m) => m.source === "imported");
+  // D9: only what can't be done turns Start off; wrong values keep it on and take focus there.
   const blocked =
-    !n ||
+    !setId ||
+    !w ||
     pending ||
     check.checking ||
     check.error !== null ||
@@ -184,15 +186,35 @@ export default function StartSheet({
   const family = pickedWeight
     ? byFamily(weights).find(([, ws]) => ws.includes(pickedWeight))?.[0]
     : undefined;
-  const baseName = pickedWeight
-    ? pickedWeight.name
-    : model
-      ? shortName(nameOfModel(model))
-      : lent
-        ? `${runName(lent.id)} · last.pt`
-        : "";
   const changed = advancedChanged(adv, seed, defaults.trainSeed);
-  const advNote = changed === 0 ? f.unchanged : f.changed(changed);
+  const advDef = advancedDefaults();
+  // shortcut: a deleted newest run keeps its number in Rust but is not in `runs`; ask Rust for
+  // the next number if that shows up.
+  const nextNo = Math.max(0, ...runs.map((x) => x.no)) + 1;
+  // shortcut: time per epoch of the last finished run on the same set, size, batch and device;
+  // nothing shown without one. Move to Rust if the engine ever reports its own estimate.
+  const like = runs
+    .filter(
+      (x) =>
+        x.state === "done" &&
+        x.endedAt !== null &&
+        x.epochsDone > 0 &&
+        x.setId === setId &&
+        x.imgsz === imgsz &&
+        x.batch === batch &&
+        x.device === dev,
+    )
+    .sort((a, b) => b.createdAt - a.createdAt)[0];
+  const etaMin =
+    like && like.endedAt !== null && !bad.epochs
+      ? Math.max(
+          1,
+          Math.round(
+            ((like.endedAt - like.createdAt) / like.epochsDone / 60000) *
+              epochs,
+          ),
+        )
+      : null;
   const noWeights =
     pickedWeight !== undefined && pickedWeight.installed !== "yes";
   const setError =
@@ -215,32 +237,34 @@ export default function StartSheet({
   const status = pending
     ? null
     : fixes > 0
-      ? { tone: "danger" as const, text: f.fix(fixes) }
+      ? { tone: "danger" as const, text: t.dialog.toFix(fixes) }
       : noWeights
         ? { tone: "warning" as const, text: f.getFirst }
         : null;
-  const batchText = batch === -1 ? t.training.batchAuto : String(batch);
   const advRow = (
     key: (typeof ADVANCED_FIELDS)[number]["key"],
     help?: string,
   ) => {
     const fd = ADVANCED_FIELDS.find((x) => x.key === key)!;
+    // Optimizer auto picks its own lr0 (Ultralytics), so the field says nothing then.
+    const off = key === "lr0" && adv.optimizer === "auto";
     return (
       <Row
         key={key}
-        label={advLabel[key]}
-        help={help}
+        label={f.advLabels[key]}
+        help={off ? f.lr0Help : help}
+        off={off}
+        changed={adv[key] !== advDef[key]}
         error={advBad.includes(key) ? r.outOfRange(fd.min, fd.max) : undefined}
       >
         <NumberInput
-          label={advLabel[key]}
+          label={f.advLabels[key]}
           value={Number.isNaN(adv[key]) ? null : adv[key]}
           min={fd.min}
           max={fd.max}
           step={fd.step}
           invalid={advBad.includes(key)}
-          // Optimizer auto picks its own lr0 (Ultralytics), so the field says nothing then.
-          disabled={key === "lr0" && adv.optimizer === "auto"}
+          disabled={off}
           onChange={(v) => setAdv({ ...adv, [key]: round3(v) })}
           onClear={() => setAdv({ ...adv, [key]: NaN })}
         />
@@ -259,41 +283,22 @@ export default function StartSheet({
       aside={
         <>
           <Heading>{f.summary}</Heading>
-          <div className={styles.sumHead}>
-            <b className={styles.big}>
-              {f.epochsBig(Number.isNaN(epochs) ? 0 : epochs)}
-            </b>
-            <span className={styles.help}>
-              {f.summaryLine(
-                baseName,
-                Number.isNaN(imgsz) ? 0 : imgsz,
-                batchText,
-              )}
-            </span>
-          </div>
-          {picked && (
-            <div className={styles.sumHead}>
-              <RatioBar
-                train={picked.trainImages}
-                val={picked.valImages}
-                label={f.split(fmt(picked.trainImages), fmt(picked.valImages))}
-              />
-              <span className={styles.help}>
-                {f.split(fmt(picked.trainImages), fmt(picked.valImages))}
-              </span>
-            </div>
-          )}
+          <b className={styles.big}>{r.runName(nextNo)}</b>
           <Kv
             rows={[
               [f.set, picked?.set.name ?? ""],
+              [
+                f.images,
+                f.imageCount(
+                  fmt((picked?.trainImages ?? 0) + (picked?.valImages ?? 0)),
+                ),
+              ],
               [f.classes, f.classCount(picked?.set.classes.length ?? 0)],
-              [f.device, dev.toUpperCase()],
-              [f.adv, changed === 0 ? f.advDefault : f.changed(changed)],
+              ...(etaMin === null
+                ? []
+                : [[f.eta, f.etaValue(etaMin)] as [string, string]]),
             ]}
           />
-          <span className={`${styles.help} ${styles.sumFoot}`}>
-            {r.sheetFoot}
-          </span>
         </>
       }
       footer={
@@ -306,7 +311,16 @@ export default function StartSheet({
             icon="play"
             busy={pending}
             disabled={blocked && !pending}
-            onClick={() => n && onStart(n)}
+            onClick={(e) => {
+              const box = e.currentTarget.closest("dialog");
+              if (!formOk && advBad.length > 0 && !more) {
+                setMore(true);
+                setTimeout(() => focusFirstInvalid(box));
+                return;
+              }
+              if (focusFirstInvalid(box)) return;
+              if (n) onStart(n);
+            }}
           >
             {r.startNow}
           </Button>
@@ -470,8 +484,8 @@ export default function StartSheet({
             invalid={bad.imgsz}
             onChange={setImgsz}
             onClear={() => setImgsz(NaN)}
+            unit="px"
           />
-          <span className={styles.muted}>px</span>
         </Row>
         <Row label={<Term id="batch" />} help={f.batchHelp}>
           <Select
@@ -501,16 +515,19 @@ export default function StartSheet({
       </Group>
 
       <Advanced
-        title={f.advanced(ADVANCED_FIELDS.length + 2)}
-        note={advNote}
+        changed={changed}
         open={more}
         onToggle={() => setMore((m) => !m)}
+        onReset={() => {
+          setAdv(advancedDefaults());
+          setSeed(defaults.trainSeed);
+        }}
       >
         {advRow("patience", f.patienceHelp)}
         {advRow("workers")}
-        <Row label="Optimizer">
+        <Row label={f.optimizer} changed={adv.optimizer !== advDef.optimizer}>
           <Segmented
-            label="Optimizer"
+            label={f.optimizer}
             value={adv.optimizer}
             options={[
               { value: "auto", label: r.optimizerAuto },
@@ -522,9 +539,10 @@ export default function StartSheet({
         </Row>
         {ADVANCED_FIELDS.filter(
           (x) => x.key !== "patience" && x.key !== "workers",
-        ).map((x) => advRow(x.key, x.key === "lr0" ? f.lr0Help : undefined))}
+        ).map((x) => advRow(x.key))}
         <Row
           label={<Term id="seed" />}
+          changed={seed !== defaults.trainSeed}
           error={
             bad.seed ? r.outOfRange(0, Number.MAX_SAFE_INTEGER) : undefined
           }
@@ -542,16 +560,3 @@ export default function StartSheet({
     </Dialog>
   );
 }
-
-/** Ultralytics' own names (yolo CLI), the same in both languages. */
-const advLabel: Record<(typeof ADVANCED_FIELDS)[number]["key"], string> = {
-  patience: "Patience",
-  workers: "Workers",
-  lr0: "lr0",
-  fliplr: "Flip LR",
-  flipud: "Flip UD",
-  degrees: "Degrees",
-  scale: "Scale",
-  mosaic: "Mosaic",
-  mixup: "Mixup",
-};

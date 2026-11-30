@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 
 import BgPick from "@/domain/training/components/BgPick";
-import { TileFields, TileNote } from "@/domain/training/components/TileFields";
+import { TileFields } from "@/domain/training/components/TileFields";
 import styles from "@/domain/training/components/TrainingSets.module.css";
 import type { Dataset } from "@/domain/dataset/apis/dataset.dto";
 import type { LabelClass } from "@/domain/labeling/apis/labeling.dto";
@@ -18,7 +18,9 @@ import Button from "@/shared/components/ui/Button";
 import { Chip } from "@/shared/components/ui/Chip";
 import Dialog from "@/shared/components/ui/Dialog";
 import {
+  Advanced,
   Band,
+  focusFirstInvalid,
   Group,
   Inset,
   Kv,
@@ -27,12 +29,7 @@ import {
   type StepMark,
   StepRail,
 } from "@/shared/components/ui/DialogParts";
-import {
-  Checkbox,
-  NumberInput,
-  Switch,
-  TextInput,
-} from "@/shared/components/ui/Field";
+import { NumberInput, Switch, TextInput } from "@/shared/components/ui/Field";
 import Icon from "@/shared/components/ui/Icon";
 import Term from "@/shared/components/ui/Term";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
@@ -122,6 +119,7 @@ export default function NewSetSheet({
   /** The Background picking draft; null when the step shows its fields. */
   const [draft, setDraft] = useState<string[] | null>(null);
   const pickButton = useRef<HTMLButtonElement>(null);
+  const [more, setMore] = useState(false);
 
   const chosenNames = classes
     .filter((c) => f.classIds.includes(c.id))
@@ -153,9 +151,21 @@ export default function NewSetSheet({
   const noImages = !none && !!base.preview && images === 0;
   const errs = stepProblems(problems, noImages, !!p?.valShort);
   const fixes = errs.filter(Boolean).length;
+  // D9: wrong values keep Next / Create on (pressing goes to the value); only what can't be
+  // done (no class, no images, val too short) turns them off.
+  const valueErrs = stepProblems(
+    problems.filter((x) => x !== "classes"),
+    false,
+    false,
+  );
+  const cantErrs = stepProblems(
+    problems.filter((x) => x === "classes"),
+    noImages,
+    !!p?.valShort,
+  );
   const needEngine = f.tile && !engineReady;
   const ready =
-    problems.length === 0 &&
+    !cantErrs.some(Boolean) &&
     !!base.preview &&
     images > 0 &&
     !base.isFetching &&
@@ -210,7 +220,7 @@ export default function NewSetSheet({
         : p?.valShort
           ? { tone: "danger" as const, text: ns.valShortShort }
           : fixes > 0
-            ? { tone: "danger" as const, text: ns.fix(fixes) }
+            ? { tone: "danger" as const, text: t.dialog.toFix(fixes) }
             : needEngine
               ? { tone: "warning" as const, text: ns.engineFirst }
               : summary && { text: summary };
@@ -309,8 +319,8 @@ export default function NewSetSheet({
     <>
       <Group title={ns.splitGroup}>
         <Row
-          label={ns.ratio}
-          help={ns.splitHelp}
+          label={ns.trainShare}
+          help={ns.ratioHelp}
           error={
             p?.valShort
               ? p.valShort.kind === "oneGroup"
@@ -330,10 +340,8 @@ export default function NewSetSheet({
             invalid={problems.includes("trainPct")}
             onChange={(v) => set({ trainPct: v })}
             onClear={() => set({ trainPct: NaN })}
+            unit="%"
           />
-          <span className={`${styles.num} ${styles.muted}`}>
-            : {Number.isNaN(f.trainPct) ? "" : 100 - f.trainPct}
-          </span>
         </Row>
       </Group>
       {p && (
@@ -358,26 +366,22 @@ export default function NewSetSheet({
             checked={f.tile}
             aria-label={ns.tileOn}
             onChange={(v) => set({ tile: v })}
-            label=""
+            label={null}
           />
         </Row>
         {f.tile && (
-          <Inset>
-            <span className={styles.fl}>
-              <TileFields
-                size={f.tileSize}
-                overlap={f.overlap}
-                max={1280}
-                onChange={({ size, overlap }) =>
-                  set({
-                    ...(size !== undefined && { tileSize: size }),
-                    ...(overlap !== undefined && { overlap }),
-                  })
-                }
-              />
-            </span>
-            <TileNote size={f.tileSize} overlap={f.overlap} max={1280} />
-          </Inset>
+          <TileFields
+            rows
+            size={f.tileSize}
+            overlap={f.overlap}
+            max={1280}
+            onChange={({ size, overlap }) =>
+              set({
+                ...(size !== undefined && { tileSize: size }),
+                ...(overlap !== undefined && { overlap }),
+              })
+            }
+          />
         )}
       </Group>
       {f.tile && p && base.preview && (
@@ -399,111 +403,113 @@ export default function NewSetSheet({
             checked={f.bg}
             aria-label={ns.addBg}
             onChange={(v) => set({ bg: v })}
-            label=""
+            label={null}
           />
         </Row>
         {f.bg && (
-          <Row label={ns.pickRow}>
-            <span className={styles.muted}>
-              {f.picked.length === 0
+          <Row
+            sub
+            label={ns.pickRow}
+            help={
+              f.picked.length === 0
                 ? ns.pickedNone
-                : ns.picked(fmt(p?.picked ?? f.picked.length), f.tile)}
-            </span>
+                : ns.picked(fmt(p?.picked ?? f.picked.length), f.tile)
+            }
+          >
             <Button ref={pickButton} icon="images" onClick={startPicking}>
               {ns.pickBtn}
             </Button>
           </Row>
         )}
         {f.bg && (
+          <Row sub label={ns.autoFill} help={ns.autoHelp}>
+            <Switch
+              checked={f.autoFill}
+              aria-label={ns.autoFill}
+              onChange={(v) => set({ autoFill: v })}
+              label={null}
+            />
+          </Row>
+        )}
+        {f.bg && f.autoFill && (
           <Row
-            label={ns.autoFill}
-            help={ns.autoHelp}
+            sub
+            label={ns.autoPct}
+            help={
+              <>
+                {ns.maxPctHelp(
+                  f.tile,
+                  Number.isNaN(f.autoPct) ? "" : String(f.autoPct),
+                  p ? fmt(bgCount) : "",
+                  unit,
+                )}
+                {p &&
+                  p.picked > 0 &&
+                  ` ${ns.pickedPlusAuto(fmt(p.picked), fmt(p.auto))}`}
+              </>
+            }
             error={
               problems.includes("autoPct")
                 ? t.runs.outOfRange(1, 30)
                 : undefined
             }
           >
-            <Checkbox
-              checked={f.autoFill}
-              aria-label={ns.autoFill}
-              onChange={(e) => set({ autoFill: e.target.checked })}
-              label=""
+            <NumberInput
+              label={ns.autoPct}
+              value={Number.isNaN(f.autoPct) ? null : f.autoPct}
+              min={1}
+              max={30}
+              invalid={problems.includes("autoPct")}
+              onChange={(v) => set({ autoPct: v })}
+              onClear={() => set({ autoPct: NaN })}
+              unit="%"
             />
           </Row>
         )}
-        {f.bg && f.autoFill && (
+        {f.bg && f.autoFill && short && (
           <Inset>
-            <span className={styles.fl}>
-              <span>{ns.upTo(f.tile)}</span>
-              <NumberInput
-                label={ns.autoPct}
-                value={Number.isNaN(f.autoPct) ? null : f.autoPct}
-                min={1}
-                max={30}
-                invalid={problems.includes("autoPct")}
-                onChange={(v) => set({ autoPct: v })}
-                onClear={() => set({ autoPct: NaN })}
-              />
-              <span>
-                {ns.upToEnd(f.tile)}{" "}
-                {p && (
-                  <b className={styles.num}>
-                    = {fmt(bgCount)}
-                    {unit}
-                  </b>
-                )}
-              </span>
-              {p && p.picked > 0 && (
-                <span className={styles.muted}>
-                  {ns.pickedPlusAuto(fmt(p.picked), fmt(p.auto))}
-                </span>
-              )}
+            <span className={styles.warnLine} role="status">
+              <Icon name="alert-triangle" size="sm" />
+              {ns.short(fmt(bgCount), unit)}
             </span>
-            {short && (
-              <span className={styles.warnLine} role="status">
-                <Icon name="alert-triangle" size="sm" />
-                {ns.short(fmt(bgCount), unit)}
-              </span>
-            )}
           </Inset>
         )}
       </Group>
     </>,
-    // 5 Advanced and review
+    // 5 Review (advanced folded)
     <>
       {engineBand}
-      <Group title={ns.advanced}>
+      <Advanced
+        changed={(f.seed !== defaults.seed ? 1 : 0) + (f.reviewedOnly ? 0 : 1)}
+        open={more}
+        onToggle={() => setMore((m) => !m)}
+        onReset={() => set({ seed: defaults.seed, reviewedOnly: true })}
+      >
         <Row
           label={<Term id="seed" />}
           help={ns.seedHelp}
+          changed={f.seed !== defaults.seed}
           error={problems.includes("seed") ? ts.problems.seed : undefined}
         >
-          <TextInput
-            inputMode="numeric"
-            size={10}
-            className={styles.seed}
-            aria-label={t.terms.seed.name}
-            aria-invalid={problems.includes("seed") || undefined}
-            value={Number.isNaN(f.seed) ? "" : f.seed}
-            onChange={(e) =>
-              set({
-                seed: /^\d+$/.test(e.target.value)
-                  ? Number(e.target.value)
-                  : NaN,
-              })
-            }
+          <NumberInput
+            label={t.terms.seed.name}
+            value={Number.isNaN(f.seed) ? null : f.seed}
+            min={0}
+            max={4294967295}
+            invalid={problems.includes("seed")}
+            onChange={(v) => set({ seed: v })}
+            onClear={() => set({ seed: NaN })}
           />
         </Row>
-        <Row label={ns.reviewedOnly}>
+        <Row label={ns.reviewedOnly} changed={!f.reviewedOnly}>
           <Switch
             checked={f.reviewedOnly}
             aria-label={ns.reviewedOnly}
             onChange={(v) => set({ reviewedOnly: v })}
-            label=""
+            label={null}
           />
         </Row>
-      </Group>
+      </Advanced>
       <Group title={ns.make}>
         <Inset>
           <Kv
@@ -542,11 +548,7 @@ export default function NewSetSheet({
       </>
     ) : (
       <>
-        <Button
-          variant={step === 0 ? "default" : "plain"}
-          disabled={pending}
-          onClick={onClose}
-        >
+        <Button variant="plain" disabled={pending} onClick={onClose}>
           {ts.cancel}
         </Button>
         {step > 0 && (
@@ -559,15 +561,25 @@ export default function NewSetSheet({
             variant="primary"
             busy={pending}
             disabled={!ready && !pending}
-            onClick={() => ready && onCreate(req)}
+            onClick={(e) => {
+              const box = e.currentTarget.closest("dialog");
+              const i = valueErrs.findIndex(Boolean);
+              if (i === -1) return onCreate(req);
+              setStep(i);
+              if (i === SET_STEPS - 1) setMore(true);
+              setTimeout(() => focusFirstInvalid(box));
+            }}
           >
             {ts.create}
           </Button>
         ) : (
           <Button
             variant="primary"
-            disabled={errs[step]}
-            onClick={() => setStep(step + 1)}
+            disabled={cantErrs[step]}
+            onClick={(e) => {
+              if (!focusFirstInvalid(e.currentTarget.closest("dialog")))
+                setStep(step + 1);
+            }}
           >
             {ns.next}
           </Button>

@@ -764,12 +764,6 @@ button.item:active {
   background: var(--accent-text);
 }
 
-.rangeRow {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-4);
-}
-
 .rangeField {
   display: flex;
   align-items: center;
@@ -819,39 +813,7 @@ button.item:active {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* Import progress band across the top of the main area (.banner.prog.acc). */
-.importBand {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-2) var(--space-4);
-  border-bottom: var(--border-width) solid var(--border);
-  background: var(--accent-soft);
-  color: var(--accent-text);
-  font-size: var(--type-label-size);
-}
-.importBand b {
-  color: var(--text);
-  font-weight: var(--fw-semibold);
-}
-.importBand .num {
-  color: var(--text);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.importBand .bar {
-  flex: 0 1 280px;
-  min-width: 80px;
-}
-
 /* UI-19 Export sheet. */
-.exportScope {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-}
 .exportChips {
   display: flex;
   flex-wrap: wrap;
@@ -863,30 +825,30 @@ button.item:active {
   border-radius: var(--radius-full);
   background: var(--c);
 }
-/* D3: the bar under the body while it writes, its count below. */
-.exportProgress {
-  display: grid;
-  gap: var(--space-1h);
-  font-size: var(--type-caption-size);
-}
-.exportErr {
+/* D9b-03 A: the folder the export writes, under Format. */
+.exportTree {
   display: flex;
-  align-items: center;
+  flex: 1 1 100%;
+  flex-direction: column;
   gap: var(--space-1h);
-  color: var(--danger);
+  min-width: 0;
   font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line-height);
 }
-
+.exportTree code {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-0h) var(--space-4);
+  font-family: var(--font-mono);
+}
+.treeRoot {
+  grid-column: 1 / -1;
+}
+/* D3: the bar under the body while it writes, its count below. */
 /* UI-12 Import Video: range in hh:mm:ss, fps with its unit. */
 .rangeTime {
-  width: 120px;
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-}
-.rateRow {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-2);
 }
 
 /* UI-13 components needed: accent-soft banner (not info: dark info reads as success). */
@@ -924,42 +886,6 @@ button.item:active {
 .needProg .bar {
   flex: 0 1 240px;
   min-width: 80px;
-}
-
-/* UI-14 Import Labeled Data: class table and where label files go. */
-.ltable {
-  border-radius: var(--radius-md);
-  outline: var(--border-width) solid var(--border);
-}
-.lrow {
-  display: grid;
-  grid-template-columns: 48px minmax(0, 1fr) minmax(0, 1fr);
-  align-items: center;
-  gap: var(--space-3);
-  min-height: var(--list-row-height);
-  padding: var(--space-1) var(--space-3);
-  border-bottom: var(--border-width) solid var(--border);
-}
-.lrow:last-child {
-  border-bottom: 0;
-}
-.ltable:not(:has(.ltarget)) .lrow {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 80px;
-}
-.lhead {
-  min-height: 0;
-  color: var(--text-muted);
-  font-size: var(--type-caption-size);
-  font-weight: var(--fw-semibold);
-}
-.ltarget {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-}
-.lnum {
-  text-align: right;
-  font-variant-numeric: tabular-nums;
 }
 
 /* Files Not Imported (F9): one file per line, its reason muted. */
@@ -1021,12 +947,6 @@ button.item:active {
   color: var(--text-muted);
   font-size: var(--type-caption-size);
   font-variant-numeric: tabular-nums;
-}
-
-.resultBig {
-  font-size: var(--type-title-size);
-  line-height: var(--type-title-line-height);
-  font-weight: var(--fw-semibold);
 }
 
 .needProg {

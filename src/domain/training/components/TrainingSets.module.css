@@ -555,10 +555,6 @@
   outline-offset: var(--focus-offset);
 }
 
-.seed {
-  width: 120px;
-}
-
 /* UI-33 thumbnails (.pkgrid), four across. */
 .pkgrid {
   display: grid;

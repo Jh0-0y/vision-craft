@@ -1,4 +1,3 @@
-import styles from "@/domain/settings/components/SettingsScreen.module.css";
 import type {
   LocalePref,
   ThemePref,
@@ -53,15 +52,10 @@ export default function GeneralTab() {
             ]}
           />
         </Row>
-        <Row
-          label={<label htmlFor="language">{s.language}</label>}
-          help={<span id="language-help">{s.languageHelp}</span>}
-        >
+        <Row label={<label htmlFor="language">{s.language}</label>}>
           <Select
             id="language"
-            className={styles.sel}
             value={locale}
-            aria-describedby="language-help"
             onChange={(e) => updateLocale(e.target.value as LocalePref)}
           >
             <option value="ko">{`${LANGUAGE_NAMES.ko} ${s.defaultTag}`}</option>

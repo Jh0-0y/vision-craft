@@ -4,17 +4,55 @@ import { test } from "node:test";
 import {
   addNote,
   dayGroup,
+  jobPct,
+  leftParts,
   pushCapped,
+  stackJobs,
   toastMs,
   toggleInbox,
 } from "./notify.ts";
 
-void test("toastMs: 4 s, 8 s with buttons or on failure", () => {
+void test("toastMs: 4 s, 8 s with buttons or for a job's end, failures stay", () => {
   assert.equal(toastMs({}), 4000);
   assert.equal(toastMs({ tone: "ok", actions: [] }), 4000);
   assert.equal(toastMs({ tone: "info" }), 4000);
   assert.equal(toastMs({ tone: "ok", actions: [1] }), 8000);
-  assert.equal(toastMs({ tone: "err" }), 8000);
+  assert.equal(toastMs({ tone: "info", job: true }), 8000);
+  assert.equal(toastMs({ tone: "err" }), undefined);
+  assert.equal(toastMs({ tone: "err", job: true }), undefined);
+});
+
+void test("stackJobs: the newest two show, the rest fold into the more line", () => {
+  assert.deepEqual(stackJobs([], false), { more: [], shown: [] });
+  assert.deepEqual(stackJobs(["a"], false), { more: [], shown: ["a"] });
+  assert.deepEqual(stackJobs(["a", "b"], false), {
+    more: [],
+    shown: ["a", "b"],
+  });
+  assert.deepEqual(stackJobs(["a", "b", "c", "d"], false), {
+    more: ["a", "b"],
+    shown: ["c", "d"],
+  });
+  assert.deepEqual(stackJobs(["a", "b", "c"], true), {
+    more: [],
+    shown: ["a", "b", "c"],
+  });
+});
+
+void test("jobPct: null while the size is unknown", () => {
+  assert.equal(jobPct(null, 10), null);
+  assert.equal(jobPct(3, 0), null);
+  assert.equal(jobPct(42, 120), 35);
+  assert.equal(jobPct(120, 120), 100);
+  assert.equal(jobPct(130, 120), 100);
+});
+
+void test("leftParts: soon under a minute, hours past sixty minutes", () => {
+  assert.deepEqual(leftParts(12), { soon: true, h: 0, m: 0 });
+  assert.deepEqual(leftParts(180), { soon: false, h: 0, m: 3 });
+  assert.deepEqual(leftParts(720), { soon: false, h: 0, m: 12 });
+  assert.deepEqual(leftParts(4800), { soon: false, h: 1, m: 20 });
+  assert.deepEqual(leftParts(3590), { soon: false, h: 1, m: 0 });
 });
 
 void test("pushCapped keeps the newest first", () => {

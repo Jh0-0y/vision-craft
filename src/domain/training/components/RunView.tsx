@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 import { useQuery } from "@tanstack/react-query";
 
@@ -51,7 +51,7 @@ import {
   weightsOf,
   withLoss,
 } from "@/utils/trainingRun";
-import { gib } from "@/utils/monitor";
+import { gib, pct } from "@/utils/monitor";
 
 type Tab = "metrics" | "perClass" | "plots" | "log" | "args";
 const TABS: Tab[] = ["metrics", "perClass", "plots", "log", "args"];
@@ -116,7 +116,7 @@ export default function RunView({
       <PageHeadGrow />
       {running ? (
         <Button variant="danger" icon="stop" onClick={onStop}>
-          {r.stop}
+          {t.notify.job.stop}
         </Button>
       ) : failed ? (
         <>
@@ -191,7 +191,7 @@ export default function RunView({
           />
         </div>
         {left !== null && (
-          <span className={styles.muted}>{r.left(hms(left))}</span>
+          <span className={styles.muted}>{t.notify.left(left)}</span>
         )}
       </div>
     );
@@ -445,11 +445,7 @@ function Metrics({
           </div>
           {/* H16 (D2-07): a value never read leaves its cell out. */}
           {run.peakMemBytes !== null && (
-            <div>
-              <span>{t.monitor.peakMem}</span>
-              <b className={styles.num}>{gib(run.peakMemBytes)} GB</b>
-              <small>{t.monitor.wholeRun}</small>
-            </div>
+            <PeakMem peak={run.peakMemBytes} total={run.memTotalBytes} />
           )}
           {run.avgGpuPct !== null && (
             <div>
@@ -871,5 +867,50 @@ function Args({ run, models }: Readonly<{ run: Run; models: Model[] }>) {
         </Button>
       </div>
     </>
+  );
+}
+
+/**
+ * D9b-01: the run's peak memory as % of the machine's memory then; pressing it shows the GB.
+ * A run from before H27 has no total and shows GB as before.
+ */
+function PeakMem({
+  peak,
+  total,
+}: Readonly<{ peak: number; total: number | null }>) {
+  const { t } = useI18n();
+  const m = t.monitor;
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const p = pct(peak, total);
+  if (p === null || total === null) {
+    return (
+      <div>
+        <span>{m.peakMem}</span>
+        <b className={styles.num}>{gib(peak)} GB</b>
+        <small>{m.wholeRun}</small>
+      </div>
+    );
+  }
+  return (
+    <div>
+      <span>{m.peakMem}</span>
+      <button
+        type="button"
+        className={styles.memBtn}
+        aria-expanded={open}
+        aria-controls={id}
+        onClick={() => setOpen((o) => !o)}
+      >
+        <b className={styles.num}>{p}%</b>
+        <span className={open ? styles.chevOpen : undefined}>
+          <Icon name="chevron-down" size="sm" />
+        </span>
+      </button>
+      <small id={id} hidden={!open}>
+        {m.peakOfTotal(gib(peak), gib(total))}
+      </small>
+      <small>{m.wholeRun}</small>
+    </div>
   );
 }

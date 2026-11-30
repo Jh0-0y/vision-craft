@@ -1,8 +1,9 @@
-import type { CSSProperties } from "react";
+import { type CSSProperties, useRef, useState } from "react";
 
 import { swatch } from "@/domain/labeling/components/ClassPanel";
 import type { LabelClass } from "@/domain/labeling/apis/labeling.dto";
 import ImportModel from "@/domain/model_import/components/ImportModel";
+import inf from "@/domain/inference/components/Inference.module.css";
 import { TileNote } from "@/domain/training/components/TileFields";
 import runs from "@/domain/training/components/Runs.module.css";
 import sets from "@/domain/training/components/TrainingSets.module.css";
@@ -14,15 +15,26 @@ import {
   useEvalGate,
   useFailText,
 } from "@/domain/validation/components/EvalGate";
-import SizeFields, { comboOk } from "@/domain/validation/components/SizeFields";
+import {
+  comboOk,
+  tileChange,
+  useComboErrors,
+} from "@/domain/validation/components/SizeFields";
 import {
   useValScores,
   type useValidation,
 } from "@/domain/validation/queries/validation";
 import type { AppError } from "@/shared/api/common.dto";
 import Button from "@/shared/components/ui/Button";
-import { Select } from "@/shared/components/ui/Field";
-import PageHead, { PageHeadGrow } from "@/shared/components/ui/PageHead";
+import {
+  Caption,
+  focusFirstInvalid,
+  Group,
+  Inset,
+  Row,
+} from "@/shared/components/ui/DialogParts";
+import { NumberInput, Select } from "@/shared/components/ui/Field";
+import PageHead from "@/shared/components/ui/PageHead";
 import {
   EmptyState,
   Note,
@@ -30,6 +42,8 @@ import {
   Skeleton,
 } from "@/shared/components/ui/Feedback";
 import Segmented from "@/shared/components/ui/Segmented";
+import Term from "@/shared/components/ui/Term";
+import StopConfirm from "@/shared/components/ui/StopConfirm";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 import { startOverlap } from "@/utils/trainingSet";
 import { type Combo, newValOf, scoreFor, valShare } from "@/utils/evaluate";
@@ -71,11 +85,14 @@ export default function ValidationPage({
   onCompare: () => void;
 }>) {
   const { t } = useI18n();
+  const [stopConfirm, setStopConfirm] = useState(false);
   const ev = t.evaluate;
   const al = t.autolabel;
   const failText = useFailText();
   const { gate, dialogs } = useEvalGate(gateProps, ev.engineVal);
   const ready = all.filter((s) => s.set.files === "ready");
+  const panelRef = useRef<HTMLElement>(null);
+  const errorsOf = useComboErrors();
 
   const model = models.find((m) => m.id === choice.modelId) ?? models[0];
   const set =
@@ -158,8 +175,199 @@ export default function ValidationPage({
     );
   };
   const share = valShare(live?.progress ?? null);
-  const ok = combo !== null && comboOk(combo);
-  const off = !ok || !!gateProps.engine?.updateNeeded;
+  const errors = combo ? errorsOf(combo) : { size: null, overlap: null };
+  const nBad = Number(!!errors.size) + Number(!!errors.overlap);
+  // D9: wrong values keep Run on and land on the first one; only what can't run is off.
+  const off = !combo || !!gateProps.engine?.updateNeeded;
+  const go = () => {
+    if (combo && !comboOk(combo)) {
+      focusFirstInvalid(panelRef.current);
+      return;
+    }
+    run();
+  };
+  const lock = !!live;
+  const pct = Math.round(share * 100);
+  // D9-05: the inference panel's parts — model, data, one settings box, the run section at its foot.
+  const panel = (
+    <aside ref={panelRef} className={inf.ires} aria-label={ev.settings}>
+      <Group title={ev.model}>
+        <Inset>
+          <Caption>{al.trainedSize(model.imgsz)}</Caption>
+          <Select
+            className={inf.fill}
+            aria-label={ev.model}
+            value={model.id}
+            disabled={lock}
+            onChange={(e) => {
+              const m = models.find((x) => x.id === e.target.value)!;
+              pick({ modelId: m.id, size: m.imgsz, overlap: undefined });
+            }}
+          >
+            {models.map((m) => (
+              <option key={m.id} value={m.id}>
+                {modelName(m)}
+              </option>
+            ))}
+          </Select>
+        </Inset>
+      </Group>
+      <Group title={ev.data}>
+        {set ? (
+          <Inset>
+            <Select
+              className={inf.fill}
+              aria-label={ev.data}
+              value={set.set.id}
+              disabled={lock}
+              onChange={(e) => pick({ setId: e.target.value })}
+            >
+              {ready.map((s) => (
+                <option key={s.set.id} value={s.set.id}>
+                  {setLabel(s)}
+                </option>
+              ))}
+            </Select>
+          </Inset>
+        ) : (
+          <Inset>
+            <Caption>{ev.noSets}</Caption>
+            <Button variant="plain" onClick={onGoSets}>
+              {ev.toSets}
+            </Button>
+          </Inset>
+        )}
+      </Group>
+      {combo && (
+        <Group title={ev.settingsHead} locked={lock}>
+          <Row label={ev.mode} off={lock}>
+            <Segmented
+              label={ev.mode}
+              value={combo.mode}
+              disabled={lock}
+              options={[
+                { value: "full", label: al.full },
+                { value: "tiled", label: al.tiled },
+              ]}
+              onChange={(mode) => pick({ mode })}
+            />
+          </Row>
+          {combo.mode === "full" ? (
+            <Row label={<Term id="imageSize" />} off={lock} error={errors.size}>
+              <NumberInput
+                label={t.terms.imageSize.name}
+                unit="px"
+                value={Number.isNaN(combo.size) ? null : combo.size}
+                min={320}
+                max={1920}
+                step={32}
+                invalid={!!errors.size}
+                disabled={lock}
+                onChange={(size) => pick({ size })}
+                onClear={() => pick({ size: NaN })}
+              />
+            </Row>
+          ) : (
+            <>
+              <Row
+                label={<Term id="tileSize" />}
+                off={lock}
+                error={errors.size}
+              >
+                <NumberInput
+                  label={t.terms.tileSize.name}
+                  unit="px"
+                  value={Number.isNaN(combo.size) ? null : combo.size}
+                  min={320}
+                  max={1920}
+                  step={32}
+                  invalid={!!errors.size}
+                  disabled={lock}
+                  onChange={(v) =>
+                    pick(
+                      tileChange(
+                        v,
+                        combo.overlap,
+                        choice.overlap === undefined,
+                      ),
+                    )
+                  }
+                  onClear={() => pick({ size: NaN })}
+                />
+              </Row>
+              <Row
+                label={<Term id="overlapPx" />}
+                off={lock}
+                error={errors.overlap}
+              >
+                <NumberInput
+                  label={t.terms.overlapPx.name}
+                  unit="px"
+                  value={Number.isNaN(combo.overlap) ? null : combo.overlap}
+                  min={0}
+                  max={
+                    Number.isNaN(combo.size)
+                      ? undefined
+                      : Math.floor(combo.size / 2)
+                  }
+                  step={32}
+                  invalid={!!errors.overlap}
+                  disabled={lock}
+                  onChange={(overlap) => pick({ overlap })}
+                  onClear={() => pick({ overlap: NaN })}
+                />
+              </Row>
+            </>
+          )}
+        </Group>
+      )}
+      {combo?.mode === "tiled" && comboOk(combo) && !lock && (
+        <TileNote
+          size={combo.size}
+          overlap={combo.overlap}
+          onOverlap={(overlap) => pick({ overlap })}
+        />
+      )}
+      <div className={inf.runbar}>
+        {live ? (
+          <>
+            <div className={inf.runHead}>
+              <b role="status">{ev.runningTitle}</b>
+              <span className={`${styles.muted} ${runs.num}`}>{pct}%</span>
+            </div>
+            <ProgressBar value={pct} max={100} label={ev.runningTitle} />
+            <div className={inf.runBtns}>
+              <Button onClick={() => setStopConfirm(true)}>
+                {t.notify.job.stop}
+              </Button>
+              {stopConfirm && (
+                <StopConfirm
+                  title={t.notify.job.ask(t.notify.job.names.val)}
+                  text={t.notify.job.kept.val}
+                  onKeep={() => setStopConfirm(false)}
+                  onStop={() => {
+                    setStopConfirm(false);
+                    void validation.stop();
+                  }}
+                />
+              )}
+            </div>
+          </>
+        ) : (
+          <>
+            {nBad > 0 && (
+              <span className={styles.err}>{t.dialog.toFix(nBad)}</span>
+            )}
+            <div className={inf.runBtns}>
+              <Button variant="primary" icon="play" disabled={off} onClick={go}>
+                {ev.run}
+              </Button>
+            </div>
+          </>
+        )}
+      </div>
+    </aside>
+  );
   const color = (no: number) => {
     const c = set?.set.classes.find((x) => x.no === no);
     const k = classes.find((x) => x.id === c?.classId);
@@ -173,204 +381,122 @@ export default function ValidationPage({
     <div className={sets.page}>
       <PageHead>
         <h2>{t.shell.items.val}</h2>
-        <PageHeadGrow />
-        {live ? (
-          <span className={runs.runBar}>
-            <div>
-              <ProgressBar
-                value={Math.round(share * 100)}
-                max={100}
-                label={t.shell.items.val}
-              />
-            </div>
-            <span className={runs.num}>{Math.round(share * 100)}%</span>
-            <Button onClick={() => void validation.stop()}>{ev.stop}</Button>
-          </span>
-        ) : (
-          <Button variant="primary" icon="play" disabled={off} onClick={run}>
-            {ev.run}
-          </Button>
-        )}
       </PageHead>
-      <div className={sets.pbody}>
-        <section className={styles.vset}>
-          <div className={styles.vrow}>
-            <label className={styles.fl}>
-              <span className={styles.lab}>{ev.model}</span>
-              <Select
-                value={model.id}
-                disabled={!!live}
-                onChange={(e) => {
-                  const m = models.find((x) => x.id === e.target.value)!;
-                  pick({ modelId: m.id, size: m.imgsz, overlap: undefined });
-                }}
-              >
-                {models.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {modelName(m)}
-                  </option>
+      <div className={inf.work}>
+        <div className={sets.pbody}>
+          {failed !== null && !live && (
+            <Note tone="danger">
+              <b>{failText(failed)}</b>
+            </Note>
+          )}
+          {live && (
+            <>
+              <div className={`${runs.rsum} ${styles.sum4}`} aria-busy="true">
+                {["mAP50", "mAP50-95", "Precision", "Recall"].map((k) => (
+                  <div key={k}>
+                    <span>{k}</span>
+                    <Skeleton width={48} />
+                  </div>
                 ))}
-              </Select>
-            </label>
-            <div className={styles.fl}>
-              <span className={styles.lab}>{ev.data}</span>
-              {set ? (
-                <Select
-                  className={styles.wide}
-                  aria-label={ev.data}
-                  value={set.set.id}
-                  disabled={!!live}
-                  onChange={(e) => pick({ setId: e.target.value })}
-                >
-                  {ready.map((s) => (
-                    <option key={s.set.id} value={s.set.id}>
-                      {setLabel(s)}
-                    </option>
+              </div>
+              <table className={sets.tbl} aria-busy="true">
+                <tbody>
+                  {[0, 1].map((i) => (
+                    <tr key={i}>
+                      {[120, 40, 40, 50, 60].map((w, k) => (
+                        <td key={k}>
+                          <Skeleton width={w} />
+                        </td>
+                      ))}
+                    </tr>
                   ))}
-                </Select>
-              ) : (
-                <span className={styles.fl}>
-                  <span className={styles.muted}>{ev.noSets}</span>
-                  <Button variant="plain" onClick={onGoSets}>
-                    {ev.toSets}
-                  </Button>
-                </span>
-              )}
-            </div>
-          </div>
-          {combo && (
-            <div className={styles.vrow}>
-              <div className={styles.fl}>
-                <span className={styles.lab}>{ev.mode}</span>
-                <Segmented
-                  label={ev.mode}
-                  value={combo.mode}
-                  options={[
-                    { value: "full", label: al.full },
-                    { value: "tiled", label: al.tiled },
-                  ]}
-                  onChange={(mode) => pick({ mode })}
-                />
-              </div>
-              <SizeFields
-                names
-                mode={combo.mode}
-                size={combo.size}
-                overlap={combo.overlap}
-                auto={choice.overlap === undefined}
-                onChange={pick}
-              />
-              <span className={sets.sp} />
-              <span className={styles.muted}>
-                {al.trainedSize(model.imgsz)}
-              </span>
-            </div>
+                </tbody>
+              </table>
+            </>
           )}
-          {combo?.mode === "tiled" && (
-            <TileNote size={combo.size} overlap={combo.overlap} />
+          {!live && failed === null && !shown && (
+            <EmptyState
+              icon="gauge"
+              title={ev.noResultTitle}
+              text={ev.noResultText}
+            />
           )}
-          {!ok && combo?.mode === "full" && (
-            <span className={styles.err}>{al.sizeBad}</span>
-          )}
-        </section>
-        {failed !== null && !live && (
-          <Note tone="danger">
-            <b>{failText(failed)}</b>
-          </Note>
-        )}
-        {live && (
-          <>
-            <div className={`${runs.rsum} ${styles.sum4}`} aria-busy="true">
-              {["mAP50", "mAP50-95", "Precision", "Recall"].map((k) => (
-                <div key={k}>
-                  <span>{k}</span>
-                  <Skeleton width={48} />
+          {shown && (
+            <>
+              <div className={`${runs.rsum} ${styles.sum4}`}>
+                <div>
+                  <span>mAP50</span>
+                  <b className={runs.num}>{fixed(shown.metrics.mAP50, 3)}</b>
                 </div>
-              ))}
-            </div>
-            <table className={sets.tbl} aria-busy="true">
-              <tbody>
-                {[0, 1].map((i) => (
-                  <tr key={i}>
-                    {[120, 40, 40, 50, 60].map((w, k) => (
-                      <td key={k}>
-                        <Skeleton width={w} />
+                <div>
+                  <span>mAP50-95</span>
+                  <b className={runs.num}>
+                    {fixed(shown.metrics["mAP50-95"], 3)}
+                  </b>
+                </div>
+                <div>
+                  <span>Precision</span>
+                  <b className={runs.num}>
+                    {fixed(shown.metrics.precision, 2)}
+                  </b>
+                </div>
+                <div>
+                  <span>Recall</span>
+                  <b className={runs.num}>{fixed(shown.metrics.recall, 2)}</b>
+                </div>
+              </div>
+              <table className={sets.tbl}>
+                <thead>
+                  <tr>
+                    <th>{ev.classCol}</th>
+                    <th className={sets.r}>P</th>
+                    <th className={sets.r}>R</th>
+                    <th className={sets.r}>mAP50</th>
+                    <th className={sets.r}>mAP50-95</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {shown.perClass.map((c) => (
+                    <tr key={c.cls}>
+                      <td>
+                        <span
+                          className={runs.dot}
+                          style={{ "--c": color(c.cls) } as CSSProperties}
+                        />
+                        {set?.set.classes.find((x) => x.no === c.cls)?.name ??
+                          String(c.cls)}
                       </td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </>
-        )}
-        {shown && (
-          <>
-            <div className={`${runs.rsum} ${styles.sum4}`}>
-              <div>
-                <span>mAP50</span>
-                <b className={runs.num}>{fixed(shown.metrics.mAP50, 3)}</b>
-              </div>
-              <div>
-                <span>mAP50-95</span>
-                <b className={runs.num}>
-                  {fixed(shown.metrics["mAP50-95"], 3)}
-                </b>
-              </div>
-              <div>
-                <span>Precision</span>
-                <b className={runs.num}>{fixed(shown.metrics.precision, 2)}</b>
-              </div>
-              <div>
-                <span>Recall</span>
-                <b className={runs.num}>{fixed(shown.metrics.recall, 2)}</b>
-              </div>
-            </div>
-            <table className={sets.tbl}>
-              <thead>
-                <tr>
-                  <th>{ev.classCol}</th>
-                  <th className={sets.r}>P</th>
-                  <th className={sets.r}>R</th>
-                  <th className={sets.r}>mAP50</th>
-                  <th className={sets.r}>mAP50-95</th>
-                </tr>
-              </thead>
-              <tbody>
-                {shown.perClass.map((c) => (
-                  <tr key={c.cls}>
-                    <td>
-                      <span
-                        className={runs.dot}
-                        style={{ "--c": color(c.cls) } as CSSProperties}
-                      />
-                      {set?.set.classes.find((x) => x.no === c.cls)?.name ??
-                        String(c.cls)}
-                    </td>
-                    <td className={`${sets.r} ${runs.num}`}>
-                      {fixed(c.precision, 2)}
-                    </td>
-                    <td className={`${sets.r} ${runs.num}`}>
-                      {fixed(c.recall, 2)}
-                    </td>
-                    <td className={`${sets.r} ${runs.num}`}>
-                      {fixed(c.mAP50, 2)}
-                    </td>
-                    <td className={`${sets.r} ${runs.num}`}>
-                      {fixed(c["mAP50-95"], 2)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <p className={runs.under}>
-              {ev.sameAsYolo}{" "}
-              <button type="button" className={sets.linkb} onClick={onCompare}>
-                {ev.toCompare}
-              </button>
-              .
-            </p>
-          </>
-        )}
+                      <td className={`${sets.r} ${runs.num}`}>
+                        {fixed(c.precision, 2)}
+                      </td>
+                      <td className={`${sets.r} ${runs.num}`}>
+                        {fixed(c.recall, 2)}
+                      </td>
+                      <td className={`${sets.r} ${runs.num}`}>
+                        {fixed(c.mAP50, 2)}
+                      </td>
+                      <td className={`${sets.r} ${runs.num}`}>
+                        {fixed(c["mAP50-95"], 2)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p className={runs.under}>
+                {ev.sameAsYolo}{" "}
+                <button
+                  type="button"
+                  className={sets.linkb}
+                  onClick={onCompare}
+                >
+                  {ev.toCompare}
+                </button>
+                .
+              </p>
+            </>
+          )}
+        </div>
+        {panel}
       </div>
       {dialogs}
     </div>

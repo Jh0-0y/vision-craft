@@ -20,6 +20,30 @@
   background: var(--success);
 }
 
+/* D9 #22: size not known yet, one bar moving across. */
+.indeterminate i {
+  width: 30%;
+  transition: none;
+  animation: slide 1.4s var(--easing-standard) infinite;
+}
+
+@keyframes slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(340%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .indeterminate i {
+    width: 100%;
+    animation: none;
+    opacity: 0.5;
+  }
+}
+
 .skel {
   display: block;
   height: 10px;
@@ -89,10 +113,11 @@
   animation: drop var(--duration-slow) var(--easing-standard);
 }
 
+/* D9-01: the stack sits at the bottom, so a card rises 4px into place. */
 @keyframes drop {
   from {
     opacity: 0;
-    transform: translateY(-8px);
+    transform: translateY(4px);
   }
 }
 

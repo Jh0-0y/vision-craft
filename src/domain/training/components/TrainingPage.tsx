@@ -41,6 +41,7 @@ import type { AppError } from "@/shared/api/common.dto";
 import Button from "@/shared/components/ui/Button";
 import { Badge } from "@/shared/components/ui/Chip";
 import Dialog from "@/shared/components/ui/Dialog";
+import StopConfirm from "@/shared/components/ui/StopConfirm";
 import { Caption, Conseq } from "@/shared/components/ui/DialogParts";
 import {
   EmptyState,
@@ -729,38 +730,19 @@ export default function TrainingPage({
         </Dialog>
       )}
       {askStop && current && (
-        <Dialog
-          size="alert"
-          title={r.stopTitle}
-          onClose={() => setAskStop(false)}
-          footer={
-            <>
-              <Button onClick={() => setAskStop(false)}>
-                {r.keepTraining}
-              </Button>
-              <Button
-                variant="destructive"
-                onClick={() => {
-                  setAskStop(false);
-                  void stopTraining();
-                }}
-              >
-                {r.stopConfirm}
-              </Button>
-            </>
+        <StopConfirm
+          title={t.notify.job.ask(nameOf(current.id))}
+          text={
+            current.checkpointEpoch !== null
+              ? r.stopKept(current.checkpointEpoch)
+              : r.stopNone
           }
-        >
-          <Conseq
-            rows={[
-              current.checkpointEpoch !== null
-                ? {
-                    icon: "check-circle",
-                    text: r.stopKeptLine(current.checkpointEpoch),
-                  }
-                : { icon: "info", text: r.stopNoneLine },
-            ]}
-          />
-        </Dialog>
+          onKeep={() => setAskStop(false)}
+          onStop={() => {
+            setAskStop(false);
+            void stopTraining();
+          }}
+        />
       )}
     </div>
   );

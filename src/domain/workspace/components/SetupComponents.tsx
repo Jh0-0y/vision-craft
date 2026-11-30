@@ -9,7 +9,6 @@ import type { EngineStatus } from "@/domain/engine/apis/engine.dto";
 import styles from "@/domain/workspace/components/Workspace.module.css";
 import Button from "@/shared/components/ui/Button";
 import { Badge } from "@/shared/components/ui/Chip";
-import { ProgressBar } from "@/shared/components/ui/Feedback";
 import Icon from "@/shared/components/ui/Icon";
 import { NotificationBell } from "@/shared/components/ui/NotificationCenter";
 import TitleBar from "@/shared/components/ui/TitleBar";
@@ -115,27 +114,7 @@ export default function SetupComponents({
                     </Button>
                   )}
                 </span>
-                {r.state === "run" && (
-                  <div className={styles.compProg}>
-                    {r.share === null ? (
-                      <div
-                        className={styles.indeterminate}
-                        role="progressbar"
-                        aria-label={r.name}
-                      >
-                        <i />
-                      </div>
-                    ) : (
-                      <ProgressBar value={r.share} max={1} label={r.name} />
-                    )}
-                    <span className={styles.muted}>
-                      {r.share === null ? "" : `${Math.round(r.share * 100)}%`}
-                    </span>
-                    <span className={`${styles.muted} ${styles.compLine}`}>
-                      {r.line}
-                    </span>
-                  </div>
-                )}
+                {/* D9-01: the download's progress is the progress toast. */}
               </li>
             ))}
           </ul>

@@ -2,9 +2,12 @@ import { useEffect, useRef, useState } from "react";
 
 import type { LabelClass } from "@/domain/labeling/apis/labeling.dto";
 import { swatch } from "@/domain/labeling/components/ClassPanel";
+import classStyles from "@/domain/labeling/components/Classes.module.css";
 import styles from "@/domain/labeling/components/Labeling.module.css";
 import { useCreateClass } from "@/domain/labeling/queries/labeling";
 import Button from "@/shared/components/ui/Button";
+import { TextInput } from "@/shared/components/ui/Field";
+import Icon from "@/shared/components/ui/Icon";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 
 const norm = (s: string) => s.trim().toLowerCase();
@@ -65,9 +68,9 @@ export default function ClassPicker({
         }
       }}
     >
-      <input
-        className={styles.pickerInput}
+      <TextInput
         aria-label={d.classLabel}
+        aria-invalid={!!same || undefined}
         placeholder={d.classLabel}
         // The popover opens to type a name.
         autoFocus
@@ -84,7 +87,10 @@ export default function ClassPicker({
       {classes.length === 0 ? (
         <p className={styles.pickerHelp}>{d.first}</p>
       ) : same ? (
-        <p className={styles.pickerHelp}>{d.exists(same.name)}</p>
+        <p className={classStyles.err}>
+          <Icon name="alert-circle" size="sm" />
+          {d.exists(same.name)}
+        </p>
       ) : (
         name && <p className={styles.pickerHelp}>{d.noMatch(name)}</p>
       )}

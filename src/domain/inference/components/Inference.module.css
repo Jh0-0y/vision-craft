@@ -123,7 +123,7 @@
   display: flex;
   flex: none;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: var(--space-4);
   width: var(--inspector-width-inference);
   padding: var(--space-3) var(--space-4);
   border-left: var(--border-width) solid var(--border);
@@ -136,15 +136,6 @@
   .ires {
     width: 220px;
   }
-}
-
-.secH {
-  display: flex;
-  justify-content: space-between;
-  margin: var(--space-2) 0 0;
-  color: var(--text-muted);
-  font-size: var(--type-label-size);
-  font-weight: var(--type-label-weight);
 }
 
 .list {
@@ -442,12 +433,6 @@
   justify-content: space-between;
 }
 
-.sizes {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-
 .more {
   display: flex;
   gap: var(--space-1);
@@ -509,22 +494,6 @@
   pointer-events: none;
 }
 
-/* H23b · D5: settings locked while inference runs, fields that differ from the result, and the
-   run section's failed state. */
-.lock {
-  display: inline-flex;
-  gap: var(--space-1);
-  align-items: center;
-  color: var(--text-muted);
-  font-size: var(--type-caption-size);
-  font-weight: var(--type-caption-weight);
-}
-
-/* D6b: locking is neither an error nor an action, so it is muted. */
-.lock :global(svg) {
-  color: var(--text-muted);
-}
-
 .dot {
   display: inline-block;
   flex: none;
@@ -534,21 +503,6 @@
   border-radius: var(--radius-full);
   background: var(--accent);
   vertical-align: middle;
-}
-
-.sizes {
-  position: relative;
-}
-
-/* The size fields' names are inside SizeFields; the dot sits just left of the first one. */
-.dotRow {
-  position: absolute;
-  top: 11px;
-  left: -12px;
-}
-
-.dotRow .dot {
-  margin-left: 0;
 }
 
 .bad {
@@ -583,40 +537,6 @@
   color: var(--danger);
 }
 
-/* Tiled: Tile Size, overlap and the Fit button don't fit one 300 px line; the button wraps. */
-.sizes > span {
-  flex-wrap: wrap;
-}
-
-/* D6b settings: the mode on top, the values in one group of 36-high rows (D3 group rows). */
-.meta {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--space-2);
-}
-
-.secT {
-  display: inline-flex;
-  gap: var(--space-1);
-  align-items: center;
-}
-
-.gw {
-  display: grid;
-  gap: var(--space-2);
-}
-
-.modeRow {
-  display: flex;
-  align-items: center;
-}
-
-.modeRow > [role="group"] {
-  display: flex;
-  flex: 1;
-}
-
-.modeRow button,
 .seg96 button {
   flex: 1;
   justify-content: center;
@@ -632,32 +552,6 @@
   padding: 0;
 }
 
-.grp {
-  border: var(--border-width) solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--surface);
-  overflow: hidden;
-}
-
-.grp > :not(:first-child):not(.gerr) {
-  border-top: var(--border-width) solid var(--border);
-}
-
-.gr {
-  display: flex;
-  gap: var(--space-2);
-  align-items: center;
-  justify-content: space-between;
-  box-sizing: border-box;
-  width: 100%;
-  min-height: var(--list-row-height);
-  padding: 0 var(--space-1h) 0 var(--space-3);
-}
-
-.grIn {
-  padding-left: calc(var(--space-3) + var(--space-4));
-}
-
 .gl {
   display: flex;
   gap: var(--space-1);
@@ -671,11 +565,16 @@
   color: var(--text-muted);
 }
 
-.grOff .gl {
-  color: var(--text-disabled);
-}
-
+/* D9: the Tile Merging fold is one 40-high row of the settings box. */
 .ghead {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  justify-content: space-between;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--form-row-min-height);
+  padding: var(--form-row-pad-y) var(--form-row-pad-x);
   border: 0;
   background: none;
   font: inherit;
@@ -686,82 +585,6 @@
 .ghead:focus-visible {
   outline: var(--focus-width) solid var(--focus);
   outline-offset: calc(-1 * var(--focus-width));
-}
-
-/* The number field's own box gives way to this one: 96 wide, the unit inside, no steppers. */
-.gi {
-  display: inline-flex;
-  flex: none;
-  gap: var(--space-0h);
-  align-items: center;
-  box-sizing: border-box;
-  width: 96px;
-  height: 26px;
-  padding: 0 var(--space-2) 0 0;
-  border: var(--border-width) solid var(--border-strong);
-  border-radius: var(--radius-md);
-  background: var(--surface);
-}
-
-.gi > span:first-child {
-  flex: 1;
-  height: 100%;
-  border: 0;
-  box-shadow: none;
-  background: none;
-  opacity: 1;
-}
-
-.gi > span:first-child:has(input:focus-visible) {
-  outline: 0;
-}
-
-.gi:has(input:focus-visible) {
-  outline: var(--focus-width) solid var(--focus);
-  outline-offset: var(--focus-offset);
-}
-
-.gi > span input {
-  width: 100%;
-  min-width: 0;
-  padding: 0 var(--space-0h) 0 var(--space-2);
-}
-
-.gi > span button {
-  display: none;
-}
-
-.gu {
-  color: var(--text-muted);
-  font-size: var(--type-caption-size);
-}
-
-.giOff {
-  border-color: var(--border);
-  background: var(--surface-sunken);
-  color: var(--text-disabled);
-}
-
-.giOff .gu {
-  color: var(--text-disabled);
-}
-
-.giErr {
-  border-color: var(--danger);
-  box-shadow: 0 0 0 2px var(--danger-bg);
-}
-
-.gerr {
-  display: block;
-  padding: 0 var(--space-3) var(--space-2);
-  color: var(--danger);
-  font-size: var(--type-caption-size);
-}
-
-.gfit {
-  display: flex;
-  justify-content: flex-end;
-  padding: var(--space-0h) var(--space-1h);
 }
 
 .warnHead {
@@ -779,4 +602,14 @@
   gap: var(--space-2);
   align-items: center;
   justify-content: space-between;
+}
+
+/* A select that takes the whole line of its box (the panel's model and data). */
+.fill {
+  flex: 1 1 100%;
+}
+
+.fill select {
+  width: 100%;
+  text-overflow: ellipsis;
 }

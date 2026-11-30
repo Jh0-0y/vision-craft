@@ -40,9 +40,11 @@ import {
   Skeleton,
 } from "@/shared/components/ui/Feedback";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
+import useProgressJob from "@/shared/hooks/useProgressJob";
 import { useStore } from "@/shared/store/rootStore";
 import { formatBytes } from "@/utils/bytes";
 import { errorMessage } from "@/utils/errorMessage";
+import { jobPct } from "@/utils/notify";
 import { buildNeedsEngine, canBuild, setChips } from "@/utils/trainingSet";
 
 type Confirm =
@@ -101,6 +103,23 @@ export default function TrainingSetsPage({
   const create = useCreateTrainingSet(session);
   const { classes } = useClasses(session, dataset.id);
   const files = useBuildFiles(session);
+  // D9-01: building a set's files is a progress toast (no stop: the build has none here).
+  const buildingSet = sets.find((s) => s.set.files === "building")?.set;
+  const bp =
+    buildingSet && files.progress?.setId === buildingSet.id
+      ? files.progress
+      : null;
+  useProgressJob(
+    "build",
+    buildingSet
+      ? {
+          icon: "list-checks",
+          title: `${t.notify.job.names.build} · ${buildingSet.name}`,
+          pct: bp ? jobPct(bp.done, bp.total) : null,
+          line: bp ? ts.stepTiles : ts.stepFiles,
+        }
+      : null,
+  );
   const deleteFiles = useDeleteSetFiles(session);
   const deleteSet = useDeleteSet(session);
   const [detail, setDetail] = useState<string | null>(null);

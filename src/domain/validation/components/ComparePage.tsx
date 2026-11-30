@@ -1,3 +1,4 @@
+import { Fragment, useRef, useState } from "react";
 import { Menu } from "@tauri-apps/api/menu";
 
 import { TileNote } from "@/domain/training/components/TileFields";
@@ -14,7 +15,10 @@ import {
   useEvalGate,
   useFailText,
 } from "@/domain/validation/components/EvalGate";
-import SizeFields, { comboOk } from "@/domain/validation/components/SizeFields";
+import SizeFields, {
+  comboOk,
+  useComboErrors,
+} from "@/domain/validation/components/SizeFields";
 import type {
   CompareRow,
   useCompare,
@@ -23,9 +27,15 @@ import type { ValScore } from "@/domain/validation/apis/validation.dto";
 import type { ValLive } from "@/domain/validation/queries/validation";
 import Button from "@/shared/components/ui/Button";
 import { Badge } from "@/shared/components/ui/Chip";
+import {
+  focusFirstInvalid,
+  Group,
+  Row,
+} from "@/shared/components/ui/DialogParts";
 import { Checkbox, Select } from "@/shared/components/ui/Field";
 import { EmptyState, ProgressBar } from "@/shared/components/ui/Feedback";
 import Icon from "@/shared/components/ui/Icon";
+import StopConfirm from "@/shared/components/ui/StopConfirm";
 import PageHead, {
   PageBack,
   PageHeadGrow,
@@ -154,12 +164,15 @@ export default function ComparePage({
   gateProps: GateProps;
 }>) {
   const { t, locale } = useI18n();
+  const [stopConfirm, setStopConfirm] = useState(false);
   const ev = t.evaluate;
   const al = t.autolabel;
   const failText = useFailText();
   const { gate, dialogs } = useEvalGate(gateProps, ev.engineCompare);
   const ready = all.filter((s) => s.set.files === "ready");
   const set = ready.find((s) => s.set.id === ui.setId) ?? ready[0];
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const errorsOf = useComboErrors();
   // First visit: the first two models at Full, their Trained Size.
   const pickOf = (m: Model, i: number): Pick =>
     ui.picks[m.id] ?? {
@@ -186,21 +199,30 @@ export default function ComparePage({
       });
   });
   const picked = new Set(combos.map((c) => c.modelId)).size;
-  // Under the table (PM H12 3): the first refused Tiled row's reason, else the first one's example.
-  const tiledRows = combos.filter((c) => c.mode === "tiled");
-  const noted = tiledRows.find((c) => !comboOk(c)) ?? tiledRows[0];
+  // Under the table (PM H12 3): the first right Tiled row's example; wrong ones say why under their row.
+  const noted = combos.find((c) => c.mode === "tiled" && comboOk(c));
+  const nBad = combos.reduce((n, c) => {
+    const e = errorsOf(c);
+    return n + Number(!!e.size) + Number(!!e.overlap);
+  }, 0);
+  // D9: wrong values keep Compare on and land on the first one; only what can't run is off.
   const off =
     models.length < 2 ||
     combos.length === 0 ||
     !set ||
-    !combos.every(comboOk) ||
     !!gateProps.engine?.updateNeeded;
 
-  const run = () =>
+  const run = () => {
+    if (nBad > 0) {
+      if (ui.view !== "set") onUi({ ...ui, view: "set" });
+      requestAnimationFrame(() => focusFirstInvalid(bodyRef.current));
+      return;
+    }
     gate(async () => {
       compare.start(set!.set.id, combos);
       onUi({ ...ui, view: "res" });
     });
+  };
 
   const nameOf = (id: string) => {
     const m = models.find((x) => x.id === id);
@@ -267,7 +289,22 @@ export default function ComparePage({
         {ev.history}
       </Button>
       {detailRow ? null : compare.running ? (
-        <Button onClick={() => void compare.stop()}>{ev.stop}</Button>
+        <>
+          <Button onClick={() => setStopConfirm(true)}>
+            {t.notify.job.stop}
+          </Button>
+          {stopConfirm && (
+            <StopConfirm
+              title={t.notify.job.ask(t.notify.job.names.compare)}
+              text={t.notify.job.kept.val}
+              onKeep={() => setStopConfirm(false)}
+              onStop={() => {
+                setStopConfirm(false);
+                void compare.stop();
+              }}
+            />
+          )}
+        </>
       ) : (
         <Button variant="primary" icon="play" disabled={off} onClick={run}>
           {ev.compareRun}
@@ -444,26 +481,26 @@ export default function ComparePage({
     );
   } else {
     body = (
-      <div className={sets.pbody}>
-        <div className={styles.fl}>
-          <span className={styles.lab}>{ev.data}</span>
-          {set ? (
-            <Select
-              className={styles.wide}
-              aria-label={ev.data}
-              value={set.set.id}
-              onChange={(e) => onUi({ ...ui, setId: e.target.value })}
-            >
-              {ready.map((s) => (
-                <option key={s.set.id} value={s.set.id}>
-                  {setLabel(s)}
-                </option>
-              ))}
-            </Select>
-          ) : (
-            <span className={styles.muted}>{ev.noSets}</span>
-          )}
-        </div>
+      <div ref={bodyRef} className={sets.pbody}>
+        <Group>
+          <Row label={ev.data}>
+            {set ? (
+              <Select
+                aria-label={ev.data}
+                value={set.set.id}
+                onChange={(e) => onUi({ ...ui, setId: e.target.value })}
+              >
+                {ready.map((s) => (
+                  <option key={s.set.id} value={s.set.id}>
+                    {setLabel(s)}
+                  </option>
+                ))}
+              </Select>
+            ) : (
+              <span className={styles.muted}>{ev.noSets}</span>
+            )}
+          </Row>
+        </Group>
         <table className={sets.tbl}>
           <thead>
             <tr>
@@ -477,54 +514,63 @@ export default function ComparePage({
             {models.map((m, i) => {
               const p = pickOf(m, i);
               const name = modelName(m);
+              const tiledOverlap = p.overlap ?? startOverlap(p.tileSize, m);
+              const fullErr = p.full
+                ? errorsOf({ mode: "full", size: p.fullSize, overlap: 0 }).size
+                : null;
+              const tiledErr = p.tiled
+                ? errorsOf({
+                    mode: "tiled",
+                    size: p.tileSize,
+                    overlap: tiledOverlap,
+                  })
+                : null;
+              const err = fullErr ?? tiledErr?.size ?? tiledErr?.overlap;
               return (
-                <tr key={m.id}>
-                  <td>
-                    <span className={styles.mname}>
-                      <Icon name="layers" size="sm" />
-                      {name}
-                    </span>
-                  </td>
-                  <td>
-                    <span className={styles.cell}>
-                      <Checkbox
-                        label=""
-                        aria-label={ev.pick(name, al.full)}
-                        checked={p.full}
-                        onChange={() => setPick(m, i, { full: !p.full })}
-                      />
-                      {p.full ? (
+                <Fragment key={m.id}>
+                  <tr>
+                    <td>
+                      <span className={styles.mname}>
+                        <Icon name="layers" size="sm" />
+                        {name}
+                      </span>
+                    </td>
+                    <td>
+                      <span className={styles.cell}>
+                        <Checkbox
+                          label=""
+                          aria-label={ev.pick(name, al.full)}
+                          checked={p.full}
+                          onChange={() => setPick(m, i, { full: !p.full })}
+                        />
                         <SizeFields
                           mode="full"
                           label={name}
                           size={p.fullSize}
                           overlap={0}
+                          disabled={!p.full}
                           onChange={(v) =>
                             v.size !== undefined &&
                             setPick(m, i, { fullSize: v.size })
                           }
                         />
-                      ) : (
-                        <span className={styles.muted}>—</span>
-                      )}
-                    </span>
-                  </td>
-                  <td>
-                    <span className={styles.cell}>
-                      <Checkbox
-                        label=""
-                        aria-label={ev.pick(name, al.tiled)}
-                        checked={p.tiled}
-                        onChange={() => setPick(m, i, { tiled: !p.tiled })}
-                      />
-                      {p.tiled ? (
+                      </span>
+                    </td>
+                    <td>
+                      <span className={styles.cell}>
+                        <Checkbox
+                          label=""
+                          aria-label={ev.pick(name, al.tiled)}
+                          checked={p.tiled}
+                          onChange={() => setPick(m, i, { tiled: !p.tiled })}
+                        />
                         <SizeFields
                           mode="tiled"
                           label={name}
                           size={p.tileSize}
-                          overlap={p.overlap ?? startOverlap(p.tileSize, m)}
+                          overlap={tiledOverlap}
                           auto={p.overlap === undefined}
-                          fit={false}
+                          disabled={!p.tiled}
                           onChange={(v) =>
                             setPick(m, i, {
                               ...(v.size !== undefined && { tileSize: v.size }),
@@ -534,13 +580,23 @@ export default function ComparePage({
                             })
                           }
                         />
-                      ) : (
-                        <span className={styles.muted}>—</span>
-                      )}
-                    </span>
-                  </td>
-                  <td className={`${sets.r} ${styles.muted}`}>{m.imgsz}px</td>
-                </tr>
+                      </span>
+                    </td>
+                    <td className={`${sets.r} ${styles.muted}`}>{m.imgsz}px</td>
+                  </tr>
+                  {/* D9: the wrong value's sentence right under its row. */}
+                  {err && (
+                    <tr>
+                      <td />
+                      <td colSpan={3}>
+                        <span className={styles.err} role="alert">
+                          <Icon name="alert-circle" size="sm" />
+                          {err}
+                        </span>
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
               );
             })}
           </tbody>
@@ -555,9 +611,7 @@ export default function ComparePage({
             }}
           />
         )}
-        {combos.some((c) => c.mode === "full" && !comboOk(c)) && (
-          <span className={styles.err}>{al.sizeBad}</span>
-        )}
+        {nBad > 0 && <span className={styles.err}>{ev.toFixRun(nBad)}</span>}
         {combos.length > 0 && (
           <p className={styles.muted}>{ev.rows(picked, combos.length)}</p>
         )}

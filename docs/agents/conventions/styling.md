@@ -24,7 +24,8 @@ description: CSS를 쓰는 규칙. 화면을 만들거나 스타일을 바꿀 �
   - `Field`(이름표 왼쪽 148px, 아래 `help`·`error`·`warning` 한 줄. 좁은 옆 패널은 `stacked`), `TextInput`(`icon`, `busy`, 오류는 `aria-invalid`), `NumberInput`(−/+), `Select`, `Checkbox`, `Radio`, `Switch` — `Field.tsx`
   - `Dialog` — 네이티브 `<dialog>`의 `showModal()`. `kind="sheet"`는 툴바 아래로 내려오는 시트, `kind="alert"`는 앱 아이콘이 있는 작은 확인 창. Esc는 `onClose`, Enter는 footer 마지막 단추(빨간 `destructive`면 안 누름). Enter를 스스로 쓰는 칸은 `preventDefault()`를 부른다.
   - `ProgressBar`(`done`이면 초록, 실패 색은 없음), `Skeleton`, `EmptyState`, `Toast`(`tone`, `onClose`면 X, `ms`면 남은 시간 막대·올리면 멈춤), `Note`(본문 맨 위 배너, info·warning·danger, `actions`) — `Feedback.tsx`
-  - 토스트·알림함은 직접 그리지 않고 저장소로 보낸다: `useStore(s => s.toast)`(누른 일의 결과, 알림함에 안 남음), `notify()`(긴 작업 끝: 알림함 + 토스트 + OS 알림). 끝난 작업 객체 하나에 한 번은 `useNotifyOnce`. 그리는 곳은 `NotificationCenter.tsx`의 `Toaster`·`NotificationBell` — 4초, 단추가 있거나 실패면 8초, 3개까지
+  - 토스트·알림함은 직접 그리지 않고 저장소로 보낸다: `useStore(s => s.toast)`(누른 일의 결과, 알림함에 안 남음), `notify()`(긴 작업 끝: 알림함 + 토스트 + OS 알림). 끝난 작업 객체 하나에 한 번은 `useNotifyOnce`. 그리는 곳은 `NotificationCenter.tsx`의 `Toaster`·`NotificationBell` — 4초, 단추가 있거나 작업 끝(`notify`)이면 8초, 실패는 닫을 때까지(role=alert), 3개까지
+  - 자기 화면이 없는 데이터 작업(사진 추가·라벨 데이터·동영상·오토라벨·받기·내보내기·학습 데이터 만들기)의 진행은 `useProgressJob(id, job)`으로 진행 토스트에 올린다(본문 맨 위 띠를 만들지 않는다). 중지는 `job.stop`(확인 창 문구)으로, 확인 창은 `StopConfirm`. 학습·검증·비교·추론은 자기 화면과 작업 칩에서 진행을 보인다. 개발 빌드에서는 `window.vcToastDemo(상태)`로 상태 8개를 그린다
   - `Segmented` — 몇 개 중 하나 고르기
   - `Chip`(거르기 칩, `count`), `Badge`(상태 배지 여섯 색) — `Chip.tsx`
 - 토큰에 없는 부품 크기(px)는 상태표의 "토큰 밖 px"대로 그 부품의 모듈 CSS에 쓴다. 토큰을 더하지 않는다.

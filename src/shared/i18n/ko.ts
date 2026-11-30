@@ -1,5 +1,13 @@
 import type { Dict } from "@/shared/i18n/en";
 import { josa } from "@/utils/josa";
+import { leftParts } from "@/utils/notify";
+
+/** D9-08: "약 12분 남음", "약 1시간 20분 남음", "곧 끝남" — one wording for every job. */
+function left(sec: number) {
+  const { soon, h, m } = leftParts(sec);
+  if (soon) return "곧 끝남";
+  return h > 0 ? `약 ${h}시간${m > 0 ? ` ${m}분` : ""} 남음` : `약 ${m}분 남음`;
+}
 
 export const ko: Dict = {
   settings: {
@@ -33,8 +41,6 @@ export const ko: Dict = {
       "삭제하면 동영상을 추가할 수 없습니다. 언제든 다시 설치할 수 있습니다",
     removeEngineButton: "엔진 삭제",
     removeFfmpegButton: "FFmpeg 삭제",
-    languageHelp:
-      "선택할 항목: 한국어(기본) · English · 시스템. 한국어에서도 헷갈리는 기술 용어(예: mAP50-95, Epoch)는 영어로 둡니다. 전부 영어로 보려면 English",
     title: "설정",
     licenses: "오픈 소스 라이선스",
     tabs: {
@@ -53,10 +59,9 @@ export const ko: Dict = {
     groupData: "데이터",
     groupDelete: "삭제",
     defaultTag: "(기본)",
-    launchAtLogin: "로그인 시 자동 실행",
-    notifyFinish: "작업이 완료되면 알림",
-    notifyFinishHelp:
-      "학습·오토라벨·가져오기·프레임 추출·다운로드가 완료되거나 실패하면 OS 알림. 앱 창이 앞에 있으면 보내지 않음(토스트로 충분)",
+    launchAtLogin: "로그인하면 VisionCraft 실행",
+    notifyFinish: "작업이 끝나면 알림",
+    notifyFinishHelp: "창이 뒤에 있을 때 OS 알림을 보냅니다",
     openLast: "실행할 때 마지막 프로젝트 열기",
     system: "시스템",
     light: "밝게",
@@ -99,11 +104,12 @@ export const ko: Dict = {
     switchBody:
       "프로젝트는 데이터 하나를 사용합니다. 현재 데이터는 삭제하지 않고 폴더에 숨겨 둡니다.",
     current: "(사용 중)",
-    disk: "디스크",
+    disk: "디스크 사용량",
     diskImages: "이미지",
     diskSets: "학습 데이터",
     diskRuns: "학습 기록",
     device: "학습 장치",
+    deviceName: "장치",
     deviceHelp:
       "학습을 시작할 때 CPU를 선택할 수도 있습니다. NVIDIA GPU가 있으면 구성 요소에서 GPU 빌드로 전환할 수 있습니다.",
     noEngine: "학습 엔진이 없으면 장치를 읽을 수 없습니다",
@@ -117,7 +123,8 @@ export const ko: Dict = {
     removeConfirm: "삭제",
     removeEngineTitle: "삭제하면 학습할 수 없습니다",
     removeFfmpegTitle: "삭제하면 동영상을 추가할 수 없습니다",
-    startWeights: "시작 가중치",
+    startWeights: "기본 모델",
+    startWeightsHelp: "누르면 받습니다 · 받은 모델은 모델 탭에 나옵니다",
     cpuBuild: "CPU 빌드",
     gpuBuild: "GPU 빌드",
     macBuild: "Mac 빌드",
@@ -129,9 +136,9 @@ export const ko: Dict = {
     switchGpuConfirm: (size: string) => `전환 · ${size}`,
     oldDriver: "NVIDIA 드라이버 580 이상이 필요합니다 · CPU 빌드로 계속",
     weightFailed: (name: string, why: string) => `${name} · ${why}`,
-    checkNow: "지금 확인",
-    upToDate: (v: string) => `VisionCraft ${v} · 최신입니다`,
-    checkedAt: (time: string) => `(${time} 확인)`,
+    checkNow: "업데이트 확인",
+    upToDate: "최신 버전입니다",
+    checkedAt: (time: string) => `${time} 확인`,
     checkFailed: "확인하지 못했습니다. 인터넷 연결을 확인하세요",
     readyText: (v: string) =>
       `VisionCraft ${v}을 다운로드해 두었습니다. 다시 시작하면 적용됩니다.`,
@@ -201,10 +208,11 @@ export const ko: Dict = {
     createFailTitle: "생성하지 못했습니다",
     createFailed: "생성하지 못함",
     name: "이름",
+    nameEmpty: "이름을 입력하세요",
     defaultName: "새 프로젝트",
     location: "위치",
     choose: "선택…",
-    willMake: "이 폴더를 생성합니다:",
+    willMake: "만들 폴더:",
     noLocation: "위치를 선택하세요",
     pickLocation: "프로젝트를 생성할 폴더를 선택하세요.",
     syncNote:
@@ -215,7 +223,7 @@ export const ko: Dict = {
     yoloHelp:
       "라벨링된 데이터로 시작하면 생성한 뒤 라벨링된 데이터 가져오기가 열립니다.",
     cancel: "취소",
-    create: "프로젝트 생성",
+    create: "만들기",
     pickLater: "나중에 변경하려면 설정 › 프로젝트",
     pickTitle: (n: number) => `이 폴더에는 데이터가 ${n}개 있습니다`,
     pickBody:
@@ -352,7 +360,7 @@ export const ko: Dict = {
       cancel: "취소",
     },
     done: "가져오기를 완료했습니다",
-    stopped: "가져오기를 취소했습니다",
+    stopped: "가져오기를 중지했습니다",
     partialTitle: "가져오기를 일부 완료했습니다",
     showList: "목록 보기",
     rejectsTitle: (n: number) =>
@@ -412,13 +420,15 @@ export const ko: Dict = {
       lead: "선택한 사진을 미검수로 추가합니다.",
       into: "들어오는 것",
       newRow: "새 이미지",
-      skipRow: "이미 있음 · 건너뜀",
+      skipRow: "이미 있음",
+      skipped: (n: number) => `${n.toLocaleString("ko-KR")}장 · 건너뜀`,
+      newCount: (n: number) => `새 이미지 ${n.toLocaleString("ko-KR")}장`,
       whereRow: "들어가는 곳",
       notReviewed: "미검수",
       noneNew: "새 이미지가 없습니다",
       count: (n: number) => `${n.toLocaleString("ko-KR")}장`,
       cancel: "취소",
-      import: "가져오기",
+      import: "추가",
     },
   },
   datasets: {
@@ -544,6 +554,9 @@ export const ko: Dict = {
       splitNote:
         "폴더의 train/val 분할은 사용하지 않습니다. train·val 폴더의 이미지는 모두 이 프로젝트의 한 데이터로 들어옵니다.",
       classesHeading: "클래스 연결",
+      chooseError: "이 프로젝트의 어느 클래스로 넣을지 고르세요",
+      allIgnored: "클래스를 하나 이상 가져오세요",
+      nameEmpty: "이름을 입력하세요",
       boxes: (n: number) => `박스 ${n}개`,
       choose: "선택하세요",
       newClass: (name: string) => `새 클래스 “${name}”`,
@@ -797,25 +810,34 @@ export const ko: Dict = {
     open: "내보내기…",
     openSelected: "선택한 항목 내보내기…",
     title: "내보내기",
-    lead: "YOLO 형식으로 이미지와 라벨을 저장합니다.",
+    lead: "라벨을 YOLO 형식으로 내보냅니다.",
+    imagesGroup: "내보낼 이미지",
+    file: "파일",
+    n: (n: number) => `${n.toLocaleString("ko-KR")}장`,
+    selectedNone: "이미지 화면에서 고르면 쓸 수 있습니다",
+    setOption: (name: string, n: number) =>
+      `${name} · ${n.toLocaleString("ko-KR")}장`,
+    treeLead: "YOLO 형식으로 이렇게 만들어집니다",
+    labelFiles: (n: number) => `박스 파일 ${n.toLocaleString("ko-KR")}개`,
+    classCount: (n: number) => `클래스 ${n}개`,
     what: "무엇을",
     how: "어떻게",
     writingShort: "저장하는 중",
     images: "이미지",
-    reviewed: (n: number) => `검수한 것 (${n.toLocaleString("ko-KR")})`,
-    selected: (n: number) => `선택한 항목 (${n.toLocaleString("ko-KR")})`,
+    reviewed: "검수한 이미지",
+    selected: "선택한 이미지",
     set: "학습 데이터",
     noSets: "학습 데이터가 없습니다",
     classes: "클래스",
-    classesHelp: "선택하지 않은 클래스의 박스는 제외하고 저장합니다.",
-    noClass: "클래스를 하나 이상 선택하세요.",
+    classesHelp: "켠 클래스의 박스만 넣습니다",
+    noClass: "클래스를 하나 이상 켜세요",
     format: "형식",
-    zip: "Zip",
+    zip: "Zip 파일",
     folder: "폴더",
-    split: "train/val 분할 함께",
-    splitHelp: "학습 데이터를 선택하면 사용할 수 있습니다.",
+    split: "train / val 나눠서 내보내기",
+    splitHelp: "학습 데이터에서 나눈 그대로 폴더를 나눕니다",
     count: (n: number, size: string) =>
-      `${n.toLocaleString("ko-KR")}장 · 약 ${size}`,
+      `이미지 ${n.toLocaleString("ko-KR")}장 · 약 ${size}`,
     countSplit: (train: number, val: number, size: string) =>
       `train ${train.toLocaleString("ko-KR")}장 · val ${val.toLocaleString("ko-KR")}장 · 약 ${size}`,
     writing: (done: number, total: number) =>
@@ -843,7 +865,7 @@ export const ko: Dict = {
     merge: "병합…",
     delete: "삭제…",
     nameLabel: "클래스 이름",
-    nameTaken: "이미 있는 이름입니다",
+    nameTaken: "같은 이름의 클래스가 있습니다. 다른 이름을 입력하세요",
     add: "추가",
     cancel: "취소",
     hint: "숫자는 검수한 것과 미검수를 모두 셉니다. 이름을 변경하면 모든 라벨에 바로 적용됩니다. 처음 색은 생성한 차례대로 붙습니다.",
@@ -871,11 +893,15 @@ export const ko: Dict = {
   },
   video: {
     desc: "동영상에서 프레임을 추출해 이미지로 추가합니다.",
-    method: "추출 방법",
+    method: "추출",
+    every: "추출 간격",
+    perSecond: "초당 장수",
+    sourceFps: (fps: number) => `원본 ${fps}fps`,
+    rateBad: (max: number) => `1~${max} 사이로 입력하세요`,
     result: "결과",
     resultCount: "추출될 이미지",
     rateHelpShort: "기본은 초당 1장",
-    similarHelp: "거의 같은 장면을 제외해서 장수를 줄입니다",
+    similarHelp: "거의 같은 장면을 빼서 장수를 줄입니다",
     resultSimilar: "비슷한 프레임을 건너뛰면 더 적어집니다",
     readingStatus: "파일을 불러오는 중",
     rejectedStatus: "열 수 없는 파일",
@@ -895,14 +921,15 @@ export const ko: Dict = {
     rangeStart: "시작",
     rangeEnd: "끝",
     rangeBad: "끝이 시작보다 뒤여야 하고, 동영상 길이 안이어야 합니다.",
-    rate: "초당 프레임",
+    rate: "초당",
     fps: "fps",
     allFrames: "모든 프레임",
     rateHelp: "기본 초당 1장. 모든 프레임도 선택할 수 있습니다.",
-    allWarn: "프레임이 아주 많을 수 있습니다.",
+    allWarn: (n: number, size: string) =>
+      `모든 프레임은 ${n.toLocaleString("ko-KR")}장입니다. 디스크 ${size}가 필요합니다.`,
     maxFrames: "최대 장수",
     noLimit: "제한 없음",
-    maxHelp: "비우면 제한 없음",
+    maxHelp: "비워 두면 구간 전체",
     maxBad: "1 이상의 정수를 입력하세요.",
     similar: "비슷한 프레임 건너뛰기",
     similarOff: "사용 안 함",
@@ -916,10 +943,8 @@ export const ko: Dict = {
         : `${n.toLocaleString("ko-KR")}장`,
     estimateSimilar: "비슷한 프레임을 건너뛰면 더 적음",
     estimateCapped: "최대 장수에 맞춰 간격을 넓혔습니다.",
-    footer: (n: number, upTo: boolean) =>
-      upTo
-        ? `최대 ${n.toLocaleString("ko-KR")}장`
-        : `${n.toLocaleString("ko-KR")}장`,
+    footer: (n: number, size: string, similar: boolean) =>
+      `약 ${n.toLocaleString("ko-KR")}장 · ${size}${similar ? " (비슷한 프레임을 빼면 더 적음)" : ""}`,
     noSpace: (size: string, free: string) =>
       `약 ${size}가 필요한데 작업 폴더에 ${free}만 남았습니다.`,
     cancel: "취소",
@@ -928,13 +953,13 @@ export const ko: Dict = {
     count: (done: number, total: number) =>
       `${done.toLocaleString("ko-KR")} / ${total.toLocaleString("ko-KR")}프레임`,
     starting: "시작하는 중…",
-    stop: "취소",
+    stop: "중지…",
     doneTitle: (name: string) => `프레임을 추출했습니다 · ${name}`,
     doneText: (n: number, skipped: number) =>
       skipped > 0
         ? `${n.toLocaleString("ko-KR")}장 · 비슷한 프레임 ${skipped.toLocaleString("ko-KR")}장 건너뜀`
         : `${n.toLocaleString("ko-KR")}장`,
-    stopped: "동영상 추가를 취소했습니다. 추가한 프레임은 없습니다.",
+    stopped: "동영상 넣기를 중지했습니다. 추가한 프레임은 없습니다.",
     failed:
       "동영상에서 프레임을 추출하지 못했습니다. 추가한 프레임은 없습니다.",
     needFfmpeg: (size: string) =>
@@ -978,9 +1003,8 @@ export const ko: Dict = {
     downloadSize: (size: string) => `다운로드 약 ${size}`,
     updateSize: (download: string, used: string) =>
       `다운로드 ${download} · 현재 ${used} 사용`,
-    progress: (done: string, total: string) => `${total} 중 ${done}`,
-    left: (s: number) =>
-      s < 60 ? `약 ${s}초 남음` : `약 ${Math.round(s / 60)}분 남음`,
+    progress: (done: string, total: string) => `${done} / ${total}`,
+    left,
     resumeNote: (done: string, total: string) =>
       `다운로드한 곳부터 이어서 다운로드합니다(${total} 중 ${done}).`,
     fitsMac: "이 Mac에 맞는 종류",
@@ -1167,7 +1191,7 @@ export const ko: Dict = {
         `가로 ${x} × 세로 ${y} = 타일 ${n}개.`,
       tileEdge: "끝에 남는 부분은 마지막 타일을 안쪽으로 당겨 맞춥니다.",
       tileBad: (max: number) =>
-        `Tile Size는 320~${max} 사이 32의 배수로 입력하세요.`,
+        `타일 크기는 320~${max} 사이 32의 배수로 입력하세요.`,
       fitOverlap: (px: number, n: number) =>
         `1920×1080 한 장 ${n}타일 겹침: ${px}px`,
       overlapBad: (size: number) =>
@@ -1180,10 +1204,14 @@ export const ko: Dict = {
       pick: "직접 선택…",
       pickedNone: "선택한 항목 없음",
       picked: (n: string, tile: boolean) =>
-        tile ? `${n}장 선택함 (원본 ${n}장의 빈 타일)` : `${n}장 선택함`,
+        tile
+          ? `${n}장 골랐습니다 (원본 ${n}장의 빈 타일)`
+          : `${n}장 골랐습니다`,
       autoFill: "나머지를 자동으로 채우기",
       upTo: (tile: boolean) => (tile ? "학습 타일의" : "학습 이미지의"),
-      autoPct: "Background 비율",
+      autoPct: "최대 비율",
+      maxPctHelp: (tile: boolean, pct: string, n: string, unit: string) =>
+        `${tile ? "학습 타일" : "학습 이미지"}의 ${pct}%${n ? ` = 최대 ${n}${unit}` : ""}`,
       upToEnd: () => "%까지",
       pickedPlusAuto: (picked: string, auto: string) =>
         `(직접 ${picked} + 자동 ${auto})`,
@@ -1215,18 +1243,19 @@ export const ko: Dict = {
       getNow: (size: string) => (size ? `지금 설치 · ${size}` : "지금 설치"),
       desc: "선택한 클래스의 검수된 이미지로 학습용 묶음을 생성합니다.",
       stepsLabel: "단계",
-      steps: ["이름과 데이터", "분할", "타일", "Background", "고급과 확인"],
+      steps: ["이름과 데이터", "분할", "타일", "Background", "확인"],
       classes: "클래스",
       splitGroup: "train / val 분할",
       ratio: "비율",
+      ratioHelp: "5% 단위, 50~95%",
       tileOn: "타일로 자르기",
       result: "결과",
       tiles: "타일 수",
       tilesValue: (n: string) => `${n}개`,
-      pickRow: "직접 선택",
+      pickRow: "직접 고르기",
       pickBtn: "선택…",
       seedHelp: "같은 값이면 같은 분할이 나옵니다",
-      make: "생성할 것",
+      make: "만들어지는 것",
       images: "이미지",
       off: "사용 안 함",
       tileKv: (size: number, overlap: number) =>
@@ -1336,8 +1365,8 @@ export const ko: Dict = {
     off: "사용 안 함",
     on: "사용",
     tileSize: "px 크기",
-    tileStride: "px stride",
-    tileOverlap: "% Overlap",
+    tileStride: "타일 간격",
+    tileOverlap: "겹침",
     advanced: "고급 설정",
     advancedSame: "추천값 그대로",
     advancedChanged: (n: number) => `${n}개 변경됨`,
@@ -1488,7 +1517,7 @@ export const ko: Dict = {
       settings: "학습 설정",
       set: "학습 데이터",
       setHelp: (train: string, val: string, tile: number | null) =>
-        `train ${train}장 · val ${val}장 · ${tile === null ? "타일 없음" : `타일 ${tile}`}`,
+        `train ${train}장 · val ${val}장${tile === null ? "" : ` · 타일 ${tile}`}`,
       base: "시작 모델",
       got: "다운로드됨",
       notGot: "아직 다운로드하지 않음",
@@ -1507,9 +1536,29 @@ export const ko: Dict = {
       advanced: (n: number) => `고급 설정 ${n}개`,
       unchanged: "기본값 그대로",
       changed: (n: number) => `${n}개 변경됨`,
-      patienceHelp: "나아지지 않으면 중지할 때까지 기다릴 epoch",
-      lr0Help: "Optimizer가 자동이면 정해 줍니다",
-      summary: "요약",
+      patienceHelp: "개선이 없으면 멈출 에포크 수",
+      lr0Help: "Optimizer가 자동이면 앱이 정합니다",
+      summary: "만들어지는 것",
+      images: "이미지",
+      imageCount: (n: string) => `${n}장`,
+      eta: "예상 시간",
+      etaValue: (min: number) =>
+        min < 60
+          ? `약 ${min}분`
+          : `약 ${Math.floor(min / 60)}시간${min % 60 ? ` ${min % 60}분` : ""}`,
+      optimizer: "Optimizer",
+      // Ultralytics' own names (yolo CLI), the same in both languages.
+      advLabels: {
+        patience: "Patience",
+        workers: "Workers",
+        lr0: "lr0",
+        fliplr: "Flip LR",
+        flipud: "Flip UD",
+        degrees: "Degrees",
+        scale: "Scale",
+        mosaic: "Mosaic",
+        mixup: "Mixup",
+      },
       epochsBig: (n: number) => `Epochs ${n}`,
       summaryLine: (base: string, imgsz: number, batch: string) =>
         `${base}에서 시작 · ${imgsz}px · Batch ${batch}`,
@@ -1540,9 +1589,9 @@ export const ko: Dict = {
     advanced: "고급",
     optimizerAuto: "자동",
     sameTile: (n: number) =>
-      `Image Size ${n}과 학습 데이터의 타일 ${n}이 같습니다.`,
+      `이미지 크기 ${n}이 학습 데이터의 타일 크기와 같습니다`,
     imgszNotTile: (imgsz: number, tile: number) =>
-      `Image Size ${imgsz}이 학습 데이터의 타일 ${tile}과 다릅니다.`,
+      `이미지 크기 ${imgsz}이 학습 데이터의 타일 크기 ${tile}과 다릅니다`,
     namesDiffer: "클래스 이름이 시작 모델과 다릅니다. 미세조정은 됩니다.",
     valMixed: (n: number) =>
       `시작 모델이 이 val 이미지 ${n}장을 학습에 본 적 있습니다. 점수가 높게 나올 수 있습니다.`,
@@ -1587,7 +1636,7 @@ export const ko: Dict = {
       `중지해도 완료된 ${n.toLocaleString("ko-KR")}장은 남습니다`,
     busyKeepRun: (n: number) => `중지해도 Epoch ${n}까지 남습니다`,
     stopAlStart: "오토라벨 중지하고 시작",
-    stopKeptLine: (n: number) => `Epoch ${n}까지 남습니다`,
+    stopKeptLine: (n: number) => `에포크 ${n}까지 남습니다`,
     stopNoneLine: "아직 남는 결과가 없습니다",
     keepTraining: "계속 학습",
     busyTitle: "다른 작업이 GPU를 사용하고 있습니다",
@@ -1598,9 +1647,9 @@ export const ko: Dict = {
     busyOther: "다른 작업이 실행되고 있습니다. 완료된 뒤 시작하세요.",
     stopAutolabelStart: "오토라벨 중지하고 시작",
     stopRunStart: (name: string) => `${name} 중지하고 시작`,
-    epochOf: (n: number, total: number) => `Epoch ${n} / ${total}`,
+    epochOf: (n: number, total: number) => `에포크 ${n} / ${total}`,
     starting: "시작하는 중…",
-    left: (t: string) => `남은 시간 약 ${t}`,
+    left: (t: string) => `약 ${t} 남음`,
     stop: "중지",
     back: "학습",
     tabs: {
@@ -1612,7 +1661,8 @@ export const ko: Dict = {
     },
     chartsWait: "그래프는 첫 Epoch가 완료되면 표시됩니다",
     stopTitle: "학습을 중지할까요?",
-    stopKept: (n: number) => `Epoch ${n}까지 남습니다.`,
+    stopKept: (n: number) =>
+      `에포크 ${n}까지의 가중치는 남습니다. 이어서 학습할 수 있습니다.`,
     stopNone: "아직 남는 결과가 없습니다.",
     keepGoing: "계속",
     stopConfirm: "중지",
@@ -1642,16 +1692,17 @@ export const ko: Dict = {
     againSub: (name: string, state: string, n: number, total: number) =>
       `${name} · ${state} ${n} / ${total}`,
     hasWeights: (w: string) => `${w}.pt 있음`,
-    resume: (n: number) => `Epoch ${n}부터 재개`,
-    resumeText: () => "중지한 곳부터 같은 설정으로 재개합니다.",
+    resume: (n: number) => `에포크 ${n}부터 이어서 학습`,
+    resumeText: () => "멈춘 자리에서 같은 설정으로 이어 갑니다",
     newFrom: "이 가중치로 새 학습",
     newFromText: (w: string) =>
       `이 학습의 ${w}.pt를 시작 모델로 삼아 새 학습을 엽니다.`,
     same: "같은 설정으로 다시 학습",
-    sameText: "같은 학습 데이터·설정으로 처음부터. 새 기록으로 남습니다.",
+    sameText: "같은 학습 데이터·설정으로 새 학습을 만듭니다",
     whyEngine: "엔진이 변경되어 재개할 수 없습니다.",
     whyNot: "이 학습은 재개할 수 없습니다.",
     continue: "계속",
+    againGo: { resume: "이어서 학습", new: "설정 열기", same: "다시 학습" },
     perClassChart: "클래스별 mAP50-95",
     perClassNone: "아직 클래스별 점수가 없습니다.",
     classCol: "클래스",
@@ -1741,7 +1792,7 @@ export const ko: Dict = {
     stop: "중지",
     epochOf: (n: number, total: number) => `에포크 ${n} / ${total}`,
     starting: "시작하는 중…",
-    left: (min: number) => `남은 시간 약 ${min}분`,
+    left: (min: number) => `약 ${min}분 남음`,
     loss: "loss",
     lossHint: "낮을수록 좋음",
     map: "mAP",
@@ -1892,15 +1943,22 @@ export const ko: Dict = {
       classes: "클래스",
       size: "크기",
     },
-    others: (families: string) => `${families} (설정 › 구성 요소에서 다운로드)`,
     mine: "내 모델",
-    official: "공식",
-    get: "다운로드",
-    getting: "다운로드하는 중…",
-    got: "다운로드됨",
+    baseGroup: "기본 모델",
+    official: "공식 · COCO",
     training: "학습",
     imported: "가져옴",
-    empty: "내 모델이 없습니다. 학습을 완료하거나 .pt를 가져오세요.",
+    mineEmpty:
+      "학습을 마치거나 다른 곳에서 학습한 .pt 파일을 가져오면 여기에 생깁니다.",
+    noBase: "받아 둔 기본 모델이 없습니다",
+    more: "다른 크기와 계열은 구성 요소에서 받습니다.",
+    openComponents: "구성 요소 열기",
+    emptyTitle: "아직 모델이 없습니다",
+    emptyText:
+      "기본 모델을 받아 바로 쓰거나, 다른 곳에서 학습한 .pt 파일을 가져오세요. 학습을 마친 모델도 여기에 생깁니다.",
+    emptyGet: "구성 요소에서 기본 모델 받기",
+    readFailed:
+      "모델 목록을 읽지 못했습니다. 작업 폴더를 확인하고 다시 시도하세요.",
     back: "모델",
     rename: "이름 변경",
     nameLabel: "모델 이름",
@@ -1930,12 +1988,19 @@ export const ko: Dict = {
     detect: "객체 탐지",
     importNote: "이 프로젝트의 클래스와 이름으로 맞춥니다",
     importBtn: "가져오기",
+    importTaken: "같은 이름의 모델이 있습니다. 다른 이름을 입력하세요",
+    nameEmpty: "이름을 입력하세요",
   },
   evaluate: {
     valEmptyTitle: "검증할 모델이 없습니다",
     valEmptyText:
       "학습을 완료하거나 모델을 가져오면 학습 데이터의 val로 점수를 측정합니다.",
     goTraining: "학습으로 가기",
+    noResultTitle: "아직 검증 결과가 없습니다",
+    noResultText: "오른쪽에서 모델과 데이터를 고르고 검증을 실행하세요",
+    settings: "검증 설정",
+    settingsHead: "설정",
+    runningTitle: "검증하는 중",
     run: "검증 실행",
     stop: "중지",
     model: "모델",
@@ -1961,16 +2026,18 @@ export const ko: Dict = {
     historyEmpty: "지난 비교가 없습니다",
     historyRow: (set: string, n: number) => `${set} · ${n}줄`,
     needTwo: "모델이 둘 이상 있어야 비교할 수 있습니다",
-    colFull: "Full · Image Size",
-    colTiled: "Tiled · Tile Size · Overlap",
-    trainedCol: "Trained Size",
+    colFull: "전체 · 이미지 크기",
+    colTiled: "타일 · 타일 크기 · 겹침",
+    trainedCol: "학습 크기",
     modeCol: "방식",
     pick: (name: string, mode: string) => `${name} ${mode}`,
     rows: (models: number, rows: number) =>
       `${models}개 모델 × 방식 = ${rows}줄을 측정합니다. 채점은 검증과 같은 yolo val입니다.`,
-    modeFull: (size: number) => `Full ${size}px`,
+    modeFull: (size: number) => `전체 ${size}px`,
     modeTiled: (size: number, overlap: number) =>
-      `Tiled ${size}px · 겹침 ${overlap}px`,
+      `타일 ${size}px · 겹침 ${overlap}px`,
+    toFixRun: (n: number) =>
+      `고칠 값 ${n}개 — 비교 실행을 누르면 그 칸으로 갑니다`,
     chip: {
       wait: "대기 중",
       run: "실행 중",
@@ -2081,8 +2148,7 @@ export const ko: Dict = {
     resultHead: "결과",
     runIdleFrames: (n: number) => `${n.toLocaleString("ko-KR")} 프레임`,
     runningTitle: "추론하는 중",
-    runLeft: (sec: number) =>
-      sec < 60 ? `약 ${sec}초 남음` : `약 ${Math.round(sec / 60)}분 남음`,
+    runLeft: left,
     done: "완료되었습니다",
     doneTime: (ms: number) => `완료되었습니다 · ${ms} ms`,
     doneFrames: (n: number) =>
@@ -2125,8 +2191,8 @@ export const ko: Dict = {
     videoBroken: "동영상 파일이 손상되어 결과를 삭제했습니다.",
     settings: "추론 설정",
     merge: "타일 병합",
-    mergeIou: "Merge IoU",
-    mergeIos: "Merge IoS",
+    mergeIou: "IoU 기준값",
+    mergeIos: "IoS 기준값",
     mergeBy: "병합 기준",
     mergeBad: "0.3~0.9 사이의 값을 입력하세요.",
     colClass: "클래스",
@@ -2155,14 +2221,19 @@ export const ko: Dict = {
     engineText: "구성 요소에서 설치하면 바로 사용할 수 있습니다",
     noMineShort: "내 모델 없음",
     failMemory:
-      "장치 메모리가 부족합니다. Tiled로 전환하거나 크기를 줄여 보세요.",
-    failMemoryTiled: "장치 메모리가 부족합니다. Tile Size를 줄여 보세요.",
+      "장치 메모리가 부족합니다. 타일 방식으로 바꾸거나 크기를 줄여 보세요.",
+    failMemoryTiled: "장치 메모리가 부족합니다. 타일 크기를 줄여 보세요.",
     tooManyTitle: "박스가 너무 많아 중지했습니다",
     tooManyText: "Confidence를 올려 보세요",
     fitOverlap: (px: number) => `${px}px로 맞춤`,
   },
   autolabel: {
-    modelsHelpShort: "크기는 모델마다. 처음 값은 Trained Size",
+    modelsHelpShort: "모델이 2개 이상이면 박스를 합칩니다",
+    makes: "만들어지는 것",
+    confHelp: "추론(0.50)보다 낮게 — 놓치는 박스를 줄이고 검수에서 지웁니다",
+    between: (lo: number, hi: number) => `${lo}~${hi} 사이로 입력하세요`,
+    marginBad: "0~64 사이 정수로 입력하세요",
+    perClassBad: "1 이상의 정수로 입력하세요",
     desc: "모델로 박스를 미리 달아 두고, 사람이 검수합니다.",
     classMatch: "클래스 맞추기",
     advancedN: (n: number) => `고급 설정 ${n}개`,
@@ -2190,20 +2261,20 @@ export const ko: Dict = {
     title: "오토라벨",
     images: "이미지",
     scope: "대상 이미지",
-    notReviewed: (n: number) => `미검수 (${n.toLocaleString()})`,
-    selected: (n: number) => `선택한 이미지 (${n.toLocaleString()})`,
-    all: (n: number) => `전체 (${n.toLocaleString()})`,
+    notReviewed: (n: number) => `미검수 ${n.toLocaleString()}`,
+    selected: (n: number) => `선택한 이미지 ${n.toLocaleString()}`,
+    all: (n: number) => `전체 ${n.toLocaleString()}`,
     skipHuman: "사람이 단 라벨이 있는 이미지는 건너뜁니다.",
-    redo: "검수한 것도 다시",
-    redoHint: "(새 리비전으로 교체하고 미검수로)",
+    redo: "검수한 이미지도 다시 라벨링",
+    redoHint: "새 리비전으로 바꾸고 미검수로 둡니다",
     models: "모델",
     mine: "내 모델",
     imported: "가져온 모델",
     official: "공식",
-    trainedSize: (n: number) => `Trained Size ${n}px`,
+    trainedSize: (n: number) => `학습 크기 ${n}px`,
     mode: "추론 방식",
-    full: "Full",
-    tiled: "Tiled",
+    full: "전체",
+    tiled: "타일",
     sizeBad: "320~1920 사이 32의 배수로 입력하세요.",
     overlapBad: "0~50 사이로 입력하세요.",
     tileExample: (size: number, overlap: number) =>
@@ -2228,15 +2299,15 @@ export const ko: Dict = {
       `${model}: 포함할 클래스를 하나 이상 선택하세요.`,
     advanced: "고급",
     wbfIou: "WBF IoU",
-    mergeIou: "Tiled: Merge IoU",
+    mergeIou: "타일 병합 IoU 기준값",
     perClass: "Max per Class",
     noLimit: "—",
     wbfOnlyMany: "모델이 2개 이상일 때만 사용합니다.",
-    mergeOnlyTiled: "Tiled 모델이 있을 때만 사용합니다.",
+    mergeOnlyTiled: "타일 방식 모델이 있을 때 씁니다",
     batchAuto: "자동 (8)",
     batchN: (n: number) => `${n}장씩`,
     addHuman: "사람이 단 라벨이 있는 이미지에도 박스 추가",
-    footer: (n: number) => `${n.toLocaleString()}장 · 결과는 미검수`,
+    footer: (n: number) => `이미지 ${n.toLocaleString()}장에 박스를 넣습니다`,
     training: "학습이 완료된 뒤 시작할 수 있습니다",
     busy: "다른 작업이 실행되고 있습니다. 완료된 뒤에 시작할 수 있습니다.",
     cancel: "취소",
@@ -2251,8 +2322,7 @@ export const ko: Dict = {
     running: "오토라벨 중",
     progress: (d: number, total: number) =>
       `${d.toLocaleString()} / ${total.toLocaleString()}장`,
-    left: (sec: number) =>
-      sec < 60 ? `약 ${sec}초 남음` : `약 ${Math.round(sec / 60)}분 남음`,
+    left,
     stop: "중지",
     stopTitle: "오토라벨을 중지할까요?",
     stopText: (done: number) => `완료된 ${done.toLocaleString()}장은 남습니다.`,
@@ -2273,6 +2343,9 @@ export const ko: Dict = {
       `${n.toLocaleString()}장에 박스를 추가했습니다. 모두 미검수`,
     reviewImages: "검수하기",
     failedTitle: "오토라벨이 중지되었습니다",
+    stoppedTitle: "오토라벨을 중지했습니다",
+    stoppedText: (n: number) =>
+      `${n.toLocaleString()}장까지 넣은 박스는 남아 있습니다.`,
     failedText: (n: number) => `완료된 ${n.toLocaleString()}장은 남았습니다.`,
     oom: "GPU 메모리가 부족합니다. 모델 수나 Batch를 줄이세요.",
     rejected:
@@ -2291,6 +2364,48 @@ export const ko: Dict = {
     trainStopped: "학습을 중지했습니다",
     valDone: "점수를 측정했습니다",
     valFailed: "점수를 측정하지 못했습니다",
+    left,
+    /** D9-01 progress toast and D9-08 stop confirmation. */
+    job: {
+      fold: "진행 접기",
+      unfold: "진행 펼치기",
+      close: "알림 닫기",
+      more: (n: number) => `작업 ${n.toLocaleString("ko-KR")}개 더`,
+      stop: "중지…",
+      stopping: "중지하는 중…",
+      keepGoing: "계속 진행",
+      stopConfirm: "중지",
+      reading: "파일을 읽는 중…",
+      names: {
+        files: "사진 추가",
+        yolo: "라벨 데이터 가져오기",
+        video: "동영상 넣기",
+        autolabel: "오토라벨",
+        download: "받기",
+        export: "내보내기",
+        build: "학습 데이터 만들기",
+        train: "학습",
+        val: "검증",
+        compare: "모델 비교",
+        infer: "추론",
+      },
+      get: (name: string) => `${name} 받기`,
+      stoppedTitle: (name: string) =>
+        `${name}${josa(name, "을/를")} 중지했습니다`,
+      failedTitle: (name: string) => `${name} 실패`,
+      ask: (name: string) => `${name}${josa(name, "을/를")} 중지할까요?`,
+      kept: {
+        files: (n: number) =>
+          `들어온 ${n.toLocaleString("ko-KR")}장은 남습니다.`,
+        video: "뽑은 프레임은 남지 않습니다.",
+        autolabel: (n: number, rest: number) =>
+          `박스를 넣은 ${n.toLocaleString("ko-KR")}장은 남습니다. 나머지 ${rest.toLocaleString("ko-KR")}장은 다시 시작하세요.`,
+        download: "받은 부분은 지워집니다.",
+        export: "쓰던 파일은 남지 않습니다.",
+        val: "결과는 저장되지 않습니다.",
+        infer: "지금까지 찾은 결과는 화면에 남습니다(저장하지 않음).",
+      },
+    },
   },
   monitor: {
     kinds: {
@@ -2308,9 +2423,9 @@ export const ko: Dict = {
       infer: "추론 중",
     },
     units: {
-      epoch: (n: number, of: number) => `에포크 ${n}/${of}`,
-      image: (n: number, of: number) => `장 ${n}/${of}`,
-      batch: (n: number, of: number) => `배치 ${n}/${of}`,
+      epoch: (n: number, of: number) => `에포크 ${n} / ${of}`,
+      image: (n: number, of: number) => `${n} / ${of}장`,
+      batch: (n: number, of: number) => `배치 ${n} / ${of}`,
     },
     memory: (p: number) => `메모리 ${p}%`,
     preparing: "준비 중",
@@ -2326,15 +2441,19 @@ export const ko: Dict = {
     popoverLabel: "작업과 자원 사용량",
     usageTitle: "자원 사용량",
     noJob:
-      "현재 실행 중인 작업이 없습니다. 학습·추론·오토라벨을 시작하면 진행이 여기에 표시됩니다.",
+      "현재 실행 중인 작업이 없습니다. 학습·검증·추론을 시작하면 진행이 여기에 표시됩니다.",
     cpu: "CPU",
     mem: "메모리",
     gpu: "GPU",
     gpuMem: "GPU 메모리",
     every: "2초마다 새로 불러옴",
     reading: "불러오는 중…",
-    unified:
-      "Apple 실리콘은 GPU가 메모리를 함께 사용합니다. GPU 메모리는 위 메모리에 들어 있습니다.",
+    unified: "GPU도 이 메모리를 함께 사용합니다(Apple 실리콘).",
+    memUsed: "사용",
+    memTotal: "전체",
+    memFree: "남음",
+    peakOfTotal: (used: string, total: string) =>
+      `${used} GB / 전체 ${total} GB`,
     noGpu: "이 장비에서는 GPU 사용량을 볼 수 없습니다.",
     unreadable: "자원 사용량을 읽을 수 없습니다.",
     goToJob: "작업 화면으로",
@@ -2447,11 +2566,11 @@ export const ko: Dict = {
   // 값 이름은 영어 그대로, 설명만 한국어(Q33). words는 화면 낱말(Q32), 바꾸려면 여기만.
   terms: {
     imageSize: {
-      name: "Image Size",
+      name: "이미지 크기",
       tip: "모델에 넣기 전에 이미지의 긴 변을 이 픽셀 수로 맞춥니다.",
     },
     tileSize: {
-      name: "Tile Size",
+      name: "타일 크기",
       tip: "큰 이미지를 이 픽셀 크기의 정사각형 타일로 자릅니다.",
     },
     overlapPx: {
@@ -2459,11 +2578,11 @@ export const ko: Dict = {
       tip: "이웃한 타일이 몇 px씩 겹칠지입니다. 타일 경계에 걸린 물체가 잘려 사라지지 않게 합니다. 끝에 남는 부분은 마지막 타일을 안쪽으로 당겨 맞추므로 끝 타일은 더 겹칠 수 있습니다.",
     },
     overlap: {
-      name: "Overlap",
+      name: "겹침",
       tip: "이웃한 타일이 겹치는 정도입니다. 타일 경계에 걸린 물체가 반으로 잘리지 않게 합니다.",
     },
     edgeMargin: {
-      name: "Edge Margin",
+      name: "가장자리 여백",
       tip: "타일 안쪽 경계에서 이만큼(px) 안에 닿은 상자는 잘린 상자로 보고, 이웃 타일의 온전한 상자를 먼저 남깁니다. 0이면 사용하지 않습니다.",
     },
     seed: {

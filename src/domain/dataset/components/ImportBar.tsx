@@ -10,16 +10,17 @@ import {
 import Button from "@/shared/components/ui/Button";
 import Dialog from "@/shared/components/ui/Dialog";
 import { Group, Row } from "@/shared/components/ui/DialogParts";
-import { ProgressBar } from "@/shared/components/ui/Feedback";
 import useNotifyOnce from "@/shared/hooks/useNotifyOnce";
+import useProgressJob from "@/shared/hooks/useProgressJob";
 import type { Dict } from "@/shared/i18n";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 import { useStore } from "@/shared/store/rootStore";
 import { errorMessage } from "@/utils/errorMessage";
 import { countRejects } from "@/utils/media";
+import { jobPct } from "@/utils/notify";
 
-/** Import progress band across the top of the main area (UI-11 ①); the end goes to a toast and
- * the inbox with Show Images (UI-11, UI-15). */
+/** Import progress as a progress toast (D9-01); the end goes to a toast and the inbox with
+ * Show Images (UI-11, UI-15). */
 export default function ImportBar({
   session,
   onShowImages,
@@ -40,6 +41,22 @@ export default function ImportBar({
   // queries
   const { event } = useImportProgress(session);
   const { cancelImport } = useCancelImport();
+  const j = t.notify.job;
+  const running = event && !event.finished ? event : null;
+  useProgressJob(
+    "import",
+    running && {
+      icon: "images",
+      title: j.names[running.kind],
+      pct: jobPct(running.done, running.total),
+      line: t.images.banner.count(running.done, running.total),
+      stop: {
+        title: j.ask(j.names[running.kind]),
+        text: j.kept.files(running.done),
+        run: () => cancelImport(),
+      },
+    },
+  );
   useNotifyOnce(event?.finished ? event : null, () =>
     endNote(event!, t, onShowImages, onShowChanged, setRejects),
   );
@@ -84,26 +101,7 @@ export default function ImportBar({
       </Dialog>
     );
   }
-  if (!event || event.finished) {
-    return null;
-  }
-  const b = t.images.banner;
-
-  return (
-    <div className={styles.importBand} role="status">
-      <b>{b[event.kind]}</b>
-      <span className={styles.num}>{b.count(event.done, event.total)}</span>
-      <span className={styles.bar}>
-        <ProgressBar
-          value={event.done}
-          max={event.total}
-          label={b[event.kind]}
-        />
-      </span>
-      <span className={styles.grow} />
-      <Button onClick={() => cancelImport()}>{b.cancel}</Button>
-    </div>
-  );
+  return null;
 }
 
 /** The end of an import as a notification. Unread files are named by reason in the text. */

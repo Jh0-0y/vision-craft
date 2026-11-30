@@ -20,6 +20,7 @@ import {
   Inset,
   Kv,
   Row,
+  focusFirstInvalid,
 } from "@/shared/components/ui/DialogParts";
 import { TextInput } from "@/shared/components/ui/Field";
 import Icon from "@/shared/components/ui/Icon";
@@ -46,13 +47,12 @@ export const classLine = (names: string[]) =>
 export default function ImportModel({
   session,
   disabled,
-  primary,
+  variant,
   onImported,
 }: Readonly<{
   session: string;
   disabled?: boolean;
-  /** UI-53 header: the page's main button. */
-  primary?: boolean;
+  variant?: "primary" | "plain";
   onImported?: (m: Model) => void;
 }>) {
   const { t } = useI18n();
@@ -105,10 +105,12 @@ export default function ImportModel({
       remove(m.id).catch(showError);
     };
     const value = name ?? freeName(m);
-    const clash = taken(value.trim(), m.id);
-    const off = !value.trim() || clash;
-    const importIt = () => {
-      if (off) return;
+    const empty = !value.trim();
+    const clash = !empty && taken(value.trim(), m.id);
+    const off = empty || clash;
+    const importIt = (dialog: HTMLElement | null) => {
+      // D9: a wrong name keeps Import on; it lands on the field.
+      if (focusFirstInvalid(dialog) || off) return;
       close();
       rename({ id: m.id, name: value.trim() }).then(
         () => onImported?.(m),
@@ -122,12 +124,17 @@ export default function ImportModel({
         description={mp.importLead}
         onClose={cancel}
         status={
-          clash ? { text: mp.fix(1), tone: "danger" } : { text: mp.importNote }
+          off
+            ? { text: t.dialog.toFix(1), tone: "danger" }
+            : { text: mp.importNote }
         }
         footer={
           <>
             <Button onClick={cancel}>{mp.cancel}</Button>
-            <Button variant="primary" disabled={off} onClick={importIt}>
+            <Button
+              variant="primary"
+              onClick={(e) => importIt(e.currentTarget.closest("dialog"))}
+            >
               {mp.importBtn}
             </Button>
           </>
@@ -167,10 +174,13 @@ export default function ImportModel({
           </Inset>
         </Group>
         <Group title={mp.nameGroup}>
-          <Row label={tm.model} error={clash ? mp.taken : undefined}>
+          <Row
+            label={tm.model}
+            error={(empty && mp.nameEmpty) || (clash && mp.importTaken)}
+          >
             <TextInput
               aria-label={mp.nameLabel}
-              aria-invalid={clash || undefined}
+              aria-invalid={off || undefined}
               value={value}
               onFocus={(e) => e.currentTarget.select()}
               onChange={(e) => setName(e.target.value)}
@@ -241,7 +251,7 @@ export default function ImportModel({
   return (
     <>
       <Button
-        variant={primary ? "primary" : undefined}
+        variant={variant}
         icon="upload"
         disabled={disabled || isPending}
         onClick={run}
