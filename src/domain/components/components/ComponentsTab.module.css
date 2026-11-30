@@ -1,0 +1,51 @@
+/* D9-06 · D9b-04: the base models group, a size chip per weight. */
+.target {
+  border-radius: var(--radius-lg);
+}
+
+.target:focus-visible {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: 2px;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1h);
+}
+
+.chip {
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0 var(--space-2);
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-full);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--type-caption-size);
+  font-variant-numeric: tabular-nums;
+}
+
+.chip > svg {
+  color: var(--accent-text);
+}
+
+button.chip:hover {
+  background: var(--surface-hover);
+}
+
+button.chip:focus-visible {
+  outline: var(--focus-width) solid var(--focus);
+  outline-offset: 1px;
+}
+
+.ok {
+  border-color: var(--border-strong);
+}
+
+.ok > svg {
+  color: var(--success);
+}

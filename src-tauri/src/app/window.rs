@@ -113,9 +113,10 @@ fn tell_still_running(app: &AppHandle) {
 #[tauri::command]
 pub fn open_settings(app: AppHandle, tab: Option<String>) {
     match tab.as_deref() {
-        Some(t @ ("general" | "project" | "device" | "components" | "updates" | "about")) => {
-            show_settings_tab(&app, t)
-        }
+        // "weights": Components, scrolled to the base models group (D9b-04, from the Models page).
+        Some(
+            t @ ("general" | "project" | "device" | "components" | "updates" | "about" | "weights"),
+        ) => show_settings_tab(&app, t),
         _ => show_settings(&app),
     }
 }

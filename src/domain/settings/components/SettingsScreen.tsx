@@ -35,6 +35,8 @@ export default function SettingsScreen() {
 
   // state: the window is hidden, not destroyed, on close, so it reopens on the last tab (native.md 105)
   const [tab, setTab] = useState<Tab>("general");
+  // Bumped when the Models page asks for the base models group (D9b-04).
+  const [toWeights, setToWeights] = useState(0);
 
   // queries
   const { engine } = useEngineStatus();
@@ -47,9 +49,11 @@ export default function SettingsScreen() {
 
   // Another window or the tray asks for a tab (settings://open-tab).
   useEffect(() => {
-    const unlisten = listen<Tab>("settings://open-tab", (e) =>
-      setTab(e.payload),
-    );
+    const unlisten = listen<Tab | "weights">("settings://open-tab", (e) => {
+      if (e.payload !== "weights") return setTab(e.payload);
+      setTab("components");
+      setToWeights((n) => n + 1);
+    });
     return () => void unlisten.then((fn) => fn());
   }, []);
 
@@ -124,7 +128,7 @@ export default function SettingsScreen() {
         {tab === "device" && (
           <DeviceTab onComponents={() => setTab("components")} />
         )}
-        {tab === "components" && <ComponentsTab />}
+        {tab === "components" && <ComponentsTab toWeights={toWeights} />}
         {tab === "updates" && <UpdatesTab />}
         {tab === "about" && <AboutTab />}
       </section>

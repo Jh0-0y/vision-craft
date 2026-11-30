@@ -53,11 +53,16 @@ export function useRuns(session: string) {
 }
 
 export function useModels(session: string) {
-  const { data } = useQuery<Model[]>({
+  return useModelList(session).models;
+}
+
+/** The model list with its read state (Models page: loading and read failure). */
+export function useModelList(session: string) {
+  const { data, isLoading, isError, refetch } = useQuery<Model[]>({
     queryKey: ["run", session, "models"],
     queryFn: listModels,
   });
-  return data ?? [];
+  return { models: data ?? [], isLoading, isError, refetch };
 }
 
 /** How every screen names a model (UI-54: its own name, else "Training N" or the file). */

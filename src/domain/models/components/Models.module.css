@@ -1,16 +1,4 @@
 /* UI-53~56 Models, ported from the design's app.css (models table, model detail). */
-.tbl td {
-  height: var(--row-height);
-}
-
-.group td {
-  height: 28px;
-  background: var(--surface-sunken);
-  color: var(--text-muted);
-  font-size: var(--type-caption-size);
-  font-weight: var(--type-label-weight);
-}
-
 .row {
   cursor: default;
 }
@@ -35,15 +23,23 @@
   color: var(--text-muted);
 }
 
-.got {
-  display: inline-flex;
-  color: var(--success);
+/* D9b-04: the line under the table that leads to Settings › Components. */
+.more {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 40px;
+  padding: 0 var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--type-caption-size);
 }
 
-.get {
-  height: 22px;
-  padding: 0 var(--space-2);
-  font-size: var(--type-caption-size);
+/* Loading rows. */
+.sk {
+  display: block;
+  height: 10px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
 }
 
 .num {
