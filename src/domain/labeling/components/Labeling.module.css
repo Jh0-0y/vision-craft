@@ -6,17 +6,6 @@
   min-height: 0;
 }
 
-.bar {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: var(--space-2);
-  height: 44px;
-  padding: 0 var(--space-3);
-  border-bottom: var(--border-width) solid var(--border);
-  background: var(--surface);
-}
-
 .spacer {
   flex: 1;
 }
@@ -548,18 +537,6 @@
   height: auto;
 }
 
-/* Narrow windows: the previous and next buttons show only their arrows. */
-@media (width < 1280px) {
-  .navLabel {
-    display: none;
-  }
-
-  .group .navButton {
-    width: var(--control-height);
-    padding: 0;
-  }
-}
-
 /* UI-21~23 image detail (reference screens.css .trail, .cv, .zoom, .lpanel, .brow, .cpop, .rev,
    .strip); the head is the shared PageHead (D8). */
 .filterName {
@@ -577,22 +554,27 @@
   white-space: nowrap;
 }
 
-.rail {
+.toolbar {
   display: flex;
   flex: none;
-  flex-direction: column;
   align-items: center;
-  gap: var(--space-1);
-  width: calc(var(--control-height) + 16px);
-  padding: var(--space-2) 0;
-  border-right: var(--border-width) solid var(--border);
+  gap: var(--space-0h);
+  height: calc(var(--control-height) + 12px);
+  padding: 0 var(--space-2);
+  border-bottom: var(--border-width) solid var(--border);
   background: var(--surface);
 }
-.rail hr {
-  width: 20px;
-  margin: var(--space-1) 0;
-  border: 0;
-  border-top: var(--border-width) solid var(--border);
+.toolSep {
+  flex: none;
+  width: var(--border-width);
+  height: 20px;
+  margin: 0 var(--space-1h);
+  background: var(--border);
+}
+/* The box tool without a class: focusable for its tooltip, but looks and acts off (D10 Q2). */
+.tool[aria-disabled="true"] {
+  color: var(--text-disabled);
+  cursor: default;
 }
 .tool[aria-pressed="true"] {
   background: var(--accent);
@@ -605,34 +587,11 @@
   font-size: var(--type-caption-size);
 }
 
-.zoomBox {
-  position: absolute;
-  z-index: 1;
-  bottom: var(--space-3);
-  left: var(--space-3);
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  padding: 2px;
-  border-radius: var(--radius-md);
-  outline: var(--border-width) solid var(--border);
-  background: var(--surface);
-  box-shadow: var(--shadow-sm);
-}
-.zoomButton {
-  width: 24px;
-  height: 24px;
-}
-.zoomBox .zoom {
+.toolbar .zoom {
   font-family: var(--font-mono);
 }
-.zoomSep {
-  width: var(--border-width);
-  height: 16px;
-  background: var(--border);
-}
 .zoomFit {
-  height: 24px;
+  height: var(--control-height);
   padding: 0 var(--space-2);
   border: 0;
   border-radius: var(--radius-sm);
@@ -640,7 +599,10 @@
   color: var(--text);
   font-size: var(--type-caption-size);
 }
-.zoomFit:hover {
+.zoomFit:disabled {
+  color: var(--text-disabled);
+}
+.zoomFit:hover:not(:disabled) {
   background: var(--surface-hover);
 }
 
@@ -921,7 +883,10 @@
 .band {
   position: absolute;
   z-index: 1;
-  top: var(--space-3);
+  /* Under the tool row (D10). */
+  top: calc(
+    var(--control-height) + 12px + var(--border-width) + var(--space-3)
+  );
   right: var(--space-3);
   left: var(--space-3);
 }

@@ -17,3 +17,18 @@ export function isCloseKey(e: Keys, mac: boolean): boolean {
     ? e.metaKey && !e.ctrlKey && e.key === "."
     : e.ctrlKey && !e.metaKey && e.key.toLowerCase() === "w";
 }
+
+/** A toolbar's ←→ (D10): the index `dir` steps from `at` to the next enabled button, wrapping;
+ *  `at` itself when none is enabled. */
+export function toolbarStep(
+  enabled: readonly boolean[],
+  at: number,
+  dir: 1 | -1,
+): number {
+  const n = enabled.length;
+  for (let i = 1; i < n; i++) {
+    const j = (at + dir * i + n) % n;
+    if (enabled[j]) return j;
+  }
+  return at;
+}

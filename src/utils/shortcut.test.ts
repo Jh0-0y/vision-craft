@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { isCloseKey, splitKey } from "./shortcut.ts";
+import { isCloseKey, splitKey, toolbarStep } from "./shortcut.ts";
 
 test("splitKey takes the trailing key off a label", () => {
   assert.deepEqual(splitKey("박스 그리기 (B)"), ["박스 그리기", "B"]);
@@ -42,4 +42,13 @@ test("isCloseKey takes ⌘. on macOS and Ctrl+W on Windows only", () => {
   );
   assert.equal(isCloseKey(k(".", { metaKey: true }), false), false);
   assert.equal(isCloseKey(k("w"), false), false);
+});
+
+void test("toolbar ←→ moves to the next enabled button and wraps", () => {
+  const on = [true, false, true, true];
+  assert.equal(toolbarStep(on, 0, 1), 2);
+  assert.equal(toolbarStep(on, 3, 1), 0);
+  assert.equal(toolbarStep(on, 0, -1), 3);
+  assert.equal(toolbarStep(on, 2, -1), 0);
+  assert.equal(toolbarStep([false, false], 0, 1), 0);
 });

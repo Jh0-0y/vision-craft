@@ -23,6 +23,7 @@ import { EmptyState, Note, Skeleton } from "@/shared/components/ui/Feedback";
 import { Badge } from "@/shared/components/ui/Chip";
 import Icon from "@/shared/components/ui/Icon";
 import PageHead, { PageBack } from "@/shared/components/ui/PageHead";
+import Tooltip from "@/shared/components/ui/Tooltip";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 import useMenuEvent, { MENU } from "@/shared/hooks/useMenuEvent";
 import { originOf } from "@/domain/labeling/store/slice";
@@ -37,10 +38,18 @@ import {
   zoomStep,
 } from "@/utils/labelEdit";
 import { mediaUrl } from "@/utils/media";
+import { toolbarStep } from "@/utils/shortcut";
 
 // Windows webviews only load custom protocols through the http://<scheme>.localhost form.
 const windows = navigator.userAgent.includes("Windows");
 const MOD = windows ? "Ctrl+" : "⌘";
+/** The shortcut guide's keys as Windows writes them (D10-05). */
+const WIN_KEYS: Record<string, string> = {
+  "⌫": "Delete",
+  "⌘D": "Ctrl+D",
+  "⌘Z ⇧⌘Z": "Ctrl+Z Ctrl+Y",
+  "⌘0 ⌘+ ⌘−": "Ctrl+0 Ctrl++ Ctrl+−",
+};
 /** Edits are saved this long after the last change, and when leaving the image. */
 const SAVE_DELAY_MS = 1_000;
 /** Thumbnails in the bottom strip, from the open one on (a few before it). */
@@ -445,16 +454,20 @@ export default function LabelingScreen({
     k: Tool,
     icon: "pointer" | "bounding-box" | "hand",
     label: string,
-  ) => (
-    <IconButton
-      icon={icon}
-      label={label}
-      className={styles.tool}
-      pressed={canEdit && activeTool === k}
-      disabled={!canEdit || (k === "box" && !current)}
-      onClick={() => pickTool(k)}
-    />
-  );
+  ) => {
+    const noClass = canEdit && k === "box" && !current;
+    return (
+      <IconButton
+        icon={icon}
+        label={noClass ? l.boxToolNeedsClass : label}
+        className={styles.tool}
+        pressed={canEdit && activeTool === k}
+        disabled={!canEdit}
+        aria-disabled={noClass || undefined}
+        onClick={() => pickTool(k)}
+      />
+    );
+  };
 
   const from = Math.max(
     0,
@@ -489,33 +502,86 @@ export default function LabelingScreen({
       </PageHead>
 
       <div className={styles.work}>
-        <div
-          className={styles.rail}
-          role="toolbar"
-          aria-label={l.tools}
-          aria-orientation="vertical"
-        >
-          {toolButton("select", "pointer", l.selectTool)}
-          {toolButton("box", "bounding-box", l.boxTool)}
-          {toolButton("hand", "hand", l.handTool)}
-          <hr />
-          <IconButton
-            icon="undo"
-            label={`${l.undo} (${MOD}Z)`}
-            className={styles.tool}
-            disabled={editor.past.length === 0}
-            onClick={undo}
-          />
-          <IconButton
-            icon="redo"
-            label={`${l.redo} (${windows ? "Ctrl+Y" : "⇧⌘Z"})`}
-            className={styles.tool}
-            disabled={editor.future.length === 0}
-            onClick={redo}
-          />
-        </div>
-
         <div className={styles.stageWrap}>
+          {/* D10: the tools sit in one row over the canvas, never hidden so the row stays put. */}
+          <div
+            className={styles.toolbar}
+            role="toolbar"
+            aria-label={l.tools}
+            aria-orientation="horizontal"
+            onKeyDown={(e) => {
+              // ←→ move between the buttons only here; elsewhere they change image (D10-05).
+              if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") {
+                return;
+              }
+              const buttons = [
+                ...e.currentTarget.querySelectorAll<HTMLButtonElement>(
+                  "button",
+                ),
+              ];
+              const at = buttons.indexOf(e.target as HTMLButtonElement);
+              if (at < 0) {
+                return;
+              }
+              e.preventDefault();
+              e.stopPropagation();
+              const on = buttons.map((b) => !b.disabled);
+              buttons[
+                toolbarStep(on, at, e.key === "ArrowRight" ? 1 : -1)
+              ].focus();
+            }}
+          >
+            {toolButton("select", "pointer", l.selectTool)}
+            {toolButton("box", "bounding-box", l.boxTool)}
+            {toolButton("hand", "hand", l.handTool)}
+            <span className={styles.toolSep} />
+            <IconButton
+              icon="undo"
+              label={`${l.undo} (${MOD}Z)`}
+              className={styles.tool}
+              disabled={!canEdit || editor.past.length === 0}
+              onClick={undo}
+            />
+            <IconButton
+              icon="redo"
+              label={`${l.redo} (${windows ? "Ctrl+Y" : "⇧⌘Z"})`}
+              className={styles.tool}
+              disabled={!canEdit || editor.future.length === 0}
+              onClick={redo}
+            />
+            <div className={styles.spacer} />
+            <IconButton
+              icon="minus"
+              label={`${l.zoomOut} (${MOD}−)`}
+              disabled={!canEdit}
+              onClick={() => zoom(-1)}
+            />
+            <span className={styles.zoom} aria-label={l.zoomLevel}>
+              {canEdit ? `${Math.round(scale * 100)}%` : "—"}
+            </span>
+            <IconButton
+              icon="plus"
+              label={`${l.zoomIn} (${MOD}+)`}
+              disabled={!canEdit}
+              onClick={() => zoom(1)}
+            />
+            <Tooltip label={`${l.fitHint} (${MOD}0)`}>
+              <button
+                type="button"
+                className={styles.zoomFit}
+                disabled={!canEdit}
+                onClick={() => setView(FIT_VIEW)}
+              >
+                {l.fit}
+              </button>
+            </Tooltip>
+            <span className={styles.toolSep} />
+            <IconButton
+              icon="sidebar"
+              label={`${inspector ? l.hideInspector : l.showInspector} (${windows ? "Ctrl+Alt+I" : "⌥⌘I"})`}
+              onClick={toggleInspector}
+            />
+          </div>
           {isError || broken || !image ? (
             <div className={styles.broken}>
               <EmptyState
@@ -605,34 +671,6 @@ export default function LabelingScreen({
             </>
           ) : (
             <p className={styles.loading}>{d.loading}</p>
-          )}
-          {canEdit && (
-            <div className={styles.zoomBox}>
-              <IconButton
-                icon="minus"
-                label={`${l.zoomOut.replace(/ \(.*\)$/, "")} (${MOD}−)`}
-                className={styles.zoomButton}
-                onClick={() => zoom(-1)}
-              />
-              <span className={styles.zoom} aria-label={l.zoomLevel}>
-                {Math.round(scale * 100)}%
-              </span>
-              <IconButton
-                icon="plus"
-                label={`${l.zoomIn.replace(/ \(.*\)$/, "")} (${MOD}+)`}
-                className={styles.zoomButton}
-                onClick={() => zoom(1)}
-              />
-              <span className={styles.zoomSep} />
-              <button
-                type="button"
-                className={styles.zoomFit}
-                title={`${l.fit} (${MOD}0)`}
-                onClick={() => setView(FIT_VIEW)}
-              >
-                {l.fit}
-              </button>
-            </div>
           )}
         </div>
 
@@ -780,7 +818,7 @@ export default function LabelingScreen({
                   {d.keys.map(([k, v]) => (
                     <div key={k}>
                       <dt>
-                        <kbd>{windows && k === "⌫" ? "Delete" : k}</kbd>
+                        <kbd>{windows ? (WIN_KEYS[k] ?? k) : k}</kbd>
                       </dt>
                       <dd>{v}</dd>
                     </div>
