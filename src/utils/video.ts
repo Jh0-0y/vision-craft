@@ -92,6 +92,18 @@ export function frameAt(mediaTime: number, [num, den]: [number, number]) {
   return Math.round((mediaTime * num) / den);
 }
 
+/** The play button's name. "Waiting" only while results can still come: a run that
+ * ended (failed, stopped) with no frames is just a disabled play button (H31). */
+export function playLabel(s: {
+  ready: number;
+  running: boolean;
+  holding: boolean;
+  playing: boolean;
+}) {
+  if ((s.running && s.ready === 0) || s.holding) return "waiting";
+  return s.playing ? "pause" : "play";
+}
+
 /** Where to seek to show frame `k`: the middle of its span (X6). */
 export function timeOf(k: number, [num, den]: [number, number]) {
   return ((k + 0.5) * den) / num;

@@ -8,7 +8,7 @@ import { Badge } from "@/shared/components/ui/Chip";
 import Icon from "@/shared/components/ui/Icon";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
 import { mediaUrl } from "@/utils/media";
-import { clock, frameAt, timeOf } from "@/utils/video";
+import { clock, frameAt, playLabel, timeOf } from "@/utils/video";
 
 const windows = navigator.userAgent.includes("Windows");
 const color = (cls: number) => `var(--category-${(cls % 8) + 1})`;
@@ -231,9 +231,7 @@ export default function VideoStage({
         <div className={styles.trow}>
           <IconButton
             icon={playing || holding ? "pause" : "play"}
-            label={
-              ready === 0 || holding ? ti.waiting : playing ? ti.pause : ti.play
-            }
+            label={ti[playLabel({ ready, running, holding, playing })]}
             disabled={ready === 0}
             onClick={toggle}
           />

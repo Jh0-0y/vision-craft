@@ -17,6 +17,7 @@ import {
   frameAt,
   hms,
   keepFrames,
+  playLabel,
   timeOf,
 } from "./video.ts";
 
@@ -198,4 +199,18 @@ test("range fields read and write hh:mm:ss", () => {
   for (const bad of ["", "1:60", "a:00", "1::2", "-1", "1.5", "1:2:3:4"]) {
     assert.ok(Number.isNaN(parseClock(bad)), bad);
   }
+});
+
+test("playLabel says waiting only while results can still come (H31)", () => {
+  const at = (
+    ready: number,
+    running: boolean,
+    holding = false,
+    playing = false,
+  ) => playLabel({ ready, running, holding, playing });
+  assert.equal(at(0, true), "waiting");
+  assert.equal(at(0, false), "play", "failed or not run: no results will come");
+  assert.equal(at(40, true, true), "waiting");
+  assert.equal(at(40, false, false, true), "pause");
+  assert.equal(at(40, false), "play");
 });
