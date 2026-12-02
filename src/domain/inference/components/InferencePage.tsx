@@ -33,7 +33,7 @@ import {
   useRuns,
 } from "@/domain/training/queries/run";
 import { type BusyJob, runNumbers } from "@/utils/trainingRun";
-import Button, { IconButton } from "@/shared/components/ui/Button";
+import Button from "@/shared/components/ui/Button";
 import Dialog from "@/shared/components/ui/Dialog";
 import {
   Caption,
@@ -54,6 +54,7 @@ import Icon from "@/shared/components/ui/Icon";
 import PageHead, { PageHeadGrow } from "@/shared/components/ui/PageHead";
 import Segmented from "@/shared/components/ui/Segmented";
 import Term from "@/shared/components/ui/Term";
+import Tooltip from "@/shared/components/ui/Tooltip";
 import StopConfirm from "@/shared/components/ui/StopConfirm";
 import type { AppError } from "@/shared/api/common.dto";
 import { useI18n } from "@/shared/providers/i18n/I18nProvider";
@@ -74,7 +75,9 @@ import { failureBranch, jobFailKey } from "@/utils/modelReject";
 import { byFamily } from "@/utils/weights";
 import { type Ran, changed } from "@/utils/inferenceRun";
 import { MAX_IMAGE_BOXES } from "@/utils/video";
+import { isOpenKey, midName } from "@/utils/shortcut";
 
+import { LogicalPosition } from "@tauri-apps/api/dpi";
 import { Menu } from "@tauri-apps/api/menu";
 
 const windows = navigator.userAgent.includes("Windows");
@@ -221,6 +224,8 @@ export default function InferencePage({
   };
   const svgRef = useRef<SVGSVGElement>(null);
   const asideRef = useRef<HTMLElement>(null);
+  // The open button or the file button at the head's right end (D11).
+  const headBtn = useRef<HTMLButtonElement>(null);
   // Image units per screen pixel: labels keep one size whatever the window size.
   const [unit, setUnit] = useState(1);
 
@@ -297,19 +302,6 @@ export default function InferencePage({
     setRejected(null);
     setImage(img);
     setShown(null);
-  };
-  const openMenu = async () => {
-    const menu = await Menu.new({
-      items: [
-        { id: "file", text: ti.openFile, action: pickFile },
-        {
-          id: "dataset",
-          text: ti.chooseImages,
-          action: () => setChoosing(true),
-        },
-      ],
-    });
-    await menu.popup();
   };
   useEffect(() => {
     const el = svgRef.current;
@@ -503,6 +495,83 @@ export default function InferencePage({
   if (!running && stopAsked) setStopAsked(false);
   const stopping =
     stopAsked || (monitorJob?.kind === "infer" && monitorJob.stopping);
+  const file = isVideo ? video : image;
+  // D11-03: the file stays while it is read (the run, or a video being prepared); Stop is on the stage.
+  const lockMsg = running
+    ? ti.lockedRun
+    : isVideo && vrun.preparing !== null
+      ? ti.lockedPrep
+      : null;
+  // Another job (adding photos, auto-label) only turns the button off, as before H29 (PM).
+  const otherJob = !!busy && !lockMsg;
+  const closeFile = () => {
+    setRejected(null);
+    setPickError(null);
+    set(isVideo ? { video: null } : { image: null, shown: null });
+    // D11-06: focus goes to the open button that takes the file button's place.
+    requestAnimationFrame(() => headBtn.current?.focus());
+  };
+  // D11-01 the file button's menu, D11-04 the same on a right-click (its name on top).
+  const fileMenu = async (context = false) => {
+    const on = !lockMsg;
+    const top = [
+      ...(context && file
+        ? [{ id: "name", text: midName(file.originalName), enabled: false }]
+        : []),
+      ...(lockMsg ? [{ id: "lock", text: lockMsg, enabled: false }] : []),
+    ];
+    const menu = await Menu.new({
+      items: [
+        ...top,
+        ...(top.length ? [{ item: "Separator" as const }] : []),
+        {
+          id: "file",
+          text: isVideo ? ti.openVideo : ti.openFile,
+          accelerator: "CmdOrCtrl+O",
+          enabled: on,
+          action: isVideo ? pickVideo : pickFile,
+        },
+        ...(isVideo
+          ? []
+          : [
+              {
+                id: "dataset",
+                text: ti.chooseImages,
+                enabled: on,
+                action: () => setChoosing(true),
+              },
+            ]),
+        ...(context && !isVideo && done && image
+          ? [
+              {
+                id: "save",
+                text: ti.saveResult,
+                enabled: on && !saving,
+                action: saveShown,
+              },
+            ]
+          : []),
+        ...(file
+          ? [
+              { item: "Separator" as const },
+              { id: "close", text: ti.close, enabled: on, action: closeFile },
+            ]
+          : []),
+      ],
+    });
+    // D1 2: a pull-down drops under its button; a right-click opens at the pointer.
+    const r = context ? null : headBtn.current?.getBoundingClientRect();
+    await (r
+      ? menu.popup(new LogicalPosition(r.left, r.bottom + 4))
+      : menu.popup());
+  };
+  const onOpenKey = () => {
+    if (choosing || probe.isPending || otherJob) return;
+    // Locked: the menu under the button says why (D11-05).
+    if (lockMsg) void fileMenu();
+    else if (isVideo) pickVideo();
+    else pickFile();
+  };
   const hasResult = isVideo ? !!vr && vr.ready > frame : !!done;
   const finished = isVideo ? vr?.outcome?.kind === "done" : !!done;
   // D5 S4: a result on screen whose settings are no longer the fields'. Never hidden for it.
@@ -658,7 +727,8 @@ export default function InferencePage({
   );
 
   return (
-    <div className={sets.page}>
+    <div className={`${sets.page} ${styles.page}`}>
+      <OpenKey onOpen={onOpenKey} />
       <PageHead>
         <h2>{t.shell.items.infer}</h2>
         <Segmented
@@ -678,8 +748,32 @@ export default function InferencePage({
         />
         <PageHeadGrow />
         {/* D6b 1: opening sits at the right end, before and after a file is in. */}
-        {isVideo ? (
+        {file ? (
+          <Tooltip label={file.originalName}>
+            <Button
+              ref={headBtn}
+              className={styles.fileBtn}
+              icon={lockMsg ? "lock" : isVideo ? "film" : "image"}
+              aria-label={ti.fileButton(file.originalName)}
+              aria-haspopup="menu"
+              aria-description={
+                lockMsg
+                  ? running
+                    ? ti.lockedRunHint
+                    : ti.lockedPrepHint
+                  : undefined
+              }
+              // Locked stays pressable so the menu can say why (D11-03).
+              disabled={otherJob || probe.isPending}
+              onClick={() => void fileMenu()}
+            >
+              <span className={styles.fileName}>{file.originalName}</span>
+              <Icon name="chevron-down" size="sm" />
+            </Button>
+          </Tooltip>
+        ) : isVideo ? (
           <Button
+            ref={headBtn}
             icon="film"
             disabled={vrun.preparing !== null || !!busy}
             onClick={pickVideo}
@@ -688,10 +782,11 @@ export default function InferencePage({
           </Button>
         ) : (
           <Button
+            ref={headBtn}
             icon="scan-eye"
             aria-haspopup="menu"
             disabled={probe.isPending || !!busy}
-            onClick={() => void openMenu()}
+            onClick={() => void fileMenu()}
           >
             {ti.openImage}
             <Icon name="chevron-down" size="sm" />
@@ -709,7 +804,17 @@ export default function InferencePage({
         </div>
       )}
       <div className={styles.work}>
-        <div className={styles.stage}>
+        <div
+          className={styles.stage}
+          onContextMenu={
+            file
+              ? (e) => {
+                  e.preventDefault();
+                  void fileMenu(true);
+                }
+              : undefined
+          }
+        >
           {isVideo && engine ? (
             <FfmpegGate
               engine={engine}
@@ -724,30 +829,16 @@ export default function InferencePage({
           {isVideo && video && vrun.preparing === null && (
             <div className={styles.status}>
               <span className={sets.num}>
-                {video.originalName} ·{" "}
                 {ti.videoInfo(video.width, video.height, fpsOf(video))}
                 {video.converted && ` · ${ti.convertedNote}`}
               </span>
-              <IconButton
-                icon="close"
-                label={ti.remove}
-                // A running job reads the file; stop it first (Stop is on the stage).
-                disabled={running || !!busy}
-                onClick={() => set({ video: null })}
-              />
             </div>
           )}
           {!isVideo && image && (
             <div className={styles.status}>
               <span className={sets.num}>
-                {image.originalName} · {image.width} × {image.height} px
+                {image.width} × {image.height} px
               </span>
-              <IconButton
-                icon="close"
-                label={ti.remove}
-                disabled={running || !!busy}
-                onClick={() => set({ image: null, shown: null })}
-              />
             </div>
           )}
         </div>
@@ -1320,4 +1411,18 @@ function BoxTag({
       <text {...t.text}>{label}</text>
     </g>
   );
+}
+
+/** D11-05: ⌘O / Ctrl+O while the inference page is on screen (not a menu bar item). */
+function OpenKey({ onOpen }: Readonly<{ onOpen: () => void }>) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.repeat || !isOpenKey(e, !windows)) return;
+      e.preventDefault();
+      onOpen();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onOpen]);
+  return null;
 }

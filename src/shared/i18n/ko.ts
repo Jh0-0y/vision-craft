@@ -2139,7 +2139,14 @@ export const ko: Dict = {
     seeRuns: "학습 기록 보기",
     partialName: (run: string, done: number, total: number) =>
       `${run} · 중단됨 · ${done}/${total} 에포크`,
-    remove: "제거",
+    close: "닫기",
+    fileButton: (name: string) => `${name}, 현재 파일`,
+    lockedRun: "추론 중에는 교체하거나 닫을 수 없습니다",
+    lockedRunHint:
+      "추론 중에는 파일을 교체하거나 닫을 수 없습니다. [중지…]를 누르면 멈출 수 있습니다.",
+    lockedPrep: "준비 중에는 교체하거나 닫을 수 없습니다",
+    lockedPrepHint:
+      "동영상을 준비하는 동안은 교체하거나 닫을 수 없습니다. [중지]를 누르면 멈출 수 있습니다.",
     busy: {
       training: "학습 중에는 추론 테스트를 할 수 없습니다",
       validation: "점수를 측정하는 중에는 추론 테스트를 할 수 없습니다",

@@ -2175,7 +2175,14 @@ export const en = {
     seeRuns: "See Trainings",
     partialName: (run: string, done: number, total: number) =>
       `${run} · Stopped · ${done}/${total} epochs`,
-    remove: "Remove",
+    close: "Close",
+    fileButton: (name: string) => `${name}, current file`,
+    lockedRun: "Can’t replace or close while running",
+    lockedRunHint:
+      "You can’t replace or close the file while inference runs. Press Stop… to end it.",
+    lockedPrep: "Can’t replace or close while preparing",
+    lockedPrepHint:
+      "You can’t replace or close the video while it’s being prepared. Press Stop to end it.",
     busy: {
       training: "Inference Test isn't available during training",
       validation:

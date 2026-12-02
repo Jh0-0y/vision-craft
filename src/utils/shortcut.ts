@@ -32,3 +32,17 @@ export function toolbarStep(
   }
   return at;
 }
+
+/** The inference page's open key (D11-05): ⌘O on macOS, Ctrl+O on Windows. */
+export function isOpenKey(e: Keys, mac: boolean): boolean {
+  if (e.altKey || e.shiftKey || e.key.toLowerCase() !== "o") return false;
+  return mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+}
+
+/** A file name for a one-line OS menu row (D11-04): past 34 characters, the first 20 … last 12. */
+export function midName(name: string): string {
+  const c = [...name];
+  return c.length > 34
+    ? `${c.slice(0, 20).join("")}…${c.slice(-12).join("")}`
+    : name;
+}
