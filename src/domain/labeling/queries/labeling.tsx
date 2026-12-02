@@ -89,6 +89,8 @@ export function useSaveLabels(session: string) {
   >({
     mutationKey: ["labeling", "save"],
     mutationFn: saveLabels,
+    // The labeling screen shows its own band with Retry; a failed save never leaves that screen.
+    meta: { ownError: true },
     onSuccess: invalidate,
   });
 
